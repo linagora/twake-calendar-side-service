@@ -306,7 +306,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 
 ## 2026-11-26, [Architecture] Twake integrations live under `twake/`, apart from the SaaS connectors
 
-- Decision: the modules integrating Twake Workplace move out of `saas/` into `twake/`: `twake/extension` (the former `saas/twake-space`, artifact renamed from `twake-space-extension` to `twake-extension`, hosting TwakeSpace and later the other Twake Workplace integrations), `twake/drive`, `twake/meet` and `twake/saas-rabbitmq`. `saas/common-contacts-api` stays in `saas/` (superseded on 2026-11-30: see below). Other artifact ids, Java packages and configuration properties (`twakespace.*`, ...) are kept, so that no deployment changes its configuration.
+- Decision: the modules integrating Twake Workplace move out of `saas/` into `twake/`: `twake/extension` (the former `saas/twake-space`, artifact renamed from `twake-space-extension` to `twake-extension`, hosting TwakeSpace and later the other Twake Workplace integrations), `twake/drive`, `twake/meet` and `twake/saas-rabbitmq`. `saas/common-contacts-api` stays in `saas/`. Other artifact ids, Java packages and configuration properties (`twakespace.*`, ...) are kept, so that no deployment changes its configuration.
 - Decided by: Benoit Tellier (maintainer), session 6af3ff61-fac3-4072-9e09-31d266a09ba3 and [PR #1661](https://github.com/linagora/twake-calendar-side-service/pull/1661); keeping the other artifact ids, packages and properties: agent, to be confirmed by Benoit Tellier.
 - Why: Twake Workplace can be deployed on premise, without the SaaS connectors but with the Twake ones.
 - Scope: Maven modules and folders, `app` dependencies, links to `twake/drive/README.md`.
@@ -331,6 +331,13 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier (maintainer), session 6af3ff61-fac3-4072-9e09-31d266a09ba3; omitting it rather than publishing an empty value: agent, to be confirmed by Benoit Tellier.
 - Why: `twakeactor` is who made the change; a consumer needs whose data changed to tell a delegated change, and to show the activity to the owner.
 - Scope: `twake/extension` `UserActivity`, `UserActivities`.
+
+## 2026-11-26, [Product] User activity types and routing keys follow Twake ADR-067
+
+- Decision: replaces the type and routing key of "Event and contact creations are published as user activity". The CloudEvent `type` is `com.twake.{application}.{object}.{action}.v1` (`com.twake.calendar.event.created.v1`, `com.twake.contacts.contact.created.v1`) and the routing key is the `type`, as [Twake ADR-067](https://github.com/linagora/twake-adr/blob/main/adrs/adr-067.md#events) names and routes events. The user activity stays on the `activity` exchange, where TwakeSpace publishes its team calendar activity with the same `type` and routing key but another `data` and a `twakeorg`: consumers tell them apart by content.
+- Decided by: Benoit Tellier (maintainer), session 6af3ff61-fac3-4072-9e09-31d266a09ba3, after zatteo's [review](https://github.com/linagora/twake-calendar-side-service/pull/1661#issuecomment-7197039477) on PR #1661.
+- Why: one naming for every Twake Workplace event, as the ADR recommends.
+- Scope: `twake/extension` `UserActivity`; consumers of the `activity` exchange.
 
 ## 2026-11-30, [Architecture] Generic Twake Workplace consumers live in `twake/extension`; `twake/saas-rabbitmq` keeps the SaaS subscriptions
 
