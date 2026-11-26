@@ -303,3 +303,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: vttranlina, [issue #1684](https://github.com/linagora/twake-calendar-side-service/issues/1684); scoping to the attachment route and requiring an existing user chosen by agent (PR for #1684), to be confirmed by vttranlina
 - Why: with `CALDAV_BINARY_ATTACHMENT_MODE=offload`, an event PUT through the DAV proxy reached Sabre with the impersonation credential, Sabre forwarded it to `/api/attachments`, `BasicAuthenticationStrategy` rejected it, and the save failed with 503. Limiting it to this route keeps the DAV admin credential from impersonating users on the rest of the REST API.
 - Scope: calendar-rest-api `DavImpersonationAuthenticationStrategy`, `TDriveRestApiModule`, `AttachmentUploadRoute`; `docs/apis/tdrive-attachment-upload.md`.
+
+## 2026-11-26, [Architecture] Twake integrations live under `twake/`, apart from the SaaS connectors
+
+- Decision: the modules integrating Twake Workplace move out of `saas/` into `twake/`: `twake/extension` (the former `saas/twake-space`, artifact renamed from `twake-space-extension` to `twake-extension`, hosting TwakeSpace and later the other Twake Workplace integrations), `twake/drive`, `twake/meet` and `twake/saas-rabbitmq`. `saas/common-contacts-api` stays in `saas/`. Other artifact ids, Java packages and configuration properties (`twakespace.*`, ...) are kept, so that no deployment changes its configuration.
+- Decided by: Benoit Tellier (maintainer), session 6af3ff61-fac3-4072-9e09-31d266a09ba3 and [PR #1661](https://github.com/linagora/twake-calendar-side-service/pull/1661); keeping the other artifact ids, packages and properties: agent, to be confirmed by Benoit Tellier.
+- Why: Twake Workplace can be deployed on premise, without the SaaS connectors but with the Twake ones.
+- Scope: Maven modules and folders, `app` dependencies, links to `twake/drive/README.md`.
