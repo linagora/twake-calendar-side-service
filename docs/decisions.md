@@ -226,3 +226,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (PR #1667, esn-sabre 2.5.0.10 bump), to be confirmed by Benoit Tellier (maintainer).
 - Why: esn-sabre ISSUE-931 makes the domain-members ACL replaceable through the WebDAV `ACL` method and exposes group grants in JSON ACL responses; the grant was always to the domain, the per-user entry was synthetic.
 - Scope: `calendar-dav` `CardDavClientTest`.
+
+## 2026-11-27, [Architecture] Domain-members access uses ACLs
+
+- Decision: WebAdmin userSearchMode updates apply ACLs before saving, with idempotent retries; a missing book is created unless the resolved mode is disabled. SaaS behavior stays unchanged.
+- Decided by: Tung
+- Why: control access without deleting and repopulating cards.
+- Scope: calendar-dav, calendar-webadmin; esn-sabre#931.
