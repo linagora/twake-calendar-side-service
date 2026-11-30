@@ -18,10 +18,21 @@
 
 package com.linagora.calendar.storage.redis;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import org.apache.james.backends.redis.RedisConfiguration;
 import org.apache.james.backends.redis.StandaloneRedisConfiguration;
+import org.apache.james.jmap.exceptions.UnauthorizedException;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+
+import com.linagora.calendar.storage.configuration.OIDCTokenCacheConfiguration;
+
+import io.lettuce.core.RedisClient;
+import io.lettuce.core.api.reactive.RedisReactiveCommands;
+import io.lettuce.core.codec.StringCodec;
+import reactor.core.publisher.Mono;
 
 public class RedisStandaloneOIDCTokenCacheTest extends RedisOIDCTokenCacheContract {
 
@@ -46,5 +57,29 @@ public class RedisStandaloneOIDCTokenCacheTest extends RedisOIDCTokenCacheContra
     @Override
     public void pauseRedis() {
         redisExtension.pause();
+    }
+
+    @Test
+    void cacheHitShouldBeRefusedWhenTheLogoutMissedTheToken() {
+        RedisClient redisClient = RedisClient.create(redisExtension.redisURI());
+        try {
+            RedisReactiveCommands<String, String> commands = redisClient.connect(StringCodec.UTF8).reactive();
+            // The token is cached but never indexed under its session: the logout cannot evict it
+            RedisTokenCacheCommands notIndexingCommands = new RedisTokenCacheCommands(commands, commands, commands, commands) {
+                @Override
+                public Mono<Long> rpush(String key, String... values) {
+                    return Mono.just(0L);
+                }
+            };
+            RedisOIDCTokenCache cache = new RedisOIDCTokenCache(tokenInfoResolver, OIDCTokenCacheConfiguration.DEFAULT, notIndexingCommands);
+            cache.associatedInformation(token).block();
+
+            cache.invalidate(sid).block();
+
+            assertThatThrownBy(() -> cache.associatedInformation(token).block())
+                .isInstanceOf(UnauthorizedException.class);
+        } finally {
+            redisClient.shutdown();
+        }
     }
 }

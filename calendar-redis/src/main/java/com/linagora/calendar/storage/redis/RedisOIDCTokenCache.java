@@ -86,7 +86,7 @@ public class RedisOIDCTokenCache implements OIDCTokenCache {
     public Mono<Void> invalidate(Sid sid) {
         String sidRedisKey = resolveSidRedisKey(sid);
         // The mark is written before the sid list is read, and a token is pushed to the sid list before its mark is
-        // checked: a token missed by this read is refused by resolveTokenInfoAndCache.
+        // checked: a token missed by this read is refused by associatedInformation.
         return redisCommand.set(resolveLoggedOutSidRedisKey(sid), "1", tokenCacheConfiguration.expiration())
             .then(redisCommand.lrange(sidRedisKey)
                 .collectList())
@@ -108,7 +108,11 @@ public class RedisOIDCTokenCache implements OIDCTokenCache {
                     LOGGER.warn("Failed to get username from cache for OIDC token", error);
                     return Mono.empty();
                 })
-                .switchIfEmpty(Mono.defer(() -> resolveTokenInfoAndCache(token, tokenRedisKey))));
+                .switchIfEmpty(Mono.defer(() -> resolveTokenInfoAndCache(token, tokenRedisKey)))
+                // Checked on cache hits too: a token cached but missed by the logout (not yet indexed, or whose
+                // eviction failed) stays refused for the logout window.
+                .flatMap(tokenInfo -> refuseIfLoggedOut(tokenRedisKey, tokenInfo)
+                    .thenReturn(tokenInfo)));
     }
 
     public Mono<TokenInfo> getTokenInfoFromCache(String tokenRedisKey) {
@@ -147,7 +151,6 @@ public class RedisOIDCTokenCache implements OIDCTokenCache {
     private Mono<TokenInfo> resolveTokenInfoAndCache(Token token, String tokenRedisKey) {
         return tokenInfoResolver.apply(token)
             .flatMap(tokenInfo -> cacheTokenInfo(tokenRedisKey, tokenInfo)
-                .then(refuseIfLoggedOut(tokenRedisKey, tokenInfo))
                 .thenReturn(tokenInfo));
     }
 

@@ -28,12 +28,15 @@ import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 
 import org.apache.james.core.Username;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.github.benmanes.caffeine.cache.Ticker;
 import com.linagora.calendar.storage.configuration.OIDCTokenCacheConfiguration;
+import com.linagora.calendar.storage.model.Sid;
 import com.linagora.calendar.storage.model.Token;
 import com.linagora.calendar.storage.model.TokenInfo;
 
@@ -80,6 +83,23 @@ public class CaffeineOIDCTokenCacheTest extends OIDCTokenCacheContract {
 
         assertThat(afterLogout).isCompletedExceptionally();
         assertThat(cache.getUsernameFromCache(token)).isEmpty();
+    }
+
+    @Test
+    void logoutMarkShouldSurviveMoreLogoutsThanTheTokenCacheMaxSize() {
+        OIDCTokenCacheConfiguration smallCache = new OIDCTokenCacheConfiguration(OIDCTokenCacheConfiguration.DEFAULT_EXPIRATION, Optional.of(1L));
+        Queue<Runnable> tasks = new ConcurrentLinkedQueue<>();
+        CaffeineOIDCTokenCache cache = new CaffeineOIDCTokenCache(tokenInfoResolver, smallCache, Ticker.systemTicker(), tasks::add);
+
+        cache.invalidate(sid).block();
+        IntStream.range(0, 10)
+            .forEach(i -> cache.invalidate(new Sid("other-sid-" + i)).block());
+        runAll(tasks);
+
+        CompletableFuture<TokenInfo> afterLogout = cache.associatedInformation(token).toFuture();
+        runAll(tasks);
+
+        assertThat(afterLogout).isCompletedExceptionally();
     }
 
     private static void runAll(Queue<Runnable> tasks) {

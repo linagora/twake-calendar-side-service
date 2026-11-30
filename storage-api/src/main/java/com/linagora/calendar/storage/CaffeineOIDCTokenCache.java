@@ -87,11 +87,12 @@ public class CaffeineOIDCTokenCache implements OIDCTokenCache {
             })
             .buildAsync(cacheLoader);
 
+        // Not size bounded: an evicted mark would let an in-flight validation of its session succeed after the logout.
+        // Entries are small, expire with the token cache, and only the authenticated back-channel logout adds them.
         loggedOutSids = Caffeine.newBuilder()
             .ticker(ticker)
             .executor(executor)
             .expireAfterWrite(configuration.expiration())
-            .maximumSize(configuration.tokenCacheMaxSize().orElse(DEFAULT_TOKEN_CACHE_MAX_SIZE))
             .build();
     }
 
