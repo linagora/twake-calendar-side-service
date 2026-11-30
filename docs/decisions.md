@@ -240,3 +240,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Tung
 - Why: match the SaaS guard and avoid creating a readable book for a disabled domain.
 - Scope: calendar-webadmin.
+
+## 2026-11-30, [Architecture] New domain-members books receive their member access at creation
+
+- Decision: LDAP sync and SaaS provisioning create missing domain-members books with member read access only when the resolved user search mode is enabled; existing books are updated manually by reapplying settings through WebAdmin PUT/PATCH, without an automatic migration.
+- Decided by: Tung, Codex chat, 2026-11-30.
+- Why: prevent default member access on newly created restricted books without introducing a complex migration tool.
+- Scope: calendar-dav, calendar-webadmin, saas-rabbitmq.

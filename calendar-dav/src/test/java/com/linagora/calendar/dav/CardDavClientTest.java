@@ -1178,6 +1178,58 @@ public class CardDavClientTest {
         assertThat(testee.retrieveContactDomainMembers(domain.id(), cardUid).block()).isEqualTo(updated);
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldCreateMissingBookWithRequestedMemberAccessOnUpsert(boolean readable) {
+        OpenPaaSDomain domain = mongoDBOpenPaaSDomainDAO.retrieve(user.username().getDomainPart().orElseThrow()).block();
+        AddressBookURL book = new AddressBookURL(domain.id(), CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID);
+        String cardUid = UUID.randomUUID().toString();
+        byte[] card = domainMemberCard(cardUid, "Directory Member");
+
+        testee.upsertContactDomainMembers(domain.id(), cardUid, card, readable).block();
+
+        assertThat(testee.retrieveContactDomainMembers(domain.id(), cardUid).block()).isEqualTo(card);
+        if (readable) {
+            assertThat(new String(testee.exportContact(user.username(), book).block(), StandardCharsets.UTF_8)).contains(cardUid);
+        } else {
+            assertThatThrownBy(() -> testee.exportContact(user.username(), book).block()).hasMessageContaining("403");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldCreateMissingBookWithRequestedMemberAccessOnList(boolean readable) {
+        OpenPaaSDomain domain = mongoDBOpenPaaSDomainDAO.retrieve(user.username().getDomainPart().orElseThrow()).block();
+        AddressBookURL book = new AddressBookURL(domain.id(), CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID);
+
+        testee.listContactDomainMembers(domain.id(), readable).block();
+
+        assertThat(testee.retrieveDomainAddressBookSyncToken(domain.id(), book).block()).isNotNull();
+        if (readable) {
+            assertThatCode(() -> testee.exportContact(user.username(), book).block()).doesNotThrowAnyException();
+        } else {
+            assertThatThrownBy(() -> testee.exportContact(user.username(), book).block()).hasMessageContaining("403");
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldPreserveExistingAclWhenCreatingAnExistingBookOrUpdatingContacts(boolean readable) {
+        OpenPaaSDomain domain = mongoDBOpenPaaSDomainDAO.retrieve(user.username().getDomainPart().orElseThrow()).block();
+        AddressBookURL book = new AddressBookURL(domain.id(), CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID);
+        testee.createDomainMembersAddressBook(domain.id(), readable).block();
+
+        testee.createDomainMembersAddressBook(domain.id(), !readable).block();
+        testee.upsertContactDomainMembers(domain.id(), "member", domainMemberCard("member", "Member"), !readable).block();
+        testee.listContactDomainMembers(domain.id(), !readable).block();
+
+        if (readable) {
+            assertThat(new String(testee.exportContact(user.username(), book).block(), StandardCharsets.UTF_8)).contains("UID:member");
+        } else {
+            assertThatThrownBy(() -> testee.exportContact(user.username(), book).block()).hasMessageContaining("403");
+        }
+    }
+
     @Test
     void shouldRestoreMemberReadWithoutRecreatingCards() {
         OpenPaaSDomain domain = mongoDBOpenPaaSDomainDAO.retrieve(user.username().getDomainPart().orElseThrow()).block();

@@ -224,7 +224,7 @@ public class DomainSettingsRoutes implements Routes {
                         // A missing book already prevents member reads; leave it absent while disabled.
                         return Mono.empty();
                     }
-                    return cardDavClient.createDomainMembersAddressBook(openPaaSDomain.id())
+                    return cardDavClient.createDomainMembersAddressBook(openPaaSDomain.id(), mode == UserSearchMode.ENABLED)
                         .then(cardDavClient.updateDomainMembersAcl(openPaaSDomain.id(), mode == UserSearchMode.ENABLED));
                 })
                 .then(persist))

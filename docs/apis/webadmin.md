@@ -1278,6 +1278,10 @@ All fields are optional. Only the fields present in the body are updated:
 
 The ACL is applied before saving settings. If the book is missing, `enabled`/`limited` creates it first; `disabled` saves the setting without creating it. On `500`, retry the same request idempotently. Sending the current mode reapplies its ACL; `null` uses the configuration fallback.
 
+New books created by LDAP sync or SaaS provisioning grant member read access only in `enabled` mode.
+
+**Upgrade:** Existing books are not migrated automatically. Admins must reapply the current `userSearchMode` via `PUT`/`PATCH /domains/{domain}/settings` for each existing `limited`/`disabled` domain to update its ACL.
+
 ---
 
 ## User calendar management routes

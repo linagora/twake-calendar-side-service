@@ -20,9 +20,11 @@ package com.linagora.calendar.webadmin.service;
 
 import static com.linagora.calendar.dav.SabreDavProvisioningService.DATABASE;
 import static com.linagora.calendar.storage.TestFixture.TECHNICAL_TOKEN_SERVICE_TESTING;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyBoolean;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
@@ -44,6 +46,7 @@ import javax.net.ssl.SSLException;
 import org.apache.commons.configuration2.MapConfiguration;
 import org.apache.james.core.Domain;
 import org.apache.james.core.MailAddress;
+import org.apache.james.core.Username;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -62,6 +65,7 @@ import com.linagora.calendar.storage.AddressBookURL;
 import com.linagora.calendar.storage.DomainSettings;
 import com.linagora.calendar.storage.DomainSettingsResolver;
 import com.linagora.calendar.storage.OpenPaaSDomain;
+import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.UserSearchMode;
 import com.linagora.calendar.storage.ldap.LdapDomainMemberProvider;
 import com.linagora.calendar.storage.ldap.LdapFilter;
@@ -151,6 +155,32 @@ public class LdapToDavDomainMembersSyncServiceTest {
 
         assertThat(result).isEqualTo(new ContactUpdateContext().toUpdateResult());
         assertThat(listContactDomainMembersAsVcard(openPaaSDomain)).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldCreateRestrictedBookWhenUserSearchIsLimited(boolean configuredFallback) {
+        OpenPaaSDomain domain = mongoDBOpenPaaSDomainDAO.add(Domain.of("limited-" + UUID.randomUUID() + ".tld")).block();
+        OpenPaaSUser member = sabreDavExtension.dockerSabreDavSetup().getOpenPaaSProvisioningService()
+            .createUser(Username.of("member@" + domain.domain().asString())).block();
+        if (configuredFallback) {
+            testee = new LdapToDavDomainMembersSyncService(ldapDomainMemberProvider, cardDavClient,
+                new LdapUserContactMapper(LdapVCardPropertiesConfiguration.EMPTY),
+                new DomainSettingsResolver(domainSettingsDAO, Set.of(), Set.of(domain.domain()), new MapConfiguration(Map.of())));
+        } else {
+            domainSettingsDAO.save(domain.domain(), DomainSettings.builder().userSearchMode(UserSearchMode.LIMITED).build()).block();
+        }
+        when(ldapDomainMemberProvider.domainMembers(domain.domain()))
+            .thenReturn(Flux.just(ldapMember("uid123", "member@" + domain.domain().asString(), "Member", "Name", "Member Name", "123")));
+
+        UpdateResult result = testee.syncDomainMembers(domain, new ContactUpdateContext()).block();
+
+        assertThat(result.addedCount()).isEqualTo(1);
+        assertThat(result.hasFailures()).isFalse();
+        assertThat(listContactDomainMembersAsVcard(domain)).contains("UID:uid123");
+        AddressBookURL book = new AddressBookURL(domain.id(), CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID);
+        Username memberUsername = member.username();
+        assertThatThrownBy(() -> cardDavClient.exportContact(memberUsername, book).block()).hasMessageContaining("403");
     }
 
     @ParameterizedTest
@@ -298,7 +328,7 @@ public class LdapToDavDomainMembersSyncServiceTest {
             softly.assertThat(updateResult.hasFailures()).isFalse();
         });
 
-        verify(cardDavClient, never()).upsertContactDomainMembers(any(), any(), any());
+        verify(cardDavClient, never()).upsertContactDomainMembers(any(), any(), any(), anyBoolean());
         verify(cardDavClient, never()).deleteContactDomainMembers(any(), any());
     }
 
@@ -375,7 +405,7 @@ public class LdapToDavDomainMembersSyncServiceTest {
             softly.assertThat(secondResult.hasFailures()).isFalse();
         });
 
-        verify(cardDavClient, never()).upsertContactDomainMembers(any(), any(), any());
+        verify(cardDavClient, never()).upsertContactDomainMembers(any(), any(), any(), anyBoolean());
         verify(cardDavClient, never()).deleteContactDomainMembers(any(), any());
 
         List<AddressBookContact> latestDomainMembersContact = cardDavClient.listContactDomainMembers(openPaaSDomain.id())

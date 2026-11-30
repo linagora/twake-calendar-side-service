@@ -128,16 +128,16 @@ public class SaaSUserProvisioner {
         return Mono.justOrEmpty(username.getDomainPart())
             .flatMap(domain -> domainSettingsResolver.resolveUserSearchMode(domain)
                 .filter(mode -> mode != UserSearchMode.DISABLED)
-                .flatMap(ignored -> domainDAO.retrieve(domain))
-                .flatMap(openPaaSDomain -> upsertUserContact(openPaaSDomain, username, userContact)));
+                .flatMap(mode -> domainDAO.retrieve(domain)
+                    .flatMap(openPaaSDomain -> upsertUserContact(openPaaSDomain, username, userContact, mode == UserSearchMode.ENABLED))));
     }
 
-    private Mono<Void> upsertUserContact(OpenPaaSDomain domain, Username username, Optional<UserContact> userContact) {
+    private Mono<Void> upsertUserContact(OpenPaaSDomain domain, Username username, Optional<UserContact> userContact, boolean readable) {
         return Mono.fromCallable(() -> toAddressBookContact(username, userContact))
             .flatMap(addressBookContact -> findDomainMemberCard(domain, username)
                 .flatMap(existing -> existing
-                    .map(card -> updateCard(domain, username, userContact, addressBookContact, card))
-                    .orElseGet(() -> upsert(domain, username, addressBookContact.vcardUid(), addressBookContact))));
+                    .map(card -> updateCard(domain, username, userContact, addressBookContact, card, readable))
+                    .orElseGet(() -> upsert(domain, username, addressBookContact.vcardUid(), addressBookContact, readable))));
     }
 
     // The card of the member may have been written by the LDAP sync under another name: it is looked up by email so that
@@ -153,12 +153,12 @@ public class SaaSUserProvisioner {
     // The existing card is rewritten in place, keeping its name and uid, only when the directory details differ from it.
     // Without directory details, a card holding only the mail never overrides it, as it may be a fuller one.
     private Mono<Void> updateCard(OpenPaaSDomain domain, Username username, Optional<UserContact> userContact,
-                                  AddressBookContact addressBookContact, DomainMemberCard card) {
+                                  AddressBookContact addressBookContact, DomainMemberCard card, boolean readable) {
         if (userContact.isEmpty() || addressBookContact.hasSameContentAs(card.contact())) {
             return Mono.empty();
         }
         return Mono.fromCallable(() -> toAddressBookContact(username, userContact, card.contact().uid()))
-            .flatMap(updatedContact -> upsert(domain, username, card.vcardUid(), updatedContact));
+            .flatMap(updatedContact -> upsert(domain, username, card.vcardUid(), updatedContact, readable));
     }
 
     private AddressBookContact toAddressBookContact(Username username, Optional<UserContact> userContact) throws Exception {
@@ -173,8 +173,8 @@ public class SaaSUserProvisioner {
         return builder.build();
     }
 
-    private Mono<Void> upsert(OpenPaaSDomain domain, Username username, String vcardUid, AddressBookContact contact) {
-        return cardDavClient.upsertContactDomainMembers(domain.id(), vcardUid, contact.toVcardBytes())
+    private Mono<Void> upsert(OpenPaaSDomain domain, Username username, String vcardUid, AddressBookContact contact, boolean readable) {
+        return cardDavClient.upsertContactDomainMembers(domain.id(), vcardUid, contact.toVcardBytes(), readable)
             .doOnSuccess(ignored -> LOGGER.info("Upserted user {} in domain member addressbook of domain {}",
                 username.asString(), domain.domain().asString()));
     }
