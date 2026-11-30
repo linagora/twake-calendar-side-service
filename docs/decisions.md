@@ -345,3 +345,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier (maintainer), [PR #1661](https://github.com/linagora/twake-calendar-side-service/pull/1661).
 - Why: only the subscriptions are SaaS specific; a Twake Workplace deployed on premise also syncs settings, users and common contacts.
 - Scope: `twake/extension`, `twake/saas-rabbitmq`, `twake/common-contacts-api` Maven modules; `calendar-webadmin` now depends on `twake-extension`.
+
+## 2026-11-30, [Tech] The user activity `id` includes the sync token sabre sends with a contact
+
+- Decision: the `id` of a user activity is a UUID named after the type, the path, the etag and, when the sabre message carries one, the `syncToken` of the collection. Sabre sends it with `sabre:contact:created`, not with `calendar:event:created`: the id of an event activity is unchanged and picks the sync token up once sabre sends it.
+- Decided by: Benoit Tellier (maintainer), [review of PR #1661](https://github.com/linagora/twake-calendar-side-service/pull/1661#pullrequestreview-6107750889).
+- Why: the sabre etag is content based, so a contact deleted then recreated at the same path with the same content had the same `id`, and a consumer deduplicating by `id` dropped the second creation. The sync token grows with each change of the address book and is in the message, so a redelivery keeps its `id`.
+- Scope: `twake/extension` `UserActivities`, `ResourceChange`; `docs/configuration/twake-activity.md`.

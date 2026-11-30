@@ -70,7 +70,7 @@ A contact created in an address book:
 
 | Attribute | Content |
 | --- | --- |
-| `id` | A UUID named after the type, the path and the etag sabre gives the created resource. A redelivered message keeps its `id`, so that a consumer can drop duplicates; recreating a resource at the same path gives another `id`. |
+| `id` | A UUID named after the type, the path, the etag sabre gives the created resource and, for contacts, the sync token of the address book after the creation. A redelivered message keeps its `id`, so that a consumer can drop duplicates. Recreating a contact at the same path gives another `id`, even with the same content. Recreating an event at the same path with the same content gives the same `id`: sabre sends no sync token for events, and the etag depends on the content only. |
 | `time` | When the side service handled the change. Sabre does not tell when the change was made. |
 | `subject` | The DAV path of the created resource, without leading slash. |
 | `twakeactor` | The mail address of the user who made the change. A CloudEvent extension is a string, never an object. |

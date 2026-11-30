@@ -23,7 +23,8 @@ import java.util.UUID;
 
 import com.linagora.calendar.twakeactivity.UserActivity.Type;
 
-// A resource sabre reports as created. The change tag is the etag sabre gives the resource.
+// A resource sabre reports as created. The change tag is the etag sabre gives the resource, followed by the sync token
+// of its collection when sabre sends one.
 public record ResourceChange(Type type, ResourcePath resource, String changeTag) {
     // Named after what sabre says of the change, so that a redelivered message publishes the same id.
     public String id() {
