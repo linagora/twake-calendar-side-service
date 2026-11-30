@@ -306,7 +306,14 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 
 ## 2026-11-26, [Architecture] Twake integrations live under `twake/`, apart from the SaaS connectors
 
-- Decision: the modules integrating Twake Workplace move out of `saas/` into `twake/`: `twake/extension` (the former `saas/twake-space`, artifact renamed from `twake-space-extension` to `twake-extension`, hosting TwakeSpace and later the other Twake Workplace integrations), `twake/drive`, `twake/meet` and `twake/saas-rabbitmq`. `saas/common-contacts-api` stays in `saas/`. Other artifact ids, Java packages and configuration properties (`twakespace.*`, ...) are kept, so that no deployment changes its configuration.
+- Decision: the modules integrating Twake Workplace move out of `saas/` into `twake/`: `twake/extension` (the former `saas/twake-space`, artifact renamed from `twake-space-extension` to `twake-extension`, hosting TwakeSpace and later the other Twake Workplace integrations), `twake/drive`, `twake/meet` and `twake/saas-rabbitmq`. `saas/common-contacts-api` stays in `saas/` (superseded on 2026-11-30: see below). Other artifact ids, Java packages and configuration properties (`twakespace.*`, ...) are kept, so that no deployment changes its configuration.
 - Decided by: Benoit Tellier (maintainer), session 6af3ff61-fac3-4072-9e09-31d266a09ba3 and [PR #1661](https://github.com/linagora/twake-calendar-side-service/pull/1661); keeping the other artifact ids, packages and properties: agent, to be confirmed by Benoit Tellier.
 - Why: Twake Workplace can be deployed on premise, without the SaaS connectors but with the Twake ones.
 - Scope: Maven modules and folders, `app` dependencies, links to `twake/drive/README.md`.
+
+## 2026-11-30, [Architecture] Generic Twake Workplace consumers live in `twake/extension`; `twake/saas-rabbitmq` keeps the SaaS subscriptions
+
+- Decision: the Twake Workplace consumers that an on-premise deployment needs move from `twake/saas-rabbitmq` to `twake/extension`: settings sync (`TWPCalendarSettingsModule`, `CalendarSettingUpdater`), user creation (`TWPCalendarUserCreationModule`, `TWPUserCreation*`), user deletion (`TWPCalendarUserDeletionModule`), user provisioning (`SaaSUserProvisioner`) and the common contacts sync (`contact/`). `twake/saas-rabbitmq` keeps only the SaaS domain and user subscriptions (`TWPCalendarSubscriptionModule`, `SaaS*SubscriptionHandler`, `SaaSCalendarSubscriptionDeserializer`, `*SubscriptionMessage`, `SaasFeatures`) and depends on `twake-extension`. `saas/common-contacts-api` moves to `twake/common-contacts-api`, `saas/` is gone. Java packages, artifact ids and properties are kept.
+- Decided by: Benoit Tellier (maintainer), [PR #1661](https://github.com/linagora/twake-calendar-side-service/pull/1661).
+- Why: only the subscriptions are SaaS specific; a Twake Workplace deployed on premise also syncs settings, users and common contacts.
+- Scope: `twake/extension`, `twake/saas-rabbitmq`, `twake/common-contacts-api` Maven modules; `calendar-webadmin` now depends on `twake-extension`.
