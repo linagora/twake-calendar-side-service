@@ -67,11 +67,6 @@ public class LdapToDavDomainMembersSyncService {
     public Mono<UpdateResult> syncDomainMembers(OpenPaaSDomain openPaaSDomain, ContactUpdateContext contexts, Optional<LdapFilter> ldapFilter) {
         return domainSettingsResolver.resolveUserSearchMode(openPaaSDomain.domain())
             .flatMap(mode -> {
-                if (mode == UserSearchMode.DISABLED) {
-                    // Preserve existing cards and avoid creating a book while user search is disabled.
-                    LOGGER.info("Skipping LDAP sync for domain {} because user search is disabled", openPaaSDomain.domain());
-                    return Mono.just(contexts.toUpdateResult());
-                }
                 boolean readable = mode == UserSearchMode.ENABLED;
                 return Mono.zip(fetchLdapDomainMembers(openPaaSDomain, ldapFilter), fetchDavDomainMembers(openPaaSDomain, readable))
                     .flatMap(tuple -> {

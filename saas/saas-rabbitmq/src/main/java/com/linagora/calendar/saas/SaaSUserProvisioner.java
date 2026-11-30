@@ -127,7 +127,6 @@ public class SaaSUserProvisioner {
     private Mono<Void> addUserToDomainAddressBook(Username username, Optional<UserContact> userContact) {
         return Mono.justOrEmpty(username.getDomainPart())
             .flatMap(domain -> domainSettingsResolver.resolveUserSearchMode(domain)
-                .filter(mode -> mode != UserSearchMode.DISABLED)
                 .flatMap(mode -> domainDAO.retrieve(domain)
                     .flatMap(openPaaSDomain -> upsertUserContact(openPaaSDomain, username, userContact, mode == UserSearchMode.ENABLED))));
     }

@@ -53,6 +53,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -121,7 +122,7 @@ public class LdapToDavDomainMembersSyncServiceTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = UserSearchMode.class, names = {"ENABLED", "LIMITED"})
+    @EnumSource(UserSearchMode.class)
     void shouldCreateDavContactWhenItDoesNotExist(UserSearchMode mode) {
         domainSettingsDAO.save(openPaaSDomain.domain(), DomainSettings.builder().userSearchMode(mode).build()).block();
         LdapUser ldap = ldapMember("uid123", "user1@example.com", "Nguyen", "Van A", "Nguyen Van A", "123");
@@ -141,11 +142,13 @@ public class LdapToDavDomainMembersSyncServiceTest {
     }
 
     @Test
-    void shouldSkipSyncAndPreserveCardsWhenUserSearchIsDisabled() {
+    void shouldSynchronizeExistingCardsWhenUserSearchIsDisabled() {
         LdapUser member = ldapMember("uid123", "user1@example.com", "Nguyen", "Van A", "Nguyen Van A", "123");
         LdapUser removed = ldapMember("uid456", "removed@example.com", "Le", "B", "Le B", "456");
         preloadDavData(member, removed);
-        String before = listContactDomainMembersAsVcard(openPaaSDomain);
+        cardDavClient.updateDomainMembersAcl(openPaaSDomain.id(), false).block();
+        OpenPaaSUser reader = sabreDavExtension.dockerSabreDavSetup().getOpenPaaSProvisioningService()
+            .createUser(Username.of("reader@" + openPaaSDomain.domain().asString())).block();
         domainSettingsDAO.save(openPaaSDomain.domain(), DomainSettings.builder().userSearchMode(UserSearchMode.DISABLED).build()).block();
         LdapUser updated = ldapMember("uid123", "user1@example.com", "Nguyen", "Van A", "Nguyen Van A", "999");
         LdapUser added = ldapMember("uid789", "new@example.com", "Tran", "C", "Tran C", "789");
@@ -153,22 +156,31 @@ public class LdapToDavDomainMembersSyncServiceTest {
 
         UpdateResult result = testee.syncDomainMembers(openPaaSDomain, new ContactUpdateContext()).block();
 
-        assertThat(result).isEqualTo(new ContactUpdateContext().toUpdateResult());
-        assertThat(listContactDomainMembersAsVcard(openPaaSDomain)).isEqualTo(before);
+        assertThat(result.addedCount()).isEqualTo(1);
+        assertThat(result.updatedCount()).isEqualTo(1);
+        assertThat(result.deletedCount()).isEqualTo(1);
+        assertThat(result.hasFailures()).isFalse();
+        assertThat(listContactDomainMembersAsVcard(openPaaSDomain))
+            .contains("UID:uid123", "TEL;TYPE=work:999", "UID:uid789")
+            .doesNotContain("UID:uid456");
+        AddressBookURL book = new AddressBookURL(openPaaSDomain.id(), CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID);
+        assertThatThrownBy(() -> cardDavClient.exportContact(reader.username(), book).block()).hasMessageContaining("403");
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void shouldCreateRestrictedBookWhenUserSearchIsLimited(boolean configuredFallback) {
+    @CsvSource({"LIMITED,false", "LIMITED,true", "DISABLED,false", "DISABLED,true"})
+    void shouldCreateRestrictedBookWhenUserSearchIsRestricted(UserSearchMode mode, boolean configuredFallback) {
         OpenPaaSDomain domain = mongoDBOpenPaaSDomainDAO.add(Domain.of("limited-" + UUID.randomUUID() + ".tld")).block();
         OpenPaaSUser member = sabreDavExtension.dockerSabreDavSetup().getOpenPaaSProvisioningService()
             .createUser(Username.of("member@" + domain.domain().asString())).block();
         if (configuredFallback) {
             testee = new LdapToDavDomainMembersSyncService(ldapDomainMemberProvider, cardDavClient,
                 new LdapUserContactMapper(LdapVCardPropertiesConfiguration.EMPTY),
-                new DomainSettingsResolver(domainSettingsDAO, Set.of(), Set.of(domain.domain()), new MapConfiguration(Map.of())));
+                new DomainSettingsResolver(domainSettingsDAO,
+                    mode == UserSearchMode.DISABLED ? Set.of(domain.domain()) : Set.of(),
+                    mode == UserSearchMode.LIMITED ? Set.of(domain.domain()) : Set.of(), new MapConfiguration(Map.of())));
         } else {
-            domainSettingsDAO.save(domain.domain(), DomainSettings.builder().userSearchMode(UserSearchMode.LIMITED).build()).block();
+            domainSettingsDAO.save(domain.domain(), DomainSettings.builder().userSearchMode(mode).build()).block();
         }
         when(ldapDomainMemberProvider.domainMembers(domain.domain()))
             .thenReturn(Flux.just(ldapMember("uid123", "member@" + domain.domain().asString(), "Member", "Name", "Member Name", "123")));
@@ -185,28 +197,23 @@ public class LdapToDavDomainMembersSyncServiceTest {
 
     @ParameterizedTest
     @ValueSource(strings = {"", "(uid=uid123)"})
-    void shouldNotCreateAnAddressBookWhenUserSearchIsDisabled(String filter) {
+    void shouldSyncWithOptionalFilterWhenUserSearchIsDisabled(String filter) {
         OpenPaaSDomain domain = mongoDBOpenPaaSDomainDAO.add(Domain.of("no-book-" + UUID.randomUUID() + ".tld")).block();
         domainSettingsDAO.save(domain.domain(), DomainSettings.builder().userSearchMode(UserSearchMode.DISABLED).build()).block();
         Optional<LdapFilter> ldapFilter = filter.isEmpty() ? Optional.empty() : Optional.of(LdapFilter.of(filter));
+        LdapUser member = ldapMember("uid123", "user1@example.com", "Member", "Name", "Member Name", "123");
+        if (ldapFilter.isPresent()) {
+            when(ldapDomainMemberProvider.domainMembers(domain.domain(), ldapFilter)).thenReturn(Flux.just(member));
+        } else {
+            when(ldapDomainMemberProvider.domainMembers(domain.domain())).thenReturn(Flux.just(member));
+        }
 
         UpdateResult result = testee.syncDomainMembers(domain, new ContactUpdateContext(), ldapFilter).block();
 
-        assertThat(result).isEqualTo(new ContactUpdateContext().toUpdateResult());
+        assertThat(result.addedCount()).isEqualTo(1);
+        assertThat(result.hasFailures()).isFalse();
         assertThat(cardDavClient.listDomainAddressBookUrls(domain.id(), CardDavClient.MirrorAddressBooks.EXCLUDE).collectList().block())
-            .doesNotContain(new AddressBookURL(domain.id(), CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID));
-    }
-
-    @Test
-    void shouldSkipSyncWhenConfigurationDisablesUserSearch() {
-        testee = new LdapToDavDomainMembersSyncService(ldapDomainMemberProvider, cardDavClient,
-            new LdapUserContactMapper(LdapVCardPropertiesConfiguration.EMPTY),
-            new DomainSettingsResolver(domainSettingsDAO, Set.of(openPaaSDomain.domain()), Set.of(), new MapConfiguration(Map.of())));
-
-        UpdateResult result = testee.syncDomainMembers(openPaaSDomain, new ContactUpdateContext()).block();
-
-        assertThat(result).isEqualTo(new ContactUpdateContext().toUpdateResult());
-        assertThat(listContactDomainMembersAsVcard(openPaaSDomain)).isEmpty();
+            .contains(new AddressBookURL(domain.id(), CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID));
     }
 
     @Test

@@ -59,7 +59,7 @@ public class DavDomainMembersClearService {
     }
 
     private Mono<List<AddressBookContact>> fetchDavDomainMembers(OpenPaaSDomain openPaaSDomain) {
-        return davClient.listContactDomainMembers(openPaaSDomain.id())
+        return davClient.listContactDomainMembersIfExists(openPaaSDomain.id())
             .map(AddressBookContact::parse)
             .defaultIfEmpty(List.of())
             .doOnError(throwable -> LOGGER.error("Error fetching DAV domain members for domain: {}", openPaaSDomain.domain(), throwable));

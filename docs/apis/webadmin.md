@@ -165,7 +165,7 @@ POST /addressbook/domain-members?task=sync
 
 Synchronizes LDAP members for **all existing domains**.
 
-Both sync routes skip domains whose resolved `userSearchMode` is `disabled`, preserving existing cards without creating an address book.
+Both sync routes synchronize all user search modes, including `disabled`. A missing address book is created with member read access only when the resolved `userSearchMode` is `enabled`.
 
 Optional query parameters:
 - `ignoredDomains` : [String] Comma-separated list of domains to exclude from synchronization
@@ -233,6 +233,7 @@ Both endpoints will return a webadmin task with the following additional informa
 
 Removes the contacts stored in the `Domain Members` address book. This does **not** touch LDAP; it only
 clears the contacts that were projected into the DAV (CardDav) `domain-members` address book.
+If the address book does not exist, the task completes without creating it.
 
 Only enabled if LDAP is configured.
 

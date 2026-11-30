@@ -20,6 +20,7 @@ package com.linagora.calendar.saas;
 
 import static com.linagora.calendar.saas.CalendarSettingUpdater.THEME_IDENTIFIER;
 import static com.linagora.calendar.saas.CalendarSettingUpdater.TWP_SETTINGS_VERSION_IDENTIFIER;
+import static com.linagora.calendar.storage.TestFixture.TECHNICAL_TOKEN_SERVICE_TESTING;
 import static com.linagora.calendar.storage.configuration.resolver.SettingsBasedResolver.TimeZoneSettingReader.TIMEZONE_IDENTIFIER;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
@@ -32,6 +33,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.apache.commons.configuration2.MapConfiguration;
+import org.apache.james.core.MailAddress;
 import org.apache.james.core.Username;
 import org.apache.james.mailbox.store.RandomMailboxSessionIdGenerator;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,11 +43,14 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import com.fasterxml.jackson.databind.node.LongNode;
 import com.fasterxml.jackson.databind.node.TextNode;
+import com.linagora.calendar.dav.CardDavClient;
+import com.linagora.calendar.dav.DavConfiguration;
 import com.linagora.calendar.storage.DomainSettingsResolver;
 import com.linagora.calendar.storage.MemoryDomainSettingsDAO;
 import com.linagora.calendar.storage.MemoryOpenPaaSDomainDAO;
 import com.linagora.calendar.storage.MemoryOpenPaaSUserDAO;
 import com.linagora.calendar.storage.MemoryUserConfigurationDAO;
+import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
 import com.linagora.calendar.storage.SimpleSessionProvider;
@@ -57,6 +62,7 @@ import com.linagora.calendar.storage.configuration.EntryIdentifier;
 import com.linagora.calendar.storage.configuration.UserConfigurationDAO;
 import com.linagora.tmail.saas.rabbitmq.settings.TWPCommonSettingsMessage;
 
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 public class CalendarSettingUpdaterTest {
@@ -92,18 +98,29 @@ public class CalendarSettingUpdaterTest {
     }
 
     @BeforeEach
-    void setup() {
+    void setup() throws Exception {
         openPaaSUserDAO = new MemoryOpenPaaSUserDAO();
         userConfigurationDAO = new MemoryUserConfigurationDAO(openPaaSUserDAO);
         userContactResolver = new MutableUserContactResolver();
-        // Disable user search for the test domain so the provisioner skips the (CardDav) address book step,
-        // keeping this an in-memory test. Auto-provisioning thus only creates the OpenPaaSUser.
+        // Keep DAV calls in memory while exercising provisioning for a disabled domain.
         DomainSettingsResolver domainSettingsResolver = new DomainSettingsResolver(
             new MemoryDomainSettingsDAO(), Set.of(USER.getDomainPart().get()), Set.of(), new MapConfiguration(Map.of()));
         MemoryOpenPaaSDomainDAO domainDAO = new MemoryOpenPaaSDomainDAO();
         domainDAO.add(USER.getDomainPart().get()).block();
+        CardDavClient cardDavClient = new CardDavClient(DavConfiguration.from(new MapConfiguration(Map.of(
+            "dav.url", "http://localhost:8080", "dav.admin.user", "dummy", "dav.admin.password", "dummy"))), TECHNICAL_TOKEN_SERVICE_TESTING) {
+            @Override
+            public Flux<DomainMemberCard> findContactsDomainMembersByEmail(OpenPaaSId domainId, MailAddress mail) {
+                return Flux.empty();
+            }
+
+            @Override
+            public Mono<Void> upsertContactDomainMembers(OpenPaaSId domainId, String vcardUid, byte[] vcardPayload, boolean readable) {
+                return Mono.empty();
+            }
+        };
         SaaSUserProvisioner userProvisioner = new SaaSUserProvisioner(openPaaSUserDAO,
-            domainDAO, null, domainSettingsResolver, userContactResolver);
+            domainDAO, cardDavClient, domainSettingsResolver, userContactResolver);
         testee = new CalendarSettingUpdater(userConfigurationDAO, openPaaSUserDAO, domainDAO, userProvisioner, sessionProvider);
         openPaaSUserDAO.add(USER).block();
     }

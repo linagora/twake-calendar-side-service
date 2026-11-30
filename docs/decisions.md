@@ -229,21 +229,14 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 
 ## 2026-11-27, [Architecture] Domain-members access uses ACLs
 
-- Decision: WebAdmin userSearchMode updates apply ACLs before saving, with idempotent retries; a missing book is created unless the resolved mode is disabled. SaaS behavior stays unchanged.
-- Decided by: Tung
-- Why: control access without deleting and repopulating cards.
-- Scope: calendar-dav, calendar-webadmin; esn-sabre#931.
+- Decision: WebAdmin userSearchMode updates apply ACLs before saving, with idempotent retries; a missing book is created unless the resolved mode is disabled. LDAP sync and SaaS provisioning create missing books with member read access only in enabled mode. Clearing a missing book is a no-op. For existing books, admins reapply the mode through PUT/PATCH; no automatic migration.
+- Decided by: Tung, [PR #1665](https://github.com/linagora/twake-calendar-side-service/pull/1665).
+- Why: control access without deleting cards or introducing a complex migration tool.
+- Scope: calendar-dav, calendar-webadmin, saas-rabbitmq; esn-sabre#931.
 
-## 2026-11-27, [Product] LDAP sync respects disabled user search
+## 2026-11-27, [Product] LDAP and SaaS synchronize contacts in every user search mode
 
-- Decision: skip LDAP domain-members sync when the resolved userSearchMode is disabled; keep existing cards and do not create a book.
-- Decided by: Tung
-- Why: match the SaaS guard and avoid creating a readable book for a disabled domain.
-- Scope: calendar-webadmin.
-
-## 2026-11-30, [Architecture] New domain-members books receive their member access at creation
-
-- Decision: LDAP sync and SaaS provisioning create missing domain-members books with member read access only when the resolved user search mode is enabled; existing books are updated manually by reapplying settings through WebAdmin PUT/PATCH, without an automatic migration.
-- Decided by: Tung, Codex chat, 2026-11-30.
-- Why: prevent default member access on newly created restricted books without introducing a complex migration tool.
-- Scope: calendar-dav, calendar-webadmin, saas-rabbitmq.
+- Decision: LDAP sync and SaaS provisioning keep domain-members contacts up to date in every user search mode, including disabled; ACLs control member read access.
+- Decided by: Tung, following [chibenwa's review of PR #1665](https://github.com/linagora/twake-calendar-side-service/pull/1665#discussion_r4736851771).
+- Why: keep directory data current independently of whether members may read it.
+- Scope: calendar-webadmin, saas-rabbitmq.

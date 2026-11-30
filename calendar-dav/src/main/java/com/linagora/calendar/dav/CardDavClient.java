@@ -509,6 +509,12 @@ public class CardDavClient extends DavClient {
             });
     }
 
+    public Mono<byte[]> listContactDomainMembersIfExists(OpenPaaSId domainId) {
+        return tryListContactDomainMembers(domainId)
+            .onErrorResume(DavClientException.class, exception ->
+                isNotFoundPathResourceError(exception) ? Mono.empty() : Mono.error(exception));
+    }
+
     private boolean isNotFoundPathResourceError(DavClientException ex) {
         return Strings.CI.startsWith(ex.getMessage(), "Unexpected status code: 404")
             && (Strings.CI.contains(ex.getMessage(), "Could not find node at path: calendars/")
