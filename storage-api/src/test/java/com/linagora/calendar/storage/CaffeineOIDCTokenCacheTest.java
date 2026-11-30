@@ -18,13 +18,27 @@
 
 package com.linagora.calendar.storage;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+
+import java.time.Duration;
 import java.util.Optional;
+import java.util.Queue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.stream.IntStream;
 
 import org.apache.james.core.Username;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
 
+import com.github.benmanes.caffeine.cache.Ticker;
 import com.linagora.calendar.storage.configuration.OIDCTokenCacheConfiguration;
+import com.linagora.calendar.storage.model.Sid;
 import com.linagora.calendar.storage.model.Token;
+import com.linagora.calendar.storage.model.TokenInfo;
 
 public class CaffeineOIDCTokenCacheTest extends OIDCTokenCacheContract {
 
@@ -43,5 +57,55 @@ public class CaffeineOIDCTokenCacheTest extends OIDCTokenCacheContract {
     @Override
     public Optional<Username> getUsernameFromCache(Token token) {
         return testee.getUsernameFromCache(token);
+    }
+
+    @Test
+    void invalidateShouldDropATokenReloadedBeforeItsEvictionWasNotified() {
+        AtomicLong nanos = new AtomicLong();
+        Queue<Runnable> tasks = new ConcurrentLinkedQueue<>();
+        CaffeineOIDCTokenCache cache = new CaffeineOIDCTokenCache(tokenInfoResolver, OIDCTokenCacheConfiguration.DEFAULT, nanos::get, tasks::add);
+
+        CompletableFuture<TokenInfo> firstRequest = cache.associatedInformation(token).toFuture();
+        runAll(tasks);
+        assertThat(firstRequest.join()).isEqualTo(tokenInfo);
+
+        // The token expires, and a request reloads it before the removal listener of the expired entry runs:
+        // the listener then unindexes the reloaded token.
+        nanos.addAndGet(OIDCTokenCacheConfiguration.DEFAULT.expiration().plus(Duration.ofSeconds(1)).toNanos());
+        CompletableFuture<TokenInfo> reload = cache.associatedInformation(token).toFuture();
+        runAll(tasks);
+        assertThat(reload.join()).isEqualTo(tokenInfo);
+        verify(tokenInfoResolver, times(2)).apply(token);
+
+        cache.invalidate(sid).block();
+        CompletableFuture<TokenInfo> afterLogout = cache.associatedInformation(token).toFuture();
+        runAll(tasks);
+
+        assertThat(afterLogout).isCompletedExceptionally();
+        assertThat(cache.getUsernameFromCache(token)).isEmpty();
+    }
+
+    @Test
+    void logoutMarkShouldSurviveMoreLogoutsThanTheTokenCacheMaxSize() {
+        OIDCTokenCacheConfiguration smallCache = new OIDCTokenCacheConfiguration(OIDCTokenCacheConfiguration.DEFAULT_EXPIRATION, Optional.of(1L));
+        Queue<Runnable> tasks = new ConcurrentLinkedQueue<>();
+        CaffeineOIDCTokenCache cache = new CaffeineOIDCTokenCache(tokenInfoResolver, smallCache, Ticker.systemTicker(), tasks::add);
+
+        cache.invalidate(sid).block();
+        IntStream.range(0, 10)
+            .forEach(i -> cache.invalidate(new Sid("other-sid-" + i)).block());
+        runAll(tasks);
+
+        CompletableFuture<TokenInfo> afterLogout = cache.associatedInformation(token).toFuture();
+        runAll(tasks);
+
+        assertThat(afterLogout).isCompletedExceptionally();
+    }
+
+    private static void runAll(Queue<Runnable> tasks) {
+        Runnable task;
+        while ((task = tasks.poll()) != null) {
+            task.run();
+        }
     }
 }
