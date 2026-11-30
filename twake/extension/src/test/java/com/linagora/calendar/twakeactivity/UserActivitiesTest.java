@@ -216,6 +216,28 @@ class UserActivitiesTest {
     }
 
     @Test
+    void recreatedContactWithSameContentShouldHaveAnotherId() {
+        String first = contact(alice, null, 1);
+        String recreated = contact(alice, null, 3);
+
+        assertThat(handle(UserActivities.CONTACT_CREATED_EXCHANGE, first).orElseThrow().id())
+            .isNotEqualTo(handle(UserActivities.CONTACT_CREATED_EXCHANGE, recreated).orElseThrow().id());
+    }
+
+    @Test
+    void eventSyncTokenShouldBeUsedWhenSabreSendsIt() {
+        String first = """
+            {"eventPath": "/calendars/%s/calendar/event.ics", "etag": "1", "syncToken": 1}
+            """.formatted(alice.id().value());
+        String recreated = """
+            {"eventPath": "/calendars/%s/calendar/event.ics", "etag": "1", "syncToken": 3}
+            """.formatted(alice.id().value());
+
+        assertThat(handle(UserActivities.EVENT_CREATED_EXCHANGE, first).orElseThrow().id())
+            .isNotEqualTo(handle(UserActivities.EVENT_CREATED_EXCHANGE, recreated).orElseThrow().id());
+    }
+
+    @Test
     void unreadableMessageShouldFail() {
         assertThatThrownBy(() -> handle(UserActivities.EVENT_CREATED_EXCHANGE, "not json"))
             .isInstanceOf(IllegalArgumentException.class);
@@ -249,12 +271,16 @@ class UserActivitiesTest {
     }
 
     private static String contact(OpenPaaSUser owner, String connectedUser) {
+        return contact(owner, connectedUser, 1);
+    }
+
+    private static String contact(OpenPaaSUser owner, String connectedUser, long syncToken) {
         String connectedUserField = Optional.ofNullable(connectedUser)
             .map(value -> ", \"connectedUser\": \"" + value + "\"")
             .orElse("");
         return """
             {"path": "addressbooks/%1$s/contacts/card.vcf", "owner": "principals/users/%1$s", "etag": "\\"1\\"",
-             "carddata": "BEGIN:VCARD", "syncToken": 1%2$s}
-            """.formatted(owner.id().value(), connectedUserField);
+             "carddata": "BEGIN:VCARD", "syncToken": %3$d%2$s}
+            """.formatted(owner.id().value(), connectedUserField, syncToken);
     }
 }

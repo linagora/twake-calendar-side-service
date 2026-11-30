@@ -85,7 +85,7 @@ public class UserActivities {
             return Optional.empty();
         }
         ResourcePath resource = ResourcePath.parse(message.path("eventPath").asText(), Collection.CALENDARS);
-        return Optional.of(new SabreChange(new ResourceChange(Type.EVENT_CREATED, resource, message.path("etag").asText("")),
+        return Optional.of(new SabreChange(new ResourceChange(Type.EVENT_CREATED, resource, changeTag(message)),
             text(message.get("connectedUser")), Optional.of(resource.homeId())));
     }
 
@@ -96,7 +96,7 @@ public class UserActivities {
             return Optional.empty();
         }
         ResourcePath resource = ResourcePath.parse(message.path("path").asText(), Collection.ADDRESS_BOOKS);
-        return Optional.of(new SabreChange(new ResourceChange(Type.CONTACT_CREATED, resource, message.path("etag").asText("")),
+        return Optional.of(new SabreChange(new ResourceChange(Type.CONTACT_CREATED, resource, changeTag(message)),
             text(message.get("connectedUser")), text(message.get("owner")).flatMap(UserActivities::userId)));
     }
 
@@ -131,6 +131,16 @@ public class UserActivities {
             .filter(value -> value.startsWith(USER_PRINCIPAL_PREFIX))
             .map(value -> StringUtils.removeStart(value, USER_PRINCIPAL_PREFIX))
             .filter(StringUtils::isNotBlank);
+    }
+
+    // The etag is content based: a resource deleted then recreated with the same content keeps it. The sync token of
+    // its collection grows with each change, so it tells the two creations apart. Sabre sends it for contacts only.
+    private static String changeTag(JsonNode message) {
+        String etag = message.path("etag").asText("");
+        return Optional.ofNullable(message.get("syncToken"))
+            .filter(JsonNode::isIntegralNumber)
+            .map(syncToken -> etag + ":" + syncToken.asText())
+            .orElse(etag);
     }
 
     private static Optional<String> text(JsonNode field) {
