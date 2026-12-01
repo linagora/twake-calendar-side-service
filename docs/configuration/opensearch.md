@@ -7,7 +7,6 @@ This file in mostly based on Apache James [opensearch.properties]() file.
 The following properties are supported:
 
  - `opensearch.hosts`
- - `opensearch.clusterName`
  - `opensearch.user`
  - `opensearch.password`
  - `opensearch.hostScheme`
