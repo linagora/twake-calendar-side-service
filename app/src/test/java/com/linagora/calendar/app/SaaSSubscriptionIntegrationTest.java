@@ -29,6 +29,7 @@ import static org.hamcrest.Matchers.equalTo;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.UUID;
 
 import org.apache.james.backends.rabbitmq.RabbitMQConfiguration;
@@ -53,11 +54,17 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import com.google.inject.Inject;
 import com.google.inject.multibindings.Multibinder;
 import com.linagora.calendar.app.modules.CalendarDataProbe;
+import com.linagora.calendar.dav.AddressBookContact;
+import com.linagora.calendar.dav.CardDavClient;
+import com.linagora.calendar.dav.CardDavClient.DomainMemberCard;
 import com.linagora.calendar.dav.DavModuleTestHelper;
 import com.linagora.calendar.dav.DockerSabreDavSetup;
+import static com.linagora.calendar.storage.TestFixture.TECHNICAL_TOKEN_SERVICE_TESTING;
 import static com.linagora.calendar.storage.TestFixture.awaitAtMost;
 import com.linagora.calendar.dav.SabreDavExtension;
 import com.linagora.calendar.saas.TWPCalendarSubscriptionModule;
+import com.linagora.calendar.saas.TWPUserCreationRabbitMQConfiguration;
+import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.tmail.saas.rabbitmq.subscription.SaaSDomainSubscriptionConsumer;
 import com.linagora.tmail.saas.rabbitmq.subscription.SaaSSubscriptionConsumer;
@@ -295,6 +302,47 @@ class SaaSSubscriptionIntegrationTest {
                 TWPCalendarSubscriptionModule.DOMAIN_SUBSCRIPTION_CONSUMER_CONFIG.deadLetterQueue())
             .doesNotContain(SaaSSubscriptionConsumer.SubscriptionConsumerConfig.DEFAULT.deadLetterQueue(),
                 SaaSDomainSubscriptionConsumer.DomainSubscriptionConsumerConfig.DEFAULT.deadLetterQueue());
+    }
+
+    @Test
+    void shouldAddMemberToDomainAddressBookBeforeDnsValidation(TwakeCalendarGuiceServer server) throws Exception {
+        // Given a domain whose DNS ownership and mail configuration are not validated yet
+        String domainName = "unvalidated-" + UUID.randomUUID() + ".tld";
+        publishDomainSubscriptionMessage("""
+            {
+                "organizationId": "business1671",
+                "domain": "%s",
+                "dnsOwnershipValidated": false,
+                "mailDnsConfigurationValidated": false
+            }
+            """.formatted(domainName));
+        awaitAtMost.untilAsserted(() ->
+            assertThat(server.getProbe(CalendarDataProbe.class).domainId(Domain.of(domainName))).isNotNull());
+        OpenPaaSId domainId = server.getProbe(CalendarDataProbe.class).domainId(Domain.of(domainName));
+        Username alice = Username.fromLocalPartWithDomain("alice", domainName);
+
+        // When the user.created event of a member of that domain is published
+        publishUserCreated("""
+            {
+                "twakeId": "alice",
+                "internalEmail": "%s"
+            }
+            """.formatted(alice.asString()));
+
+        // Then the member card is in the domain member address book, that TMail indexes for the contact autocomplete
+        CardDavClient cardDavClient = new CardDavClient(sabreDavExtension.dockerSabreDavSetup().davConfiguration(), TECHNICAL_TOKEN_SERVICE_TESTING);
+        awaitAtMost.untilAsserted(() -> assertThat(cardDavClient.findContactsDomainMembersByEmail(domainId, alice.asMailAddress())
+                .collectList()
+                .block())
+            .extracting(DomainMemberCard::contact)
+            .extracting(AddressBookContact::mail)
+            .containsExactly(Optional.of(alice.asMailAddress())));
+    }
+
+    private void publishUserCreated(String message) {
+        sender.send(Mono.just(new OutboundMessage(TWPUserCreationRabbitMQConfiguration.TWP_USER_CREATED_EXCHANGE_DEFAULT,
+                TWPUserCreationRabbitMQConfiguration.TWP_USER_CREATED_ROUTING_KEY_DEFAULT, message.getBytes(UTF_8))))
+            .block();
     }
 
     private void publishDomainSubscriptionMessage(String message) {

@@ -155,8 +155,8 @@ its own `EXTERNAL_API_ALLOW_PUBLIC_ACCESS`.
 
 ### SaaS subscription (`saas.subscription.enabled=true`)
 
-Domains are provisioned when `dnsOwnershipValidated=true`, falling back to
-`mailDnsConfigurationValidated` when ownership status is absent (default: `false`).
+Domains are provisioned upon any domain message, whatever `dnsOwnershipValidated` and
+`mailDnsConfigurationValidated`: until its mail DNS is validated, mail sent from the domain may bounce.
 
 | Configuration entry | Explanation | Example |
 |---------------------|-------------|---------|

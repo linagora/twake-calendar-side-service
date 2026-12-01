@@ -247,3 +247,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier, [issue #1669](https://github.com/linagora/twake-calendar-side-service/issues/1669)
 - Why: the eviction was chained after the `SET` behind a single error handler, so a Redis refusing writes of new keys (`maxmemory` under `noeviction`, an ACL limited to the former prefixes) while still serving `LRANGE` and `DEL` evicted nothing, and the cached tokens of a logged-out session kept authenticating until the cache expiration.
 - Scope: calendar-redis `RedisOIDCTokenCache`.
+
+## 2026-12-01, [Product] A SaaS domain is provisioned without waiting for its DNS validation
+
+- Decision: `SaaSDomainSubscriptionHandler` creates the domain upon any domain message, the `domain.subscription.changed` one included, whatever `dnsOwnershipValidated` and `mailDnsConfigurationValidated`. Its members get calendar and the common contacts right away; until its mail DNS is validated, the invitations and notifications sent from it may bounce, which is accepted. `DomainSubscriptionMessage.isOwnershipValidated` is gone.
+- Decided by: Benoit Tellier (maintainer), on [issue #1671](https://github.com/linagora/twake-calendar-side-service/issues/1671), rather than a contacts-only domain state that keeps calendar disabled until validation.
+- Why: the domain is only provisioned once its DNS ownership is validated, so until then its members could neither use calendar nor find each other through the common contacts search, which answered an empty list and kept cozy-stack from its fallback. A contacts-only state would have needed a check at every place that enables calendar (OIDC provisioning, `UserProvisioner`, the user subscription, mail sending).
+- Scope: `saas-rabbitmq` `SaaSDomainSubscriptionHandler`, `DomainSubscriptionMessage`, and `SaaSUserProvisioner`, which now logs a member it skips because its domain is not provisioned yet; replaces the ownership condition of #1055; `docs/configuration/configuration.md`.

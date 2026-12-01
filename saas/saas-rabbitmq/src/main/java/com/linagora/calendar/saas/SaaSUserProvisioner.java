@@ -128,6 +128,8 @@ public class SaaSUserProvisioner {
         return Mono.justOrEmpty(username.getDomainPart())
             .flatMap(domain -> domainSettingsResolver.resolveUserSearchMode(domain)
                 .flatMap(mode -> domainDAO.retrieve(domain)
+                    .switchIfEmpty(Mono.fromRunnable(() -> LOGGER.warn("Domain {} is not provisioned, user {} is not added to its member address book",
+                        domain.asString(), username.asString())))
                     .flatMap(openPaaSDomain -> upsertUserContact(openPaaSDomain, username, userContact, mode == UserSearchMode.ENABLED))));
     }
 

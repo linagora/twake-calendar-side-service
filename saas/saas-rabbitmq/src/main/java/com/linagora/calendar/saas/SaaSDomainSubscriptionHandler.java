@@ -39,10 +39,9 @@ public class SaaSDomainSubscriptionHandler implements SaaSMessageHandler {
 
     @Override
     public Mono<Void> handleMessage(byte[] message) {
-        // Ownership verification is sufficient for migration. TMail must enforce mail DNS
-        // sending restrictions before this provisioning behavior is deployed.
+        // The domain is provisioned whatever its DNS validation, so that its members get calendar and find each other
+        // in the domain address book right away. Until its mail DNS is validated, mail sent from it may bounce.
         return Mono.fromCallable(() -> SaaSCalendarSubscriptionDeserializer.parseDomainMessage(message))
-            .filter(DomainSubscriptionMessage::isOwnershipValidated)
             .flatMap(domainMessage -> createDomainIfNotExists(domainMessage.domainObject()))
             .then();
     }

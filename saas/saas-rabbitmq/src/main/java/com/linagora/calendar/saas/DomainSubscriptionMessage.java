@@ -33,16 +33,10 @@ public record DomainSubscriptionMessage(
     @JsonProperty("dnsOwnershipValidated") Optional<Boolean> dnsOwnershipValidated) {
 
     public static final boolean NO_CALENDAR_FEATURE = false;
-    private static final boolean OWNERSHIP_NOT_VALIDATED = false;
 
     @JsonCreator
     public DomainSubscriptionMessage {
         Preconditions.checkNotNull(domain, "domain cannot be null");
-    }
-
-    public boolean isOwnershipValidated() {
-        // Retain compatibility with legacy DNS events that only included mail validation.
-        return dnsOwnershipValidated.orElse(mailDnsConfigurationValidated.orElse(OWNERSHIP_NOT_VALIDATED));
     }
 
     public Domain domainObject() {
