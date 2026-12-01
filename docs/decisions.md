@@ -254,3 +254,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier (maintainer), on [issue #1671](https://github.com/linagora/twake-calendar-side-service/issues/1671), rather than a contacts-only domain state that keeps calendar disabled until validation.
 - Why: the domain is only provisioned once its DNS ownership is validated, so until then its members could neither use calendar nor find each other through the common contacts search, which answered an empty list and kept cozy-stack from its fallback. A contacts-only state would have needed a check at every place that enables calendar (OIDC provisioning, `UserProvisioner`, the user subscription, mail sending).
 - Scope: `saas-rabbitmq` `SaaSDomainSubscriptionHandler`, `DomainSubscriptionMessage`, and `SaaSUserProvisioner`, which now logs a member it skips because its domain is not provisioned yet; replaces the ownership condition of #1055; `docs/configuration/configuration.md`.
+
+## 2026-12-01, [Infra] The app test forks get 60 minutes each
+
+- Decision: `forkedProcessTimeoutInSeconds` of the `app` Surefire configurations (default and `ci` profile) goes from 1800 to 3600; the two reused forks and the Jenkins 3 hours build timeout are unchanged.
+- Decided by: Benoit Tellier, on [PR #1672](https://github.com/linagora/twake-calendar-side-service/pull/1672), whose CI timed out three times.
+- Why: the app test classes took 3409 s on Jenkins (build PR-1672 #3), about 1705 s per fork against an 1800 s limit, so a few more tests made a fork time out with every test green ("There was a timeout in the fork"); `failFast` then interrupted the module tests, whose shared SabreDAV stack the dying JVM closed, reporting webadmin failures (`MongoDB not initialized`) unrelated to the change. A third fork would add a full stack of containers to a host already running the module tests.
+- Scope: `app/pom.xml`.
