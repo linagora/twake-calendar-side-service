@@ -107,11 +107,17 @@ public interface DavDomainMemberUpdateApplier {
 
         private final CardDavClient davClient;
         private final OpenPaaSId domainId;
+        private final boolean readable;
 
         public Default(CardDavClient davClient,
                        OpenPaaSId domainId) {
+            this(davClient, domainId, true);
+        }
+
+        public Default(CardDavClient davClient, OpenPaaSId domainId, boolean readable) {
             this.davClient = davClient;
             this.domainId = domainId;
+            this.readable = readable;
         }
 
         @Override
@@ -129,7 +135,7 @@ public interface DavDomainMemberUpdateApplier {
         }
 
         private ContactOperation upsertContactOperation() {
-            return contact -> davClient.upsertContactDomainMembers(domainId, contact.vcardUid(), contact.toVcardBytes());
+            return contact -> davClient.upsertContactDomainMembers(domainId, contact.vcardUid(), contact.toVcardBytes(), readable);
         }
 
         private ContactOperation deleteContactOperation() {

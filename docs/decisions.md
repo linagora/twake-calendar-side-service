@@ -227,6 +227,20 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: esn-sabre ISSUE-931 makes the domain-members ACL replaceable through the WebDAV `ACL` method and exposes group grants in JSON ACL responses; the grant was always to the domain, the per-user entry was synthetic.
 - Scope: `calendar-dav` `CardDavClientTest`.
 
+## 2026-11-27, [Architecture] Domain-members access uses ACLs
+
+- Decision: WebAdmin userSearchMode updates apply ACLs before saving, with idempotent retries; a missing book is created unless the resolved mode is disabled. LDAP sync and SaaS provisioning create missing books with member read access only in enabled mode. Clearing a missing book is a no-op. For existing books, admins reapply the mode through PUT/PATCH; no automatic migration.
+- Decided by: Tung, [PR #1665](https://github.com/linagora/twake-calendar-side-service/pull/1665).
+- Why: control access without deleting cards or introducing a complex migration tool.
+- Scope: calendar-dav, calendar-webadmin, saas-rabbitmq; esn-sabre#931.
+
+## 2026-11-27, [Product] LDAP and SaaS synchronize contacts in every user search mode
+
+- Decision: LDAP sync and SaaS provisioning keep domain-members contacts up to date in every user search mode, including disabled; ACLs control member read access.
+- Decided by: Tung, following [chibenwa's review of PR #1665](https://github.com/linagora/twake-calendar-side-service/pull/1665#discussion_r4736851771).
+- Why: keep directory data current independently of whether members may read it.
+- Scope: calendar-webadmin, saas-rabbitmq.
+  
 ## 2026-12-01, [Architecture] The Redis logout evicts the session's tokens even when recording the logout fails
 
 - Decision: completes the 2026-11-28 decision "A logged-out OIDC session is remembered for the token cache expiration": `RedisOIDCTokenCache.invalidate(sid)` still writes the `tcal_oidc_logged_out_sid_<sid>` mark first, but a failure of that `SET` is logged and recovered on its own, and the sid -> tokens index is then read and its tokens evicted as before the mark existed. The logout route keeps answering success when the invalidation fails. A Redis ACL restricting the side service to its key prefixes must allow `tcal_oidc_hash_*`, `tcal_oidc_sid_*` and `tcal_oidc_logged_out_sid_*`.

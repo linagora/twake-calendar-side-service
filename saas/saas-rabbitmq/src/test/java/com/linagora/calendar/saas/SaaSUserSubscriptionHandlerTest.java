@@ -20,6 +20,7 @@ package com.linagora.calendar.saas;
 
 import static com.linagora.calendar.storage.TestFixture.TECHNICAL_TOKEN_SERVICE_TESTING;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -43,6 +44,7 @@ import com.linagora.calendar.dav.AddressBookContact;
 import com.linagora.calendar.dav.CardDavClient;
 import com.linagora.calendar.dav.CardDavClient.DomainMemberCard;
 import com.linagora.calendar.dav.SabreDavExtension;
+import com.linagora.calendar.storage.AddressBookURL;
 import com.linagora.calendar.storage.DomainSettingsResolver;
 import com.linagora.calendar.storage.MemoryDomainSettingsDAO;
 import com.linagora.calendar.storage.OpenPaaSDomain;
@@ -220,9 +222,8 @@ class SaaSUserSubscriptionHandlerTest {
     }
 
     @Test
-    void shouldNotAddContactToAddressBookWhenNotSupportSharingForDomain() {
+    void shouldProvisionRestrictedAddressBookWhenDomainDisablesUserSearch() {
         OpenPaaSDomain nonSharedDomain = domainDAO.add(Domain.of("nonshared.tld")).block();
-        cardDavClient.createDomainMembersAddressBook(nonSharedDomain.id()).block();
 
         String userEmail = "bob@" + nonSharedDomain.domain().asString();
         String json = """
@@ -243,7 +244,9 @@ class SaaSUserSubscriptionHandlerTest {
         assertThat(user.username()).isEqualTo(Username.of(userEmail));
 
         String vcardContent = listContactDomainMembersAsVcard(nonSharedDomain);
-        assertThat(vcardContent).doesNotContain(userEmail);
+        assertThat(vcardContent).contains(userEmail);
+        AddressBookURL book = new AddressBookURL(nonSharedDomain.id(), CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID);
+        assertThatThrownBy(() -> cardDavClient.exportContact(user.username(), book).block()).hasMessageContaining("403");
     }
 
     @Test

@@ -185,15 +185,32 @@ public class CardDavClient extends DavClient {
 
     private static final String CONTENT_TYPE_VCARD = "application/vcard";
     private static final String CONTENT_TYPE_VCARD_JSON = "application/vcard+json";
-    private static final byte[] CREATE_DOMAIN_MEMBERS_ADDRESS_BOOK_PAYLOAD = """
+    private static final String CREATE_DOMAIN_MEMBERS_ADDRESS_BOOK_PAYLOAD = """
         {
             "id": "%s",
             "dav:name": "Domain Members",
             "carddav:description": "Address book contains all domain members",
-            "dav:acl": [ "{DAV:}read" ],
+            "dav:acl": %s,
             "type": "group"
         }
-        """.formatted(DOMAIN_MEMBERS_ADDRESS_BOOK_ID).getBytes(StandardCharsets.UTF_8);
+        """;
+    private static final String DOMAIN_MEMBERS_READ_ACL = """
+        <d:acl xmlns:d="DAV:">
+          <d:ace>
+            <d:principal>
+              <d:href>/principals/domains/%s</d:href>
+            </d:principal>
+            <d:grant>
+              <d:privilege>
+                <d:read/>
+              </d:privilege>
+            </d:grant>
+          </d:ace>
+        </d:acl>
+        """;
+    private static final String DOMAIN_MEMBERS_RESTRICTED_ACL = """
+        <d:acl xmlns:d="DAV:"/>
+        """;
 
     public CardDavClient(DavConfiguration config,
                          TechnicalTokenService technicalTokenService) throws SSLException {
@@ -322,18 +339,50 @@ public class CardDavClient extends DavClient {
         };
     }
 
-    public Mono<Void> createDomainMembersAddressBook(OpenPaaSId domainId) {
+    /** Replaces member grants only: Sabre preserves its implicit administrator and technical-token access. */
+    public Mono<Void> updateDomainMembersAcl(OpenPaaSId domainId, boolean readable) {
         return httpClientWithTechnicalToken(domainId)
-            .flatMap(httpClient -> createDomainMembersAddressBook(httpClient, domainId));
+            .flatMap(client -> updateDomainMembersAcl(client, domainId, readable));
     }
 
-    private Mono<Void> createDomainMembersAddressBook(HttpClient authenticatedClient, OpenPaaSId domainId) {
+    private Mono<Void> updateDomainMembersAcl(HttpClient client, OpenPaaSId domainId, boolean readable) {
+        String payload = readable ? DOMAIN_MEMBERS_READ_ACL.formatted(domainId.value()) : DOMAIN_MEMBERS_RESTRICTED_ACL;
+        String uri = "/addressbooks/%s/domain-members".formatted(domainId.value());
+        return client.headers(headers -> headers.set(HttpHeaderNames.CONTENT_TYPE, CONTENT_TYPE_XML)
+                .set(HttpHeaderNames.ACCEPT, CONTENT_TYPE_XML))
+            .request(HttpMethod.valueOf("ACL"))
+            .uri(uri)
+            .send(Mono.fromSupplier(() -> Unpooled.wrappedBuffer(payload.getBytes(StandardCharsets.UTF_8))))
+            .responseSingle((response, content) -> {
+                if (response.status().code() == 200) {
+                    return content.then();
+                }
+                return responseBodyAsString(content)
+                    .flatMap(body -> Mono.error(new DavResponseException(response.status().code(),
+                        "updating domain-members ACL for domain " + domainId.value(), body)));
+            });
+    }
+
+    public Mono<Void> createDomainMembersAddressBook(OpenPaaSId domainId) {
+        return createDomainMembersAddressBook(domainId, true);
+    }
+
+    public Mono<Void> createDomainMembersAddressBook(OpenPaaSId domainId, boolean readable) {
+        return httpClientWithTechnicalToken(domainId)
+            .flatMap(httpClient -> createDomainMembersAddressBook(httpClient, domainId, readable));
+    }
+
+    private Mono<Void> createDomainMembersAddressBook(HttpClient authenticatedClient, OpenPaaSId domainId, boolean readable) {
+        // Set member privileges in the creation request so a restricted book is never readable by default.
+        byte[] payload = CREATE_DOMAIN_MEMBERS_ADDRESS_BOOK_PAYLOAD
+            .formatted(DOMAIN_MEMBERS_ADDRESS_BOOK_ID, readable ? "[\"{DAV:}read\"]" : "[]")
+            .getBytes(StandardCharsets.UTF_8);
         return authenticatedClient.headers(headers ->
                 headers.add(HttpHeaderNames.CONTENT_TYPE, HttpHeaderValues.APPLICATION_JSON)
                     .add(HttpHeaderNames.ACCEPT, HttpHeaderValues.APPLICATION_JSON))
             .post()
             .uri("/addressbooks/%s".formatted(domainId.value()))
-            .send(Mono.fromCallable(() -> Unpooled.wrappedBuffer(CREATE_DOMAIN_MEMBERS_ADDRESS_BOOK_PAYLOAD)))
+            .send(Mono.fromCallable(() -> Unpooled.wrappedBuffer(payload)))
             .responseSingle((response, byteBufMono) -> {
                 if (response.status().code() == 201) {
                     return Mono.empty();
@@ -347,6 +396,10 @@ public class CardDavClient extends DavClient {
     }
 
     public Mono<Void> upsertContactDomainMembers(OpenPaaSId domainId, String vcardUid, byte[] vcardPayload) {
+        return upsertContactDomainMembers(domainId, vcardUid, vcardPayload, true);
+    }
+
+    public Mono<Void> upsertContactDomainMembers(OpenPaaSId domainId, String vcardUid, byte[] vcardPayload, boolean readable) {
         Preconditions.checkArgument(StringUtils.isNotEmpty(vcardUid), "vcardUid must not be empty");
         Preconditions.checkArgument(vcardPayload != null && vcardPayload.length > 0, "vcardPayload must not be empty");
 
@@ -355,7 +408,7 @@ public class CardDavClient extends DavClient {
             .flatMap(client -> upsertContact(client, addressBookURL, vcardUid, vcardPayload)
                 .onErrorResume(DavClientException.class, exception -> {
                     if (isNotFoundPathResourceError(exception)) {
-                        return createDomainMembersAddressBook(domainId)
+                        return createDomainMembersAddressBook(domainId, readable)
                             .then(upsertContact(client, addressBookURL, vcardUid, vcardPayload))
                             .doOnSubscribe(s
                                 -> LOGGER.info("Creating domain members address book for domain {} and retrying to upsert contact", domainId.value()));
@@ -440,16 +493,26 @@ public class CardDavClient extends DavClient {
     }
 
     public Mono<byte[]> listContactDomainMembers(OpenPaaSId domainId) {
+        return listContactDomainMembers(domainId, true);
+    }
+
+    public Mono<byte[]> listContactDomainMembers(OpenPaaSId domainId, boolean readable) {
         return tryListContactDomainMembers(domainId)
             .onErrorResume(DavClientException.class, exception -> {
                 if (isNotFoundPathResourceError(exception)) {
-                    return createDomainMembersAddressBook(domainId)
+                    return createDomainMembersAddressBook(domainId, readable)
                         .then(tryListContactDomainMembers(domainId))
                         .doOnSubscribe(s
                             -> LOGGER.info("Creating domain members address book for domain {} and retrying to list contacts", domainId.value()));
                 }
                 return Mono.error(exception);
             });
+    }
+
+    public Mono<byte[]> listContactDomainMembersIfExists(OpenPaaSId domainId) {
+        return tryListContactDomainMembers(domainId)
+            .onErrorResume(DavClientException.class, exception ->
+                isNotFoundPathResourceError(exception) ? Mono.empty() : Mono.error(exception));
     }
 
     private boolean isNotFoundPathResourceError(DavClientException ex) {

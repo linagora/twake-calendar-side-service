@@ -27,6 +27,11 @@ import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.apache.james.backends.rabbitmq.RabbitMQExtension.IsolationPolicy.WEAK;
 import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
 import static org.hamcrest.Matchers.equalTo;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
@@ -48,6 +53,7 @@ import com.google.common.collect.ImmutableMap;
 import com.google.inject.Inject;
 import com.google.inject.multibindings.Multibinder;
 import com.linagora.calendar.app.modules.CalendarDataProbe;
+import com.linagora.calendar.dav.CardDavClient;
 import com.linagora.calendar.dav.DavModuleTestHelper;
 import static com.linagora.calendar.storage.TestFixture.awaitAtMost;
 import com.linagora.calendar.restapi.RestApiServerProbe;
@@ -60,12 +66,13 @@ import io.restassured.builder.RequestSpecBuilder;
 import io.restassured.parsing.Parser;
 import io.restassured.path.json.JsonPath;
 import io.restassured.specification.RequestSpecification;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.rabbitmq.OutboundMessage;
 
 class TWPSyncSettingsIntegrationTest {
-    // User search is disabled for this domain in the test configuration, so that handling a settings message
-    // skips the domain member card, this test running without Sabre.
+    // User search is disabled, but provisioning still synchronizes the domain member card.
+    // Stub CardDAV below so these AMQP/settings tests can run without Sabre.
     private static final Domain DOMAIN = Domain.of("xyz.com");
     private static final String PASSWORD = "secret";
     private static final Username USERNAME = Username.of("bob@xyz.com");
@@ -109,6 +116,11 @@ class TWPSyncSettingsIntegrationTest {
         DavModuleTestHelper.BY_PASS_MODULE,
         AppTestHelper.OIDC_BY_PASS_MODULE,
         binder -> {
+            CardDavClient cardDavClient = mock(CardDavClient.class);
+            when(cardDavClient.findContactsDomainMembersByEmail(any(), any())).thenReturn(Flux.empty());
+            when(cardDavClient.upsertContactDomainMembers(any(), anyString(), any(byte[].class), anyBoolean()))
+                .thenReturn(Mono.empty());
+            binder.bind(CardDavClient.class).toInstance(cardDavClient);
             Multibinder.newSetBinder(binder, GuiceProbe.class)
                 .addBinding().to(DomainAdminProbe.class);
             Multibinder.newSetBinder(binder, GuiceProbe.class)

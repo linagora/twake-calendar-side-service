@@ -21,6 +21,7 @@ package com.linagora.calendar.webadmin;
 import static com.linagora.calendar.storage.TestFixture.TECHNICAL_TOKEN_SERVICE_TESTING;
 import static io.restassured.RestAssured.given;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 import static org.hamcrest.CoreMatchers.hasItem;
 import static org.hamcrest.Matchers.is;
@@ -29,11 +30,14 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 
 import javax.net.ssl.SSLException;
 
+import org.apache.commons.configuration2.MapConfiguration;
 import org.apache.james.core.Domain;
 import org.apache.james.core.MailAddress;
 import org.apache.james.json.DTOConverter;
@@ -53,14 +57,18 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 
 import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableSet;
+import com.linagora.calendar.dav.AddressBookNotFoundException;
 import com.linagora.calendar.dav.CardDavClient;
 import com.linagora.calendar.dav.SabreDavExtension;
+import com.linagora.calendar.storage.AddressBookURL;
+import com.linagora.calendar.storage.DomainSettingsResolver;
 import com.linagora.calendar.storage.OpenPaaSDomain;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.ldap.LdapDomainMemberProvider;
 import com.linagora.calendar.storage.ldap.LdapUser;
 import com.linagora.calendar.storage.ldap.LdapUserContactMapper;
 import com.linagora.calendar.storage.ldap.LdapVCardPropertiesConfiguration;
+import com.linagora.calendar.storage.mongodb.MongoDBDomainSettingsDAO;
 import com.linagora.calendar.storage.mongodb.MongoDBOpenPaaSDomainDAO;
 import com.linagora.calendar.webadmin.DomainMembersAddressBookRoutes.LdapToDavDomainMembersSyncTaskRegistration;
 import com.linagora.calendar.webadmin.service.DavDomainMembersClearService;
@@ -94,7 +102,8 @@ public class DomainMembersAddressBookRoutesTest {
         TaskManager taskManager = new MemoryTaskManager(new Hostname("foo"));
         ldapDomainMemberProvider = mock(LdapDomainMemberProvider.class);
         LdapToDavDomainMembersSyncService syncService = new LdapToDavDomainMembersSyncService(
-            ldapDomainMemberProvider, cardDavClient, new LdapUserContactMapper(LdapVCardPropertiesConfiguration.EMPTY));
+            ldapDomainMemberProvider, cardDavClient, new LdapUserContactMapper(LdapVCardPropertiesConfiguration.EMPTY),
+            new DomainSettingsResolver(new MongoDBDomainSettingsDAO(mongoDB), Set.of(), Set.of(), new MapConfiguration(Map.of())));
 
         LdapToDavDomainMembersSyncTaskRegistration ldapToDavDomainMembersSyncTaskRegistration = new LdapToDavDomainMembersSyncTaskRegistration(
             syncService, domainDAO);
@@ -634,6 +643,31 @@ public class DomainMembersAddressBookRoutesTest {
                   "message": "${json-unit.any-string}"
                 }
                 """);
+    }
+
+    @Test
+    void clearSingleDomainShouldNotCreateMissingAddressBook() {
+        AddressBookURL book = new AddressBookURL(openPaaSDomain.id(), CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID);
+        assertThatThrownBy(() -> cardDavClient.retrieveDomainAddressBookSyncToken(openPaaSDomain.id(), book).block())
+            .isInstanceOf(AddressBookNotFoundException.class);
+
+        String taskId = given()
+            .delete(DomainMembersAddressBookRoutes.BASE_PATH + "/" + openPaaSDomain.domain().asString())
+        .then()
+            .statusCode(201)
+            .extract().jsonPath().getString("taskId");
+
+        given()
+            .basePath(TasksRoutes.BASE)
+        .when()
+            .get(taskId + "/await")
+        .then()
+            .statusCode(200)
+            .body("status", is("completed"))
+            .body("additionalInformation.deletedCount", is(0));
+
+        assertThatThrownBy(() -> cardDavClient.retrieveDomainAddressBookSyncToken(openPaaSDomain.id(), book).block())
+            .isInstanceOf(AddressBookNotFoundException.class);
     }
 
     @Test

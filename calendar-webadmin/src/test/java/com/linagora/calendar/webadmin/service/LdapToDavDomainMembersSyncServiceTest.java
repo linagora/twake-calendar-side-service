@@ -20,9 +20,11 @@ package com.linagora.calendar.webadmin.service;
 
 import static com.linagora.calendar.dav.SabreDavProvisioningService.DATABASE;
 import static com.linagora.calendar.storage.TestFixture.TECHNICAL_TOKEN_SERVICE_TESTING;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.Mockito.any;
+import static org.mockito.Mockito.anyBoolean;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.eq;
 import static org.mockito.Mockito.mock;
@@ -33,31 +35,45 @@ import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Stream;
 
 import javax.net.ssl.SSLException;
 
+import org.apache.commons.configuration2.MapConfiguration;
 import org.apache.james.core.Domain;
 import org.apache.james.core.MailAddress;
+import org.apache.james.core.Username;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.github.fge.lambdas.Throwing;
 import com.linagora.calendar.dav.AddressBookContact;
 import com.linagora.calendar.dav.CardDavClient;
 import com.linagora.calendar.dav.SabreDavExtension;
+import com.linagora.calendar.storage.AddressBookURL;
+import com.linagora.calendar.storage.DomainSettings;
+import com.linagora.calendar.storage.DomainSettingsResolver;
 import com.linagora.calendar.storage.OpenPaaSDomain;
+import com.linagora.calendar.storage.OpenPaaSUser;
+import com.linagora.calendar.storage.UserSearchMode;
 import com.linagora.calendar.storage.ldap.LdapDomainMemberProvider;
+import com.linagora.calendar.storage.ldap.LdapFilter;
 import com.linagora.calendar.storage.ldap.LdapUser;
 import com.linagora.calendar.storage.ldap.LdapUserContactMapper;
 import com.linagora.calendar.storage.ldap.LdapVCardPropertiesConfiguration;
+import com.linagora.calendar.storage.mongodb.MongoDBDomainSettingsDAO;
 import com.linagora.calendar.storage.mongodb.MongoDBOpenPaaSDomainDAO;
 import com.linagora.calendar.webadmin.service.DavDomainMemberUpdateApplier.ContactUpdateContext;
 import com.linagora.calendar.webadmin.service.DavDomainMemberUpdateApplier.UpdateResult;
@@ -74,6 +90,7 @@ public class LdapToDavDomainMembersSyncServiceTest {
     private LdapToDavDomainMembersSyncService testee;
     private LdapDomainMemberProvider ldapDomainMemberProvider;
     private CardDavClient cardDavClient;
+    private MongoDBDomainSettingsDAO domainSettingsDAO;
     private static MongoDBOpenPaaSDomainDAO mongoDBOpenPaaSDomainDAO;
     private OpenPaaSDomain openPaaSDomain;
 
@@ -91,8 +108,10 @@ public class LdapToDavDomainMembersSyncServiceTest {
         cardDavClient = spy(cardDavClientActual);
 
         ldapDomainMemberProvider = mock(LdapDomainMemberProvider.class);
+        domainSettingsDAO = new MongoDBDomainSettingsDAO(sabreDavExtension.dockerSabreDavSetup().getMongoDB());
         testee = new LdapToDavDomainMembersSyncService(ldapDomainMemberProvider, cardDavClient,
-            new LdapUserContactMapper(LdapVCardPropertiesConfiguration.EMPTY));
+            new LdapUserContactMapper(LdapVCardPropertiesConfiguration.EMPTY),
+            new DomainSettingsResolver(domainSettingsDAO, Set.of(), Set.of(), new MapConfiguration(Map.of())));
         openPaaSDomain = createNewDomainMemberAddressBook();
     }
 
@@ -102,8 +121,10 @@ public class LdapToDavDomainMembersSyncServiceTest {
         return newDomain;
     }
 
-    @Test
-    void shouldCreateDavContactWhenItDoesNotExist() {
+    @ParameterizedTest
+    @EnumSource(UserSearchMode.class)
+    void shouldCreateDavContactWhenItDoesNotExist(UserSearchMode mode) {
+        domainSettingsDAO.save(openPaaSDomain.domain(), DomainSettings.builder().userSearchMode(mode).build()).block();
         LdapUser ldap = ldapMember("uid123", "user1@example.com", "Nguyen", "Van A", "Nguyen Van A", "123");
         when(ldapDomainMemberProvider.domainMembers(openPaaSDomain.domain()))
             .thenReturn(Flux.just(ldap));
@@ -118,6 +139,81 @@ public class LdapToDavDomainMembersSyncServiceTest {
                 N:Nguyen;Van A;;;
                 EMAIL:user1@example.com
                 TEL;TYPE=work:123""".trim());
+    }
+
+    @Test
+    void shouldSynchronizeExistingCardsWhenUserSearchIsDisabled() {
+        LdapUser member = ldapMember("uid123", "user1@example.com", "Nguyen", "Van A", "Nguyen Van A", "123");
+        LdapUser removed = ldapMember("uid456", "removed@example.com", "Le", "B", "Le B", "456");
+        preloadDavData(member, removed);
+        cardDavClient.updateDomainMembersAcl(openPaaSDomain.id(), false).block();
+        OpenPaaSUser reader = sabreDavExtension.dockerSabreDavSetup().getOpenPaaSProvisioningService()
+            .createUser(Username.of("reader@" + openPaaSDomain.domain().asString())).block();
+        domainSettingsDAO.save(openPaaSDomain.domain(), DomainSettings.builder().userSearchMode(UserSearchMode.DISABLED).build()).block();
+        LdapUser updated = ldapMember("uid123", "user1@example.com", "Nguyen", "Van A", "Nguyen Van A", "999");
+        LdapUser added = ldapMember("uid789", "new@example.com", "Tran", "C", "Tran C", "789");
+        when(ldapDomainMemberProvider.domainMembers(openPaaSDomain.domain())).thenReturn(Flux.just(updated, added));
+
+        UpdateResult result = testee.syncDomainMembers(openPaaSDomain, new ContactUpdateContext()).block();
+
+        assertThat(result.addedCount()).isEqualTo(1);
+        assertThat(result.updatedCount()).isEqualTo(1);
+        assertThat(result.deletedCount()).isEqualTo(1);
+        assertThat(result.hasFailures()).isFalse();
+        assertThat(listContactDomainMembersAsVcard(openPaaSDomain))
+            .contains("UID:uid123", "TEL;TYPE=work:999", "UID:uid789")
+            .doesNotContain("UID:uid456");
+        AddressBookURL book = new AddressBookURL(openPaaSDomain.id(), CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID);
+        assertThatThrownBy(() -> cardDavClient.exportContact(reader.username(), book).block()).hasMessageContaining("403");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"LIMITED,false", "LIMITED,true", "DISABLED,false", "DISABLED,true"})
+    void shouldCreateRestrictedBookWhenUserSearchIsRestricted(UserSearchMode mode, boolean configuredFallback) {
+        OpenPaaSDomain domain = mongoDBOpenPaaSDomainDAO.add(Domain.of("limited-" + UUID.randomUUID() + ".tld")).block();
+        OpenPaaSUser member = sabreDavExtension.dockerSabreDavSetup().getOpenPaaSProvisioningService()
+            .createUser(Username.of("member@" + domain.domain().asString())).block();
+        if (configuredFallback) {
+            testee = new LdapToDavDomainMembersSyncService(ldapDomainMemberProvider, cardDavClient,
+                new LdapUserContactMapper(LdapVCardPropertiesConfiguration.EMPTY),
+                new DomainSettingsResolver(domainSettingsDAO,
+                    mode == UserSearchMode.DISABLED ? Set.of(domain.domain()) : Set.of(),
+                    mode == UserSearchMode.LIMITED ? Set.of(domain.domain()) : Set.of(), new MapConfiguration(Map.of())));
+        } else {
+            domainSettingsDAO.save(domain.domain(), DomainSettings.builder().userSearchMode(mode).build()).block();
+        }
+        when(ldapDomainMemberProvider.domainMembers(domain.domain()))
+            .thenReturn(Flux.just(ldapMember("uid123", "member@" + domain.domain().asString(), "Member", "Name", "Member Name", "123")));
+
+        UpdateResult result = testee.syncDomainMembers(domain, new ContactUpdateContext()).block();
+
+        assertThat(result.addedCount()).isEqualTo(1);
+        assertThat(result.hasFailures()).isFalse();
+        assertThat(listContactDomainMembersAsVcard(domain)).contains("UID:uid123");
+        AddressBookURL book = new AddressBookURL(domain.id(), CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID);
+        Username memberUsername = member.username();
+        assertThatThrownBy(() -> cardDavClient.exportContact(memberUsername, book).block()).hasMessageContaining("403");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "(uid=uid123)"})
+    void shouldSyncWithOptionalFilterWhenUserSearchIsDisabled(String filter) {
+        OpenPaaSDomain domain = mongoDBOpenPaaSDomainDAO.add(Domain.of("no-book-" + UUID.randomUUID() + ".tld")).block();
+        domainSettingsDAO.save(domain.domain(), DomainSettings.builder().userSearchMode(UserSearchMode.DISABLED).build()).block();
+        Optional<LdapFilter> ldapFilter = filter.isEmpty() ? Optional.empty() : Optional.of(LdapFilter.of(filter));
+        LdapUser member = ldapMember("uid123", "user1@example.com", "Member", "Name", "Member Name", "123");
+        if (ldapFilter.isPresent()) {
+            when(ldapDomainMemberProvider.domainMembers(domain.domain(), ldapFilter)).thenReturn(Flux.just(member));
+        } else {
+            when(ldapDomainMemberProvider.domainMembers(domain.domain())).thenReturn(Flux.just(member));
+        }
+
+        UpdateResult result = testee.syncDomainMembers(domain, new ContactUpdateContext(), ldapFilter).block();
+
+        assertThat(result.addedCount()).isEqualTo(1);
+        assertThat(result.hasFailures()).isFalse();
+        assertThat(cardDavClient.listDomainAddressBookUrls(domain.id(), CardDavClient.MirrorAddressBooks.EXCLUDE).collectList().block())
+            .contains(new AddressBookURL(domain.id(), CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID));
     }
 
     @Test
@@ -239,7 +335,7 @@ public class LdapToDavDomainMembersSyncServiceTest {
             softly.assertThat(updateResult.hasFailures()).isFalse();
         });
 
-        verify(cardDavClient, never()).upsertContactDomainMembers(any(), any(), any());
+        verify(cardDavClient, never()).upsertContactDomainMembers(any(), any(), any(), anyBoolean());
         verify(cardDavClient, never()).deleteContactDomainMembers(any(), any());
     }
 
@@ -316,7 +412,7 @@ public class LdapToDavDomainMembersSyncServiceTest {
             softly.assertThat(secondResult.hasFailures()).isFalse();
         });
 
-        verify(cardDavClient, never()).upsertContactDomainMembers(any(), any(), any());
+        verify(cardDavClient, never()).upsertContactDomainMembers(any(), any(), any(), anyBoolean());
         verify(cardDavClient, never()).deleteContactDomainMembers(any(), any());
 
         List<AddressBookContact> latestDomainMembersContact = cardDavClient.listContactDomainMembers(openPaaSDomain.id())

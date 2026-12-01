@@ -165,6 +165,8 @@ POST /addressbook/domain-members?task=sync
 
 Synchronizes LDAP members for **all existing domains**.
 
+Both sync routes synchronize all user search modes, including `disabled`. A missing address book is created with member read access only when the resolved `userSearchMode` is `enabled`.
+
 Optional query parameters:
 - `ignoredDomains` : [String] Comma-separated list of domains to exclude from synchronization
 - `ldapFilter` : [String] Optional, URL-encoded LDAP search filter (RFC 4515). See [Restricting members with an LDAP filter](#restricting-members-with-an-ldap-filter).
@@ -231,6 +233,7 @@ Both endpoints will return a webadmin task with the following additional informa
 
 Removes the contacts stored in the `Domain Members` address book. This does **not** touch LDAP; it only
 clears the contacts that were projected into the DAV (CardDav) `domain-members` address book.
+If the address book does not exist, the task completes without creating it.
 
 Only enabled if LDAP is configured.
 
@@ -1271,6 +1274,14 @@ All fields are optional. Only the fields present in the body are updated:
 - `204`: patch applied
 - `400`: a field value is invalid
 - `404`: domain does not exist
+
+`PUT`/`PATCH` with `userSearchMode` also update the `domain-members` ACL: `enabled` grants member read access; `limited`/`disabled` revokes it while retaining administrator access and existing cards. Requires [esn-sabre#931](https://github.com/linagora/esn-sabre/issues/931).
+
+The ACL is applied before saving settings. If the book is missing, `enabled`/`limited` creates it first; `disabled` saves the setting without creating it. On `500`, retry the same request idempotently. Sending the current mode reapplies its ACL; `null` uses the configuration fallback.
+
+New books created by LDAP sync or SaaS provisioning grant member read access only in `enabled` mode.
+
+**Upgrade:** Existing books are not migrated automatically. Admins must reapply the current `userSearchMode` via `PUT`/`PATCH /domains/{domain}/settings` for each existing `limited`/`disabled` domain to update its ACL.
 
 ---
 

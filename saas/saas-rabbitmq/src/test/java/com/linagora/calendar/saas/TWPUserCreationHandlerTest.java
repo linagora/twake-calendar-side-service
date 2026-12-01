@@ -37,18 +37,23 @@ import org.apache.james.core.Username;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.google.common.collect.ImmutableListMultimap;
 import com.linagora.calendar.dav.AddressBookContact;
 import com.linagora.calendar.dav.CardDavClient;
 import com.linagora.calendar.dav.CardDavClient.DomainMemberCard;
 import com.linagora.calendar.dav.SabreDavExtension;
+import com.linagora.calendar.storage.AddressBookURL;
+import com.linagora.calendar.storage.DomainSettings;
 import com.linagora.calendar.storage.DomainSettingsResolver;
 import com.linagora.calendar.storage.MemoryDomainSettingsDAO;
 import com.linagora.calendar.storage.OpenPaaSDomain;
 import com.linagora.calendar.storage.UserContactResolver;
 import com.linagora.calendar.storage.UserContactResolver.UserContact;
 import com.linagora.calendar.storage.UserNameResolver.UserNames;
+import com.linagora.calendar.storage.UserSearchMode;
 import com.linagora.calendar.storage.mongodb.MongoDBOpenPaaSDomainDAO;
 import com.linagora.calendar.storage.mongodb.MongoDBOpenPaaSUserDAO;
 import com.mongodb.reactivestreams.client.MongoDatabase;
@@ -210,19 +215,43 @@ class TWPUserCreationHandlerTest {
     }
 
     @Test
-    void shouldNotAddCardWhenDomainDisablesUserSearch() {
-        // Given a member of a domain whose user search is disabled
+    void shouldKeepCardUpdatedWhenDomainDisablesUserSearch() {
         OpenPaaSDomain domain = domainDAO.add(searchDisabledDomain).block();
-        cardDavClient.createDomainMembersAddressBook(domain.id()).block();
+        cardDavClient.createDomainMembersAddressBook(domain.id(), false).block();
         Username alice = aliceOf(domain);
+        userDAO.add(alice).block();
         userContactResolver.register(alice, aliceContact().build());
 
-        // When the user.created event of that member is handled
+        handleUserCreated(alice);
+        userContactResolver.register(alice, aliceContact().telephoneNumber(Optional.of("+33123456789")).build());
         handleUserCreated(alice);
 
-        // Then no card is added to the address book of that domain
         assertThat(cardDavClient.findContactsDomainMembersByEmail(domain.id(), asMailAddress(alice)).collectList().block())
-            .isEmpty();
+            .singleElement()
+            .satisfies(card -> assertThat(new String(card.contact().toVcardBytes(), StandardCharsets.UTF_8)).contains("+33123456789"));
+        AddressBookURL book = new AddressBookURL(domain.id(), CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID);
+        assertThatThrownBy(() -> cardDavClient.exportContact(alice, book).block()).hasMessageContaining("403");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"LIMITED,false", "LIMITED,true", "DISABLED,false", "DISABLED,true"})
+    void shouldCreateRestrictedBookWhenUserSearchIsRestricted(UserSearchMode mode, boolean configuredFallback) {
+        MemoryDomainSettingsDAO settingsDAO = new MemoryDomainSettingsDAO();
+        if (!configuredFallback) {
+            settingsDAO.save(testDomain.domain(), DomainSettings.builder().userSearchMode(mode).build()).block();
+        }
+        DomainSettingsResolver resolver = new DomainSettingsResolver(settingsDAO,
+            configuredFallback && mode == UserSearchMode.DISABLED ? Set.of(testDomain.domain()) : Set.of(),
+            configuredFallback && mode == UserSearchMode.LIMITED ? Set.of(testDomain.domain()) : Set.of(), new MapConfiguration(Map.of()));
+        testee = new TWPUserCreationHandler(new SaaSUserProvisioner(userDAO, domainDAO, cardDavClient, resolver, userContactResolver));
+        Username alice = aliceOf(testDomain);
+        userDAO.add(alice).block();
+
+        handleUserCreated(alice);
+
+        assertThat(findDomainMemberCards(alice)).hasSize(1);
+        AddressBookURL book = new AddressBookURL(testDomain.id(), CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID);
+        assertThatThrownBy(() -> cardDavClient.exportContact(alice, book).block()).hasMessageContaining("403");
     }
 
     @Test
