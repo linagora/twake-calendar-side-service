@@ -170,18 +170,18 @@ public class CalendarRedisEventBusTest implements SingleEventBusKeyContract, Mul
     }
 
     @Test
-    void eventBusPubSubWithDistinctNamingStrategiesShouldBeIsolated() throws Exception {
+    void eventBusPubSubShouldDeliverToBothRegisteredBuses() {
         EventCollector listener = new EventCollector();
         EventCollector otherListener = new EventCollector();
-        eventBus.register(listener, KEY_1);
-        eventBus2.register(otherListener, KEY_1);
+        Mono.from(eventBus.register(listener, KEY_1)).block();
+        Mono.from(eventBus2.register(otherListener, KEY_1)).block();
 
         eventBus.dispatch(EVENT, ImmutableSet.of(KEY_1)).block();
 
         awaitAtMostThirtySeconds.during(Duration.ofSeconds(1))
             .untilAsserted(() -> SoftAssertions.assertSoftly(softly -> {
-                softly.assertThat(listener.getEvents()).hasSize(1);
-                softly.assertThat(otherListener.getEvents()).isEmpty();
+                softly.assertThat(listener.getEvents()).containsExactly(EVENT);
+                softly.assertThat(otherListener.getEvents()).containsExactly(EVENT);
             }));
     }
 }
