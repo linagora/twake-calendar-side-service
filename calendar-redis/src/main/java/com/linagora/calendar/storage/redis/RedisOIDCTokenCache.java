@@ -87,17 +87,29 @@ public class RedisOIDCTokenCache implements OIDCTokenCache {
         String sidRedisKey = resolveSidRedisKey(sid);
         // The mark is written before the sid list is read, and a token is pushed to the sid list before its mark is
         // checked: a token missed by this read is refused by associatedInformation.
-        return redisCommand.set(resolveLoggedOutSidRedisKey(sid), "1", tokenCacheConfiguration.expiration())
-            .then(redisCommand.lrange(sidRedisKey)
-                .collectList())
-            .filter(tokenRedisKeyList -> !tokenRedisKeyList.isEmpty())
-            .flatMap(tokenRedisKeyList -> redisCommand.del(tokenRedisKeyList.toArray(String[]::new)))
-            .then(redisCommand.del(sidRedisKey))
-            .then()
+        // A failure to write the mark must not prevent the eviction of the tokens already indexed.
+        return markLoggedOut(sid)
+            .then(evictIndexedTokens(sidRedisKey))
             .onErrorResume(error -> {
                 LOGGER.warn("Failed to invalidate token cache for sid={}", sid.value(), error);
                 return Mono.empty();
             });
+    }
+
+    private Mono<Void> markLoggedOut(Sid sid) {
+        return redisCommand.set(resolveLoggedOutSidRedisKey(sid), "1", tokenCacheConfiguration.expiration())
+            .onErrorResume(error -> {
+                LOGGER.warn("Failed to record the logout of sid={}", sid.value(), error);
+                return Mono.empty();
+            });
+    }
+
+    private Mono<Void> evictIndexedTokens(String sidRedisKey) {
+        return redisCommand.lrange(sidRedisKey)
+            .collectList()
+            .filter(tokenRedisKeyList -> !tokenRedisKeyList.isEmpty())
+            .flatMap(tokenRedisKeyList -> redisCommand.del(tokenRedisKeyList.toArray(String[]::new)))
+            .then(redisCommand.del(sidRedisKey));
     }
 
     @Override
