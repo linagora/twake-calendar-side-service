@@ -356,13 +356,12 @@ public class CardDavClientTest {
                     "acl": [
                         {
                             "privilege": "{DAV:}read",
-                            "principal": "principals/users/{user_id}",
-                            "protected": true
+                            "principal": "principals/domains/{domain_id}",
+                            "protected": false
                         }
                     ],
                     "dav:group": "principals/domains/{domain_id}"
-                }""".replace("{domain_id}", domain.id().value())
-                .replace("{user_id}", user.id().value())));
+                }""".replace("{domain_id}", domain.id().value())));
     }
 
     @Test

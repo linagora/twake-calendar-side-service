@@ -219,3 +219,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier, [issue #1663](https://github.com/linagora/twake-calendar-side-service/issues/1663)
 - Why: the route is public, Spark percent-decodes its form body, and James' WebAdmin logs the `IllegalArgumentException` with its cause as plain text, so anyone reaching WebAdmin could write line breaks and terminal escapes into the log; the chained decoding exceptions can quote the decoded payload.
 - Scope: `calendar-webadmin` `CalendarChannelLogoutRoutes`.
+
+## 2026-12-01, [Tech] The domain-members address book is granted to the domain principal
+
+- Decision: since esn-sabre 2.5.0.10, the `acl` of the `domain-members` address book lists the stored group grant (`principals/domains/{domainId}`, `{DAV:}read`, not protected) instead of a protected grant to the requesting user; `CardDavClientTest` expects this. The side service reads neither `acl` nor `dav:acl` of address books, so nothing else changes.
+- Decided by: agent (PR #1667, esn-sabre 2.5.0.10 bump), to be confirmed by Benoit Tellier (maintainer).
+- Why: esn-sabre ISSUE-931 makes the domain-members ACL replaceable through the WebDAV `ACL` method and exposes group grants in JSON ACL responses; the grant was always to the domain, the per-user entry was synthetic.
+- Scope: `calendar-dav` `CardDavClientTest`.
