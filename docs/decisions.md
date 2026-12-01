@@ -240,3 +240,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Tung, following [chibenwa's review of PR #1665](https://github.com/linagora/twake-calendar-side-service/pull/1665#discussion_r4736851771).
 - Why: keep directory data current independently of whether members may read it.
 - Scope: calendar-webadmin, saas-rabbitmq.
+  
+## 2026-12-01, [Architecture] The Redis logout evicts the session's tokens even when recording the logout fails
+
+- Decision: completes the 2026-11-28 decision "A logged-out OIDC session is remembered for the token cache expiration": `RedisOIDCTokenCache.invalidate(sid)` still writes the `tcal_oidc_logged_out_sid_<sid>` mark first, but a failure of that `SET` is logged and recovered on its own, and the sid -> tokens index is then read and its tokens evicted as before the mark existed. The logout route keeps answering success when the invalidation fails. A Redis ACL restricting the side service to its key prefixes must allow `tcal_oidc_hash_*`, `tcal_oidc_sid_*` and `tcal_oidc_logged_out_sid_*`.
+- Decided by: Benoit Tellier, [issue #1669](https://github.com/linagora/twake-calendar-side-service/issues/1669)
+- Why: the eviction was chained after the `SET` behind a single error handler, so a Redis refusing writes of new keys (`maxmemory` under `noeviction`, an ACL limited to the former prefixes) while still serving `LRANGE` and `DEL` evicted nothing, and the cached tokens of a logged-out session kept authenticating until the cache expiration.
+- Scope: calendar-redis `RedisOIDCTokenCache`.

@@ -19,6 +19,10 @@
 package com.linagora.calendar.storage.redis;
 
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+
+import java.time.Duration;
 
 import org.apache.james.backends.redis.RedisConfiguration;
 import org.apache.james.backends.redis.StandaloneRedisConfiguration;
@@ -30,6 +34,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import com.linagora.calendar.storage.configuration.OIDCTokenCacheConfiguration;
 
 import io.lettuce.core.RedisClient;
+import io.lettuce.core.RedisCommandExecutionException;
 import io.lettuce.core.api.reactive.RedisReactiveCommands;
 import io.lettuce.core.codec.StringCodec;
 import reactor.core.publisher.Mono;
@@ -78,6 +83,31 @@ public class RedisStandaloneOIDCTokenCacheTest extends RedisOIDCTokenCacheContra
 
             assertThatThrownBy(() -> cache.associatedInformation(token).block())
                 .isInstanceOf(UnauthorizedException.class);
+        } finally {
+            redisClient.shutdown();
+        }
+    }
+
+    @Test
+    void invalidateShouldEvictTokensWhenRecordingTheLogoutFails() {
+        RedisClient redisClient = RedisClient.create(redisExtension.redisURI());
+        try {
+            RedisReactiveCommands<String, String> commands = redisClient.connect(StringCodec.UTF8).reactive();
+            // Redis refuses the logout mark (e.g. maxmemory with noeviction, or a restrictive ACL) but serves the rest
+            RedisTokenCacheCommands markRefusingCommands = new RedisTokenCacheCommands(commands, commands, commands, commands) {
+                @Override
+                public Mono<Void> set(String key, String value, Duration expiration) {
+                    return Mono.error(new RedisCommandExecutionException("OOM command not allowed when used memory > 'maxmemory'."));
+                }
+            };
+            RedisOIDCTokenCache cache = new RedisOIDCTokenCache(tokenInfoResolver, OIDCTokenCacheConfiguration.DEFAULT, markRefusingCommands);
+            cache.associatedInformation(token).block();
+            verify(tokenInfoResolver, times(1)).apply(token);
+
+            cache.invalidate(sid).block();
+            cache.associatedInformation(token).block();
+
+            verify(tokenInfoResolver, times(2)).apply(token);
         } finally {
             redisClient.shutdown();
         }
