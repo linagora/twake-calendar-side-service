@@ -27,6 +27,7 @@ import java.util.NoSuchElementException;
 import java.util.stream.Stream;
 
 import jakarta.inject.Inject;
+import jakarta.inject.Named;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
@@ -62,6 +63,8 @@ import reactor.netty.http.server.HttpServerRequest;
 import reactor.netty.http.server.HttpServerResponse;
 
 public final class AttachmentUploadRoute implements JMAPRoutes {
+    // Also accepts the DAV impersonation credentials Sabre forwards when it offloads binary attachments.
+    public static final String AUTHENTICATOR = "attachmentUploadAuthenticator";
     private static final Logger LOGGER = LoggerFactory.getLogger(AttachmentUploadRoute.class);
     private static final String X_FILENAME_HEADER = "X-Filename";
     private static final int BODY_CHUNK_PREFETCH = 1;
@@ -75,7 +78,7 @@ public final class AttachmentUploadRoute implements JMAPRoutes {
     public record UploadResponse(String uri) { }
 
     @Inject
-    public AttachmentUploadRoute(Authenticator authenticator, MetricFactory metricFactory,
+    public AttachmentUploadRoute(@Named(AUTHENTICATOR) Authenticator authenticator, MetricFactory metricFactory,
                                  AttachmentStore storage, FileUploadConfiguration configuration) {
         this.authenticator = authenticator;
         this.metricFactory = metricFactory;
