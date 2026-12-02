@@ -2354,6 +2354,7 @@ The deletion task executes the following steps in priority order:
 | `DavContactDeletionTaskStep` | 2 | Deletes user's contacts and address books |
 | `DavDomainMemberDeletionTaskStep` | 3 | Deletes user's cards from the domain member address book of their domain |
 | `CalendarSearchDeletionTaskStep` | 10 | Removes indexed calendar events from OpenSearch |
+| `BookingLinkDeletionTaskStep` | 20 | Deletes user's booking links |
 | `OpenPaaSUserDeletionTaskStep` | 1000 | Deletes user from the OpenPaaS user database |
 
 ### Running from a specific step
@@ -2452,8 +2453,15 @@ DELETE /unsentMails
 
 Deletes a single unsent mail, respectively all of them.
 
+Deleting a single unsent mail is idempotent: deleting a mail that does not exist (any more) succeeds.
+
+`DELETE /unsentMails` is unconditional: it accepts none of the `sender`, `recipient` and `limit` query parameters,
+and rejects them with a `400` instead of deleting every mail. Use `POST /unsentMails?action=delete` to delete a
+selection of mails.
+
 **Status codes**:
 - `204`: the mails had been deleted
+- `400`: `DELETE /unsentMails` was called with a `sender`, `recipient` or `limit` query parameter
 
 ### Deleting unsent mails as a task
 
@@ -2526,6 +2534,7 @@ Returns a task ID for async tracking:
 **Status codes**:
 - `201`: Task successfully submitted
 - `400`: Invalid action or parameter
+- `404`: `POST /unsentMails/{id}?action=resend` targets an unsent mail that does not exist: no task is submitted
 
 The task **succeeds only if every selected mail could be sent**: it completes as `failed` as soon as one mail
 could not be re-emitted, which makes it fit for a periodic CRON.

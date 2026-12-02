@@ -216,6 +216,13 @@ public class MongoDBBookingLinkDAO implements BookingLinkDAO {
             .then();
     }
 
+    @Override
+    public Mono<Void> deleteAll(Username username) {
+        return Mono.from(database.getCollection(COLLECTION)
+                .deleteMany(Filters.eq(FIELD_USERNAME, username.asString())))
+            .then();
+    }
+
     private Document buildUpdateBson(BookingLinkPatchRequest request, Instant now) {
         Document setFields = new Document(FIELD_UPDATED_AT, Date.from(now));
         Document unsetFields = new Document();

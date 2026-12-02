@@ -66,6 +66,7 @@ public class UnsentMailRoutes implements Routes {
     private static final String SENDER_PARAMETER = "sender";
     private static final String RECIPIENT_PARAMETER = "recipient";
     private static final String LIMIT_PARAMETER = "limit";
+    private static final List<String> FILTER_PARAMETERS = List.of(SENDER_PARAMETER, RECIPIENT_PARAMETER, LIMIT_PARAMETER);
 
     public record UnsentMailIdResponse(String id) {
         static UnsentMailIdResponse from(UnsentMailId id) {
@@ -140,10 +141,11 @@ public class UnsentMailRoutes implements Routes {
     }
 
     private UnsentMailResponse get(Request request, Response response) {
-        UnsentMailId id = new UnsentMailId(request.params(UNSENT_MAIL_ID_PARAM));
+        return UnsentMailResponse.from(readExisting(extractUnsentMailId(request)));
+    }
 
+    private UnsentMail readExisting(UnsentMailId id) {
         return repository.read(id)
-            .map(UnsentMailResponse::from)
             .blockOptional()
             .orElseThrow(() -> ErrorResponder.builder()
                 .statusCode(HttpStatus.NOT_FOUND_404)
@@ -152,14 +154,33 @@ public class UnsentMailRoutes implements Routes {
                 .haltError());
     }
 
+    private UnsentMailId extractUnsentMailId(Request request) {
+        return new UnsentMailId(request.params(UNSENT_MAIL_ID_PARAM));
+    }
+
     private Object delete(Request request, Response response) {
-        repository.delete(new UnsentMailId(request.params(UNSENT_MAIL_ID_PARAM))).block();
+        repository.delete(extractUnsentMailId(request)).block();
         return Responses.returnNoContent(response);
     }
 
     private Object deleteAll(Request request, Response response) {
+        rejectFilterParameters(request);
         repository.deleteAll().block();
         return Responses.returnNoContent(response);
+    }
+
+    private void rejectFilterParameters(Request request) {
+        FILTER_PARAMETERS.stream()
+            .filter(parameterName -> request.queryParams(parameterName) != null)
+            .findFirst()
+            .ifPresent(parameterName -> {
+                throw ErrorResponder.builder()
+                    .statusCode(HttpStatus.BAD_REQUEST_400)
+                    .type(ErrorResponder.ErrorType.INVALID_ARGUMENT)
+                    .message(("'DELETE %s' deletes every unsent mail and does not support the query parameter '%s'. "
+                        + "Use 'POST %s?action=delete' to delete a selection of unsent mails").formatted(BASE_PATH, parameterName, BASE_PATH))
+                    .haltError();
+            });
     }
 
     private Route allMailsTaskRoute() {
@@ -174,7 +195,7 @@ public class UnsentMailRoutes implements Routes {
         return TaskFromRequestRegistry.builder()
             .parameterName(ACTION_PARAMETER)
             .register(RESEND, request -> new UnsentMailResendTask(resendService,
-                new UnsentMailId(request.params(UNSENT_MAIL_ID_PARAM))))
+                readExisting(extractUnsentMailId(request)).id()))
             .buildAsRoute(taskManager);
     }
 
