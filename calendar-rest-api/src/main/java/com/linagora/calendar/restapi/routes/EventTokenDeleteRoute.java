@@ -38,30 +38,28 @@ import reactor.netty.http.server.HttpServerResponse;
 public class EventTokenDeleteRoute extends CalendarRoute {
 
     private final EventTokenDAO eventTokenDAO;
-    private final EventTokenOwnership ownership;
 
     @Inject
     public EventTokenDeleteRoute(Authenticator authenticator,
                                  MetricFactory metricFactory,
-                                 EventTokenDAO eventTokenDAO,
-                                 EventTokenOwnership ownership) {
+                                 EventTokenDAO eventTokenDAO) {
         super(authenticator, metricFactory);
         this.eventTokenDAO = eventTokenDAO;
-        this.ownership = ownership;
     }
 
     @Override
     Endpoint endpoint() {
-        return new Endpoint(HttpMethod.DELETE, "/api/eventTokens/{" + EventTokenOwnership.EVENT_TOKEN_PARAM + "}");
+        return new Endpoint(HttpMethod.DELETE, "/api/eventTokens/{" + EventTokenSharing.EVENT_TOKEN_PARAM + "}");
     }
 
     @Override
     Mono<Void> handleRequest(HttpServerRequest request, HttpServerResponse response, MailboxSession session) {
-        EventTokenId id = EventTokenId.from(request.param(EventTokenOwnership.EVENT_TOKEN_PARAM));
+        EventTokenId id = EventTokenId.from(request.param(EventTokenSharing.EVENT_TOKEN_PARAM));
 
+        // Only its creator can revoke a token: to anyone else, it does not exist
         return eventTokenDAO.findById(id)
+            .filter(eventToken -> eventToken.creator().equals(session.getUser()))
             .switchIfEmpty(Mono.error(NotFoundException::new))
-            .flatMap(eventToken -> ownership.assertCalendarHomeOwner(session, eventToken.calendarURL()))
             .then(eventTokenDAO.delete(id))
             .then(response.status(HttpResponseStatus.NO_CONTENT).send());
     }

@@ -42,16 +42,13 @@ import reactor.netty.http.server.HttpServerResponse;
 public class EventTokenListRoute extends CalendarRoute {
 
     private final EventTokenDAO eventTokenDAO;
-    private final EventTokenOwnership ownership;
 
     @Inject
     public EventTokenListRoute(Authenticator authenticator,
                                MetricFactory metricFactory,
-                               EventTokenDAO eventTokenDAO,
-                               EventTokenOwnership ownership) {
+                               EventTokenDAO eventTokenDAO) {
         super(authenticator, metricFactory);
         this.eventTokenDAO = eventTokenDAO;
-        this.ownership = ownership;
     }
 
     @Override
@@ -64,8 +61,7 @@ public class EventTokenListRoute extends CalendarRoute {
         CalendarURL calendarURL = EventTokenCreateRoute.calendarURL(request);
         String eventId = EventTokenCreateRoute.eventId(request);
 
-        return ownership.assertCalendarHomeOwner(session, calendarURL)
-            .thenMany(eventTokenDAO.listByEvent(calendarURL, eventId))
+        return eventTokenDAO.listByEvent(calendarURL, eventId, session.getUser())
             .map(eventToken -> Map.of(
                 "eventToken", eventToken.id().asString(),
                 "right", eventToken.right().name(),

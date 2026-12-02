@@ -1,17 +1,20 @@
 # Event Link API
 
-This document describes the Event Link endpoints for sharing an event through a token (authenticated owners) and reading the shared event (public users).
+This document describes the Event Link endpoints for sharing an event through a token (authenticated users) and reading the shared event (public users).
 
 ---
 
 ## Overview
 
-The owner of a calendar home can create event tokens for an event of one of its calendars.
-Whoever holds a token can read the event it points to, without being authenticated.
-A token expires after a given number of days and can be revoked by the owner at any time.
+A user can create event tokens for an event it has rights on: in its own calendars, or through a calendar delegated or
+subscribed to. Whoever holds a token can read the event it points to, without being authenticated.
+A token acts on behalf of its creator: it never grants more than the rights its creator holds on the event, and stops
+working once its creator loses them. A token expires after a given number of days and can be revoked by its creator at
+any time.
 
 An event is designated by the path of its calendar object resource, as found in the `href` of the event:
-`/calendars/{calendarHomeId}/{calendarId}/{eventId}.ics`.
+`/calendars/{calendarHomeId}/{calendarId}/{eventId}.ics`. That path is the one the creator reaches the event through,
+which may be its own instance of a calendar delegated or subscribed to.
 
 ---
 
@@ -33,11 +36,12 @@ Every field is always present: a token always expires. Expired tokens are never 
 
 ### **POST /api/events/{calendarHomeId}/{calendarId}/{eventId}/eventTokens**
 
-Create an event token for an event. Only the owner of the calendar home can call it.
+Create an event token for an event. `VIEW` requires the authenticated user to be allowed to read the event, and
+`ADD_ATTENDEE` to write it.
 
 `eventId` is the name of the calendar object resource without its `.ics` extension.
 
-Tokens can only be created for a meeting whose `ORGANIZER` is the owner.
+Tokens can only be created for a meeting whose `ORGANIZER` is the owner of the calendar.
 
 **Request body**
 
@@ -75,14 +79,14 @@ Content-Type: application/json
 |--------|---------------------------------------------------------------------------------------|
 | 400    | Missing or invalid body, missing or unknown `right`, non positive `expirationInDays`, invalid path segment |
 | 401    | Unauthenticated                                                                       |
-| 403    | The authenticated user is not the owner of the calendar home, or the event is not a meeting organized by the owner |
-| 404    | Event not found                                                                       |
+| 403    | `ADD_ATTENDEE` requested by a user not allowed to write the event, or the event is not a meeting organized by the owner of the calendar |
+| 404    | Event not found, or not readable by the authenticated user                            |
 
 ---
 
 ### **GET /api/events/{calendarHomeId}/{calendarId}/{eventId}/eventTokens**
 
-List the valid event tokens of an event. Only the owner of the calendar home can call it.
+List the valid event tokens the authenticated user created for an event, through the given path.
 
 **Sample request**
 ```
@@ -115,7 +119,6 @@ Content-Type: application/json
 |--------|----------------------------------------------------------------|
 | 400    | Invalid path segment                                           |
 | 401    | Unauthenticated                                                |
-| 403    | The authenticated user is not the owner of the calendar home   |
 
 ---
 
@@ -151,7 +154,7 @@ Content-Type: application/json
 
 ### **DELETE /api/eventTokens/{eventToken}**
 
-Revoke an event token. Only the owner of the calendar home holding the event can call it.
+Revoke an event token. Only its creator can call it.
 
 **Sample request**
 ```
@@ -170,8 +173,7 @@ HTTP/1.1 204 No Content
 |--------|----------------------------------------------------------------|
 | 400    | `eventToken` is not a UUID                                     |
 | 401    | Unauthenticated                                                |
-| 403    | The authenticated user is not the owner of the calendar home   |
-| 404    | Token not found or expired                                     |
+| 404    | Token not found, expired, or not created by the authenticated user |
 
 ---
 
@@ -209,15 +211,16 @@ The `eventJSON` field contains the event in jCal format (RFC 7265).
 | Status | Cause                                                  |
 |--------|--------------------------------------------------------|
 | 400    | `eventToken` is missing or not a UUID                  |
-| 404    | Token not found or expired, event deleted or cancelled |
+| 403    | The creator of the token is no longer allowed to read the event |
+| 404    | Token not found or expired, event deleted, cancelled or no longer reachable by the creator of the token |
 
 ---
 
 ### **POST /api/events/addMyself?eventToken={eventToken}**
 
 Add the authenticated user as an attendee of the event an event token points to, with `PARTSTAT=ACCEPTED`.
-The token must have the `ADD_ATTENDEE` right. The event is updated on behalf of the owner of the calendar home, who must
-still be its `ORGANIZER`, and the DAV server schedules the invitation of the new attendee.
+The token must have the `ADD_ATTENDEE` right. The event is updated on behalf of the creator of the token, who must still
+be allowed to write it, and the DAV server schedules the invitation of the new attendee.
 
 Adding a user who is already an attendee leaves the event untouched.
 
@@ -244,8 +247,8 @@ HTTP/1.1 204 No Content
 |--------|---------------------------------------------------------------------------------------|
 | 400    | `eventToken` is missing or not a UUID                                                 |
 | 401    | Unauthenticated                                                                       |
-| 403    | The token does not have the `ADD_ATTENDEE` right, or the event is no longer a meeting organized by the owner |
-| 404    | Token not found or expired, event deleted or cancelled                                |
+| 403    | The token does not have the `ADD_ATTENDEE` right, or its creator is no longer allowed to write the event |
+| 404    | Token not found or expired, event deleted, cancelled or no longer reachable by the creator of the token |
 
 ---
 
@@ -254,8 +257,8 @@ HTTP/1.1 204 No Content
 - No authentication required
 
 Add an attendee to the event an event token points to, with `PARTSTAT=NEEDS-ACTION`.
-The token must have the `ADD_ATTENDEE` right. The event is updated on behalf of the owner of the calendar home, who must
-still be its `ORGANIZER`, and the DAV server schedules the invitation of the new attendee.
+The token must have the `ADD_ATTENDEE` right. The event is updated on behalf of the creator of the token, who must still
+be allowed to write it, and the DAV server schedules the invitation of the new attendee.
 
 Adding an address which is already an attendee leaves the event untouched.
 
@@ -295,5 +298,5 @@ HTTP/1.1 204 No Content
 | Status | Cause                                                                                 |
 |--------|---------------------------------------------------------------------------------------|
 | 400    | `eventToken` is missing or not a UUID, missing or invalid body, missing or invalid `mailAddress` |
-| 403    | The token does not have the `ADD_ATTENDEE` right, or the event is no longer a meeting organized by the owner |
-| 404    | Token not found or expired, event deleted or cancelled                                |
+| 403    | The token does not have the `ADD_ATTENDEE` right, or its creator is no longer allowed to write the event |
+| 404    | Token not found or expired, event deleted, cancelled or no longer reachable by the creator of the token |

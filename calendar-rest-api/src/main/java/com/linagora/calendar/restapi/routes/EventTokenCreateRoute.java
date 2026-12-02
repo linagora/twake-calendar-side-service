@@ -21,7 +21,6 @@ package com.linagora.calendar.restapi.routes;
 import static com.linagora.calendar.restapi.RestApiConstants.JSON_HEADER;
 import static com.linagora.calendar.restapi.RestApiConstants.OBJECT_MAPPER_DEFAULT;
 
-import java.net.URI;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
@@ -37,13 +36,9 @@ import org.apache.james.metrics.api.MetricFactory;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.google.common.base.Preconditions;
-import com.linagora.calendar.dav.CalDavClient;
-import com.linagora.calendar.restapi.ForbiddenException;
-import com.linagora.calendar.restapi.NotFoundException;
 import com.linagora.calendar.storage.CalendarURL;
 import com.linagora.calendar.storage.DavPathSegment;
 import com.linagora.calendar.storage.OpenPaaSId;
-import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.eventtoken.EventToken;
 import com.linagora.calendar.storage.eventtoken.EventTokenDAO;
 import com.linagora.calendar.storage.eventtoken.EventTokenId;
@@ -79,21 +74,18 @@ public class EventTokenCreateRoute extends CalendarRoute {
     static final String EVENT_TOKENS_PATH = "/api/events/{" + CALENDAR_HOME_ID_PARAM + "}/{" + CALENDAR_ID_PARAM + "}/{" + EVENT_ID_PARAM + "}/eventTokens";
 
     private final EventTokenDAO eventTokenDAO;
-    private final EventTokenOwnership ownership;
-    private final CalDavClient calDavClient;
+    private final EventTokenSharing sharing;
     private final Clock clock;
 
     @Inject
     public EventTokenCreateRoute(Authenticator authenticator,
                                  MetricFactory metricFactory,
                                  EventTokenDAO eventTokenDAO,
-                                 EventTokenOwnership ownership,
-                                 CalDavClient calDavClient,
+                                 EventTokenSharing sharing,
                                  Clock clock) {
         super(authenticator, metricFactory);
         this.eventTokenDAO = eventTokenDAO;
-        this.ownership = ownership;
-        this.calDavClient = calDavClient;
+        this.sharing = sharing;
         this.clock = clock;
     }
 
@@ -110,13 +102,13 @@ public class EventTokenCreateRoute extends CalendarRoute {
         return request.receive().aggregate().asByteArray()
             .switchIfEmpty(Mono.error(() -> new IllegalArgumentException("Request body must not be empty")))
             .map(this::parseRequest)
-            .flatMap(creationRequest -> ownership.assertCalendarHomeOwner(session, calendarURL)
-                .flatMap(owner -> assertOrganizedEventExists(owner, EventTokenOwnership.eventHref(calendarURL, eventId)))
+            .flatMap(creationRequest -> sharing.assertMayCreate(session.getUser(), calendarURL, eventId, creationRequest.right())
                 .thenReturn(EventToken.builder()
                     .id(EventTokenId.generate())
                     .calendarURL(calendarURL)
                     .eventId(eventId)
                     .right(creationRequest.right())
+                    .creator(session.getUser())
                     .expiration(clock.instant().truncatedTo(ChronoUnit.SECONDS).plus(creationRequest.validity()))
                     .build()))
             .flatMap(eventToken -> eventTokenDAO.insert(eventToken).thenReturn(eventToken))
@@ -126,19 +118,6 @@ public class EventTokenCreateRoute extends CalendarRoute {
                     "eventToken", eventToken.id().asString(),
                     "expiration", eventToken.expiration().toString()))))
                 .then());
-    }
-
-    /**
-     * Only a meeting the owner organizes can be shared: on another copy, the DAV server would not schedule the attendees
-     * added through the token.
-     */
-    private Mono<Void> assertOrganizedEventExists(OpenPaaSUser owner, URI eventHref) {
-        return calDavClient.fetchCalendarEvent(owner.username(), eventHref)
-            .switchIfEmpty(Mono.error(NotFoundException::new))
-            .filter(event -> EventTokenOwnership.isOrganizedBy(event.calendarData(), owner))
-            .switchIfEmpty(Mono.error(() -> new ForbiddenException("Only a meeting organized by '%s' can be shared"
-                .formatted(owner.username().asString()))))
-            .then();
     }
 
     static CalendarURL calendarURL(HttpServerRequest request) {

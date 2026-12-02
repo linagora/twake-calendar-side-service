@@ -32,6 +32,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.IntStream;
 
@@ -52,12 +53,15 @@ import com.linagora.calendar.app.TwakeCalendarConfiguration;
 import com.linagora.calendar.app.TwakeCalendarExtension;
 import com.linagora.calendar.app.TwakeCalendarGuiceServer;
 import com.linagora.calendar.app.modules.CalendarDataProbe;
+import com.linagora.calendar.dav.CalDavClient;
 import com.linagora.calendar.dav.DavModuleTestHelper;
 import com.linagora.calendar.dav.DavTestHelper;
 import com.linagora.calendar.dav.SabreDavExtension;
+import com.linagora.calendar.dav.dto.SubscribedCalendarRequest;
 import com.linagora.calendar.restapi.RestApiServerProbe;
 import com.linagora.calendar.smtp.MailSenderConfiguration;
 import com.linagora.calendar.smtp.MockSmtpServerExtension;
+import com.linagora.calendar.storage.CalendarURL;
 import com.linagora.calendar.storage.OpenPaaSUser;
 
 import io.restassured.RestAssured;
@@ -104,6 +108,7 @@ class EventTokenRoutesTest {
     private OpenPaaSUser owner;
     private OpenPaaSUser otherUser;
     private DavTestHelper davTestHelper;
+    private CalDavClient calDavClient;
     private RequestSpecification ownerSpecification;
     private RequestSpecification otherUserSpecification;
     private RequestSpecification anonymousSpecification;
@@ -117,6 +122,7 @@ class EventTokenRoutesTest {
         calendarDataProbe.addUserToRepository(owner.username(), PASSWORD);
         calendarDataProbe.addUserToRepository(otherUser.username(), PASSWORD);
         davTestHelper = new DavTestHelper(sabreDavExtension.dockerSabreDavSetup().davConfiguration(), TECHNICAL_TOKEN_SERVICE_TESTING);
+        calDavClient = new CalDavClient(sabreDavExtension.dockerSabreDavSetup().davConfiguration(), TECHNICAL_TOKEN_SERVICE_TESTING);
 
         int port = server.getProbe(RestApiServerProbe.class).getPort().getValue();
         ownerSpecification = requestSpecification(port, owner);
@@ -198,6 +204,75 @@ class EventTokenRoutesTest {
         return createToken("""
             { "right": "ADD_ATTENDEE" }
             """);
+    }
+
+    /**
+     * The event as stored by the owner, in the form an event token returns it.
+     */
+    private String storedEventJCal() {
+        return """
+            {
+              "eventJSON": [
+                "vcalendar",
+                [
+                  ["version", {}, "text", "2.0"],
+                  ["prodid", {}, "text", "${json-unit.any-string}"],
+                  ["calscale", {}, "text", "GREGORIAN"]
+                ],
+                [
+                  [
+                    "vevent",
+                    [
+                      ["uid", {}, "text", "%s"],
+                      ["dtstamp", {}, "date-time", "2026-01-01T00:00:00Z"],
+                      ["dtstart", {}, "date-time", "2036-12-01T10:00:00Z"],
+                      ["dtend", {}, "date-time", "2036-12-01T11:00:00Z"],
+                      ["summary", {}, "text", "Team sync"],
+                      ["status", {}, "text", "CONFIRMED"],
+                      ["organizer", {"cn": "Owner"}, "cal-address", "mailto:%s"]
+                    ],
+                    []
+                  ]
+                ]
+              ]
+            }
+            """.formatted(eventId, owner.username().asString());
+    }
+
+    private String createToken(RequestSpecification specification, CalendarURL calendarURL, String right) {
+        return given(specification)
+            .body("""
+                { "right": "%s" }
+                """.formatted(right))
+        .when()
+            .post("/api/events/" + calendarURL.base().value() + "/" + calendarURL.calendarId().value() + "/" + eventId + "/eventTokens")
+        .then()
+            .statusCode(HttpStatus.SC_CREATED)
+            .extract()
+            .jsonPath()
+            .getString("eventToken");
+    }
+
+    private CalendarURL delegateOwnerCalendar(OpenPaaSUser delegate, String rightKey) {
+        davTestHelper.grantDelegation(owner, CalendarURL.from(owner.id()), delegate, rightKey);
+        return CALMLY_AWAIT.until(() -> calDavClient.findUserCalendarList(delegate)
+            .map(response -> response.calendars()
+                .keySet()
+                .stream()
+                .filter(calendarURL -> !calendarURL.equals(CalendarURL.from(delegate.id())))
+                .findFirst())
+            .block(), Optional::isPresent).get();
+    }
+
+    private CalendarURL subscribeToOwnerCalendar(OpenPaaSUser subscriber) {
+        return davTestHelper.subscribeToSharedCalendar(subscriber, SubscribedCalendarRequest.builder()
+            .id(UUID.randomUUID().toString())
+            .sourceUserId(owner.id().value())
+            .sourceCalendarId(owner.id().value())
+            .name("Owner calendar")
+            .color("#123456")
+            .readOnly(true)
+            .build());
     }
 
     private static RequestSpecification requestSpecification(int port, OpenPaaSUser user) {
@@ -312,11 +387,11 @@ class EventTokenRoutesTest {
         }
 
         @Test
-        void shouldReturn403WhenUserIsNotTheCalendarHomeOwner() {
-            // Given another user knows the path of the owner's event
+        void shouldReturn404WhenUserHasNoRightOnTheEvent() {
+            // Given another user, granted no right on the owner's calendar, knows the path of the owner's event
 
             // When that user asks for a token of the event
-            // Then the request is forbidden
+            // Then the event is reported as not found
             given(otherUserSpecification)
                 .body("""
                     { "right": "VIEW" }
@@ -324,7 +399,7 @@ class EventTokenRoutesTest {
             .when()
                 .post("/api/events/" + owner.id().value() + "/" + owner.id().value() + "/" + eventId + "/eventTokens")
             .then()
-                .statusCode(HttpStatus.SC_FORBIDDEN);
+                .statusCode(HttpStatus.SC_NOT_FOUND);
         }
 
         @Test
@@ -421,6 +496,70 @@ class EventTokenRoutesTest {
             .then()
                 .statusCode(HttpStatus.SC_UNAUTHORIZED);
         }
+
+        @Test
+        void shouldShareTheEventThroughTheInstanceOfAReadOnlyDelegate() {
+            // Given the owner delegated its calendar read only to another user
+            CalendarURL delegatedCalendar = delegateOwnerCalendar(otherUser, "dav:read");
+
+            // When the delegate creates a token of the event through its instance of the calendar
+            String token = createToken(otherUserSpecification, delegatedCalendar, "VIEW");
+
+            // Then the token gives access to the event
+            assertThatJson(eventJCal(token))
+                .withOptions(Option.IGNORING_ARRAY_ORDER)
+                .isEqualTo(storedEventJCal());
+        }
+
+        @Test
+        void shouldReturn403WhenReadOnlyDelegateAsksToAddAttendees() {
+            // Given the owner delegated its calendar read only to another user
+            CalendarURL delegatedCalendar = delegateOwnerCalendar(otherUser, "dav:read");
+
+            // When the delegate asks for a token allowing to add attendees
+            // Then the request is forbidden
+            given(otherUserSpecification)
+                .body("""
+                    { "right": "ADD_ATTENDEE" }
+                    """)
+            .when()
+                .post("/api/events/" + delegatedCalendar.base().value() + "/" + delegatedCalendar.calendarId().value() + "/" + eventId + "/eventTokens")
+            .then()
+                .statusCode(HttpStatus.SC_FORBIDDEN);
+        }
+
+        @Test
+        void shouldShareTheEventThroughASubscriptionToAPublicCalendar() {
+            // Given the owner made its calendar public read only, and another user subscribed to it
+            calDavClient.updateCalendarAcl(owner.username(), CalendarURL.from(owner.id()), CalDavClient.PublicRight.READ).block();
+            CalendarURL subscription = subscribeToOwnerCalendar(otherUser);
+
+            // When the subscriber creates a token of the event through its subscription
+            String token = createToken(otherUserSpecification, subscription, "VIEW");
+
+            // Then the token gives access to the event
+            assertThatJson(eventJCal(token))
+                .withOptions(Option.IGNORING_ARRAY_ORDER)
+                .isEqualTo(storedEventJCal());
+        }
+
+        @Test
+        void shouldReturn403WhenSubscriberToReadOnlyPublicCalendarAsksToAddAttendees() {
+            // Given the owner made its calendar public read only, and another user subscribed to it
+            calDavClient.updateCalendarAcl(owner.username(), CalendarURL.from(owner.id()), CalDavClient.PublicRight.READ).block();
+            CalendarURL subscription = subscribeToOwnerCalendar(otherUser);
+
+            // When the subscriber asks for a token allowing to add attendees
+            // Then the request is forbidden
+            given(otherUserSpecification)
+                .body("""
+                    { "right": "ADD_ATTENDEE" }
+                    """)
+            .when()
+                .post("/api/events/" + subscription.base().value() + "/" + subscription.calendarId().value() + "/" + eventId + "/eventTokens")
+            .then()
+                .statusCode(HttpStatus.SC_FORBIDDEN);
+        }
     }
 
     @Nested
@@ -484,17 +623,59 @@ class EventTokenRoutesTest {
         }
 
         @Test
-        void shouldReturn403WhenUserIsNotTheCalendarHomeOwner() {
-            // Given the event has a token
+        void shouldNotReturnTokensCreatedByOtherUsers() {
+            // Given the owner created a token of the event
             createViewToken();
 
             // When another user lists the tokens of the event
-            // Then the request is forbidden
-            given(otherUserSpecification)
+            String response = given(otherUserSpecification)
             .when()
                 .get("/api/events/" + owner.id().value() + "/" + owner.id().value() + "/" + eventId + "/eventTokens")
             .then()
-                .statusCode(HttpStatus.SC_FORBIDDEN);
+                .statusCode(HttpStatus.SC_OK)
+                .extract()
+                .body()
+                .asString();
+
+            // Then the token of the owner is not disclosed
+            assertThatJson(response).isEqualTo("[]");
+        }
+
+        @Test
+        void shouldReturnOnlyTheTokensOfTheCallerWhenSeveralUsersSharedTheEventThroughTheSamePath() {
+            // Given a delegate allowed to read the calendar of the owner
+            delegateOwnerCalendar(otherUser, "dav:read");
+            CalendarURL ownerCalendar = CalendarURL.from(owner.id());
+
+            // And the owner and the delegate each created a token through the calendar of the owner
+            String ownerToken = createToken(ownerSpecification, ownerCalendar, "VIEW");
+            String delegateToken = createToken(otherUserSpecification, ownerCalendar, "VIEW");
+
+            // When each of them lists the tokens of the event through that path
+            String ownerResponse = given(ownerSpecification)
+            .when()
+                .get("/api/events/" + owner.id().value() + "/" + owner.id().value() + "/" + eventId + "/eventTokens")
+            .then()
+                .statusCode(HttpStatus.SC_OK)
+                .extract()
+                .body()
+                .asString();
+            String delegateResponse = given(otherUserSpecification)
+            .when()
+                .get("/api/events/" + owner.id().value() + "/" + owner.id().value() + "/" + eventId + "/eventTokens")
+            .then()
+                .statusCode(HttpStatus.SC_OK)
+                .extract()
+                .body()
+                .asString();
+
+            // Then each of them only gets the token it created
+            assertThatJson(ownerResponse).isEqualTo("""
+                [ { "eventToken": "%s", "right": "VIEW", "expiration": "${json-unit.any-string}" } ]
+                """.formatted(ownerToken));
+            assertThatJson(delegateResponse).isEqualTo("""
+                [ { "eventToken": "%s", "right": "VIEW", "expiration": "${json-unit.any-string}" } ]
+                """.formatted(delegateToken));
         }
     }
 
@@ -577,8 +758,8 @@ class EventTokenRoutesTest {
         }
 
         @Test
-        void shouldReturn403AndKeepTheTokenWhenUserIsNotTheCalendarHomeOwner() {
-            // Given a token of the owner's event
+        void shouldReturn404AndKeepTheTokenWhenUserIsNotItsCreator() {
+            // Given a token the owner created
             String token = createViewToken();
 
             // When another user tries to delete it
@@ -586,7 +767,49 @@ class EventTokenRoutesTest {
             .when()
                 .delete("/api/eventTokens/" + token)
             .then()
-                .statusCode(HttpStatus.SC_FORBIDDEN);
+                .statusCode(HttpStatus.SC_NOT_FOUND);
+
+            // Then the token still exists
+            given(anonymousSpecification)
+            .when()
+                .get("/api/eventTokens/" + token)
+            .then()
+                .statusCode(HttpStatus.SC_OK);
+        }
+
+        @Test
+        void shouldReturn404AndKeepTheTokenWhenTheOwnerOfTheCalendarIsNotItsCreator() {
+            // Given a token a delegate created through its instance of the calendar of the owner
+            CalendarURL delegatedCalendar = delegateOwnerCalendar(otherUser, "dav:read");
+            String token = createToken(otherUserSpecification, delegatedCalendar, "VIEW");
+
+            // When the owner of the calendar tries to delete it
+            given(ownerSpecification)
+            .when()
+                .delete("/api/eventTokens/" + token)
+            .then()
+                .statusCode(HttpStatus.SC_NOT_FOUND);
+
+            // Then the token still exists
+            given(anonymousSpecification)
+            .when()
+                .get("/api/eventTokens/" + token)
+            .then()
+                .statusCode(HttpStatus.SC_OK);
+        }
+
+        @Test
+        void shouldReturn404AndKeepTheTokenWhenTheOwnerOfTheCalendarIsNotItsCreatorThroughTheOriginalCalendar() {
+            // Given a token a delegate created through the original calendar of the owner
+            delegateOwnerCalendar(otherUser, "dav:read");
+            String token = createToken(otherUserSpecification, CalendarURL.from(owner.id()), "VIEW");
+
+            // When the owner of the calendar tries to delete it
+            given(ownerSpecification)
+            .when()
+                .delete("/api/eventTokens/" + token)
+            .then()
+                .statusCode(HttpStatus.SC_NOT_FOUND);
 
             // Then the token still exists
             given(anonymousSpecification)
@@ -636,33 +859,7 @@ class EventTokenRoutesTest {
             // Then the whole event is returned in jCal form
             assertThatJson(response)
                 .withOptions(Option.IGNORING_ARRAY_ORDER)
-                .isEqualTo("""
-                    {
-                      "eventJSON": [
-                        "vcalendar",
-                        [
-                          ["version", {}, "text", "2.0"],
-                          ["prodid", {}, "text", "${json-unit.any-string}"],
-                          ["calscale", {}, "text", "GREGORIAN"]
-                        ],
-                        [
-                          [
-                            "vevent",
-                            [
-                              ["uid", {}, "text", "%s"],
-                              ["dtstamp", {}, "date-time", "2026-01-01T00:00:00Z"],
-                              ["dtstart", {}, "date-time", "2036-12-01T10:00:00Z"],
-                              ["dtend", {}, "date-time", "2036-12-01T11:00:00Z"],
-                              ["summary", {}, "text", "Team sync"],
-                              ["status", {}, "text", "CONFIRMED"],
-                              ["organizer", {"cn": "Owner"}, "cal-address", "mailto:%s"]
-                            ],
-                            []
-                          ]
-                        ]
-                      ]
-                    }
-                    """.formatted(eventId, owner.username().asString()));
+                .isEqualTo(storedEventJCal());
         }
 
         @Test
@@ -716,6 +913,24 @@ class EventTokenRoutesTest {
 
             // When an anonymous client fetches the event with it
             // Then the event is reported as not found
+            given(anonymousSpecification)
+                .queryParam("eventToken", token)
+            .when()
+                .get("/api/events")
+            .then()
+                .statusCode(HttpStatus.SC_NOT_FOUND);
+        }
+
+        @Test
+        void shouldStopGivingAccessOnceTheDelegationIsRevoked() {
+            // Given a token the delegate created through its instance of the calendar
+            CalendarURL delegatedCalendar = delegateOwnerCalendar(otherUser, "dav:read");
+            String token = createToken(otherUserSpecification, delegatedCalendar, "VIEW");
+
+            // When the owner revokes the delegation
+            davTestHelper.revokeDelegation(owner, CalendarURL.from(owner.id()), otherUser);
+
+            // Then the token no longer gives access to the event
             given(anonymousSpecification)
                 .queryParam("eventToken", token)
             .when()
@@ -796,22 +1011,6 @@ class EventTokenRoutesTest {
         void shouldReturn403WhenTokenOnlyAllowsViewing() {
             // Given a token only allowing to view the meeting
             String token = createViewToken();
-
-            // When another user tries to attend through it
-            // Then the request is forbidden
-            given(otherUserSpecification)
-                .queryParam("eventToken", token)
-            .when()
-                .post("/api/events/addMyself")
-            .then()
-                .statusCode(HttpStatus.SC_FORBIDDEN);
-        }
-
-        @Test
-        void shouldReturn403WhenEventIsNoLongerOrganizedByTheOwner() {
-            // Given a token of a meeting the owner turned afterwards into a personal event without organizer
-            String token = createAddAttendeeToken();
-            davTestHelper.updateCalendar(owner, eventIcs(eventId, "CONFIRMED", ""), eventId);
 
             // When another user tries to attend through it
             // Then the request is forbidden
@@ -1036,6 +1235,51 @@ class EventTokenRoutesTest {
                 .post("/api/events/addAttendee")
             .then()
                 .statusCode(HttpStatus.SC_BAD_REQUEST);
+        }
+
+        @Test
+        void shouldInviteAttendeeAddedThroughTheTokenOfAReadWriteDelegate() {
+            // Given the owner delegated its calendar read write to another user, who was notified of it and created a
+            // token allowing to add attendees through its instance of the calendar
+            CalendarURL delegatedCalendar = delegateOwnerCalendar(otherUser, "dav:read-write");
+            CALMLY_AWAIT.untilAsserted(() -> assertThat(smtpMailRecipients()).isNotEmpty());
+            clearSmtpMails();
+            String token = createToken(otherUserSpecification, delegatedCalendar, "ADD_ATTENDEE");
+
+            // When an anonymous client adds an external attendee through it
+            given(anonymousSpecification)
+                .queryParam("eventToken", token)
+                .body("""
+                    { "mailAddress": "cedric@external.org" }
+                    """)
+            .when()
+                .post("/api/events/addAttendee")
+            .then()
+                .statusCode(HttpStatus.SC_NO_CONTENT);
+
+            // Then the attendee is mailed an invitation on behalf of the organizer
+            CALMLY_AWAIT.untilAsserted(() -> assertThat(smtpMailRecipients()).containsExactly("cedric@external.org"));
+        }
+
+        @Test
+        void shouldReturn403WhenTheDelegateLostTheRightToWrite() {
+            // Given a token allowing to add attendees the delegate created while allowed to write the calendar
+            CalendarURL delegatedCalendar = delegateOwnerCalendar(otherUser, "dav:read-write");
+            String token = createToken(otherUserSpecification, delegatedCalendar, "ADD_ATTENDEE");
+
+            // When the owner restricts the delegation to reading
+            davTestHelper.grantDelegation(owner, CalendarURL.from(owner.id()), otherUser, "dav:read");
+
+            // Then the token no longer allows to add attendees
+            given(anonymousSpecification)
+                .queryParam("eventToken", token)
+                .body("""
+                    { "mailAddress": "cedric@external.org" }
+                    """)
+            .when()
+                .post("/api/events/addAttendee")
+            .then()
+                .statusCode(HttpStatus.SC_FORBIDDEN);
         }
     }
 }

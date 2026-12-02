@@ -79,7 +79,7 @@ public class EventTokenAddAttendeeRoute extends PublicRoute {
 
     @Override
     protected Mono<Void> handleRequest(HttpServerRequest request, HttpServerResponse response) {
-        return Mono.fromCallable(() -> EventTokenOwnership.eventTokenFromQuery(request))
+        return Mono.fromCallable(() -> EventTokenSharing.eventTokenFromQuery(request))
             .flatMap(eventTokenId -> request.receive().aggregate().asByteArray()
                 .switchIfEmpty(Mono.error(() -> new IllegalArgumentException("Request body must not be empty")))
                 .map(this::parseRequest)

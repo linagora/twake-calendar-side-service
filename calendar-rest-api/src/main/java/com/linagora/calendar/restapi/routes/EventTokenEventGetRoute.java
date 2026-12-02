@@ -29,9 +29,9 @@ import org.apache.james.jmap.Endpoint;
 import org.apache.james.metrics.api.MetricFactory;
 
 import com.linagora.calendar.dav.CalDavClient;
+import com.linagora.calendar.dav.DavResponseException;
 import com.linagora.calendar.dav.dto.VCalendarDto;
 import com.linagora.calendar.restapi.NotFoundException;
-import com.linagora.calendar.storage.OpenPaaSUserDAO;
 import com.linagora.calendar.storage.eventtoken.EventToken;
 import com.linagora.calendar.storage.eventtoken.EventTokenDAO;
 
@@ -42,22 +42,19 @@ import reactor.netty.http.server.HttpServerRequest;
 import reactor.netty.http.server.HttpServerResponse;
 
 /**
- * Returns the event an event token points to, read on behalf of the owner of its calendar home.
+ * Returns the event an event token points to, read on behalf of the creator of the token.
  */
 public class EventTokenEventGetRoute extends PublicRoute {
 
     private final EventTokenDAO eventTokenDAO;
-    private final OpenPaaSUserDAO openPaaSUserDAO;
     private final CalDavClient calDavClient;
 
     @Inject
     public EventTokenEventGetRoute(MetricFactory metricFactory,
                                    EventTokenDAO eventTokenDAO,
-                                   OpenPaaSUserDAO openPaaSUserDAO,
                                    CalDavClient calDavClient) {
         super(metricFactory);
         this.eventTokenDAO = eventTokenDAO;
-        this.openPaaSUserDAO = openPaaSUserDAO;
         this.calDavClient = calDavClient;
     }
 
@@ -68,7 +65,7 @@ public class EventTokenEventGetRoute extends PublicRoute {
 
     @Override
     protected Mono<Void> handleRequest(HttpServerRequest request, HttpServerResponse response) {
-        return Mono.fromCallable(() -> EventTokenOwnership.eventTokenFromQuery(request))
+        return Mono.fromCallable(() -> EventTokenSharing.eventTokenFromQuery(request))
             .flatMap(eventTokenDAO::findById)
             .flatMap(this::fetchEvent)
             .switchIfEmpty(Mono.error(NotFoundException::new))
@@ -79,9 +76,9 @@ public class EventTokenEventGetRoute extends PublicRoute {
     }
 
     private Mono<VCalendarDto> fetchEvent(EventToken eventToken) {
-        return openPaaSUserDAO.retrieve(eventToken.calendarURL().base())
-            .flatMap(owner -> calDavClient.fetchCalendarEventAsJCal(owner.username(),
-                EventTokenOwnership.eventHref(eventToken.calendarURL(), eventToken.eventId())))
+        return calDavClient.fetchCalendarEventAsJCal(eventToken.creator(),
+                EventTokenSharing.eventHref(eventToken.calendarURL(), eventToken.eventId()))
+            .onErrorMap(DavResponseException.class, EventTokenSharing::davRefusal)
             .map(VCalendarDto::new)
             .filter(event -> !event.isCancelled());
     }
