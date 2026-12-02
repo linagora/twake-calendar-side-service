@@ -269,6 +269,13 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the app test classes took 3409 s on Jenkins (build PR-1672 #3), about 1705 s per fork against an 1800 s limit, so a few more tests made a fork time out with every test green ("There was a timeout in the fork"); `failFast` then interrupted the module tests, whose shared SabreDAV stack the dying JVM closed, reporting webadmin failures (`MongoDB not initialized`) unrelated to the change. A third fork would add a full stack of containers to a host already running the module tests.
 - Scope: `app/pom.xml`.
 
+## 2026-12-02, [Product] A WebAdmin address book sharee of the owner's domain must be a user, except to revoke sharing
+
+- Decision: `POST /users/{user}/addressbooks/{id}/invitee` answers `400 "Sharee not found: <address>"` and shares nothing when a sharee of the owner's domain is no user, as the calendar invitee route does since #1586. Entries revoking sharing (`dav:share-access` `4`, Sabre's `ACCESS_NOACCESS`) are not checked, so a delegation to a deleted user can still be removed. Other domains and invalid addresses are still left to Sabre. The WebAdmin documentation now gives `4` as revocation and `5` as administration, as Sabre reads them.
+- Decided by: chibenwa, [issue #1676](https://github.com/linagora/twake-calendar-side-service/issues/1676); exemption of revocations chosen by agent (PR for #1676), to be confirmed by chibenwa
+- Why: Sabre silently ignores a sharee resolving to no principal, so the route answered 204 while nothing was shared.
+- Scope: calendar-webadmin `UserAddressBookRoutes`, `WebAdminRouteUtils`.
+  
 ## 2026-12-02, [Tech] Unsent mails WebAdmin: no task for an unknown mail, no filter on `DELETE /unsentMails`
 
 - Decision: `POST /unsentMails/{id}?action=resend` answers 404 `notFound` (same message as `GET /unsentMails/{id}`) and submits no task when the mail does not exist. `DELETE /unsentMails` stays unconditional and refuses the `sender`, `recipient` and `limit` query parameters with 400 `InvalidArgument`, pointing to `POST /unsentMails?action=delete` for a selective deletion. `DELETE /unsentMails/{id}` stays idempotent: 204 for an unknown id.
@@ -289,3 +296,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier (maintainer), on the review of [PR #1672](https://github.com/linagora/twake-calendar-side-service/pull/1672#issuecomment-7335327938).
 - Why: since the DNS condition is gone (#1671), a cancellation of a domain absent from Calendar would have created it, while TMail treats that message as a cancellation.
 - Scope: `saas-rabbitmq` `SaaSDomainSubscriptionHandler`, `DomainSubscriptionMessage`; `docs/configuration/configuration.md`.
+  
+## 2026-12-02, [Architecture] `POST /api/attachments` accepts the DAV impersonation credentials Sabre forwards
+
+- Decision: the attachment upload route gets its own authenticator, which tries a `DavImpersonationAuthenticationStrategy` before the usual strategies. It accepts Basic `<dav.admin.user>&<user>:<dav.admin.password>` (the credential `DavClient` sends to Sabre, so also what the DAV proxy sends) and authenticates as `<user>`, who must exist (401 otherwise). A wrong DAV admin password answers 401; any other login is left to the usual strategies. Other routes do not accept these credentials. The fix is on the side service, Sabre keeps forwarding the incoming `Authorization` header.
+- Decided by: vttranlina, [issue #1684](https://github.com/linagora/twake-calendar-side-service/issues/1684); scoping to the attachment route and requiring an existing user chosen by agent (PR for #1684), to be confirmed by vttranlina
+- Why: with `CALDAV_BINARY_ATTACHMENT_MODE=offload`, an event PUT through the DAV proxy reached Sabre with the impersonation credential, Sabre forwarded it to `/api/attachments`, `BasicAuthenticationStrategy` rejected it, and the save failed with 503. Limiting it to this route keeps the DAV admin credential from impersonating users on the rest of the REST API.
+- Scope: calendar-rest-api `DavImpersonationAuthenticationStrategy`, `TDriveRestApiModule`, `AttachmentUploadRoute`; `docs/apis/tdrive-attachment-upload.md`.

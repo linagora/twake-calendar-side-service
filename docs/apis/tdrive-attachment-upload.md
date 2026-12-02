@@ -22,6 +22,12 @@ The file part supplies:
 | `Content-Disposition` | `form-data; name="file"; filename="report.pdf"` |
 | `Content-Type` | The file's media type, such as `application/pdf`. Defaults to `application/octet-stream` when omitted. |
 
+This endpoint also accepts the Basic credentials the side service uses to
+impersonate a user on Sabre, `<dav.admin.user>&<user>:<dav.admin.password>`,
+and uploads to the impersonated user's TDrive. Sabre forwards them unchanged
+when it offloads binary attachments of an event saved through the DAV proxy.
+The impersonated user must exist. Other endpoints do not accept them.
+
 Send the filename as UTF-8 and the file contents as binary bytes. Additional
 parts are rejected. The file size limit is `upload.user.total.limit` (default:
 50 MiB), including chunked requests.

@@ -57,19 +57,25 @@ public class BasicAuthenticationStrategy implements AuthenticationStrategy {
         .or(CharMatcher.is('/'))
         .or(CharMatcher.is('='));
 
-    private static Optional<UserCredentials> parseUserCredentials(String authHeader) {
+    record RawCredentials(String login, String password) {
+
+    }
+
+    static Optional<RawCredentials> parseRawCredentials(String authHeader) {
         if (authHeader.startsWith("Basic ")) {
             String base64 = authHeader.substring(6);
             Preconditions.checkArgument(CHAR_MATCHER.matchesAllOf(base64), "Invalid char in basic auth string");
             String decoded = new String(Base64.getDecoder().decode(base64), StandardCharsets.UTF_8);
             Preconditions.checkArgument(decoded.contains(":"), "Invalid decoded basic auth token: it must contain ':'");
             int partSeparatorIndex = decoded.indexOf(':');
-            String usernameString = decoded.substring(0, partSeparatorIndex);
-            String passwordString = decoded.substring(partSeparatorIndex + 1);
-
-            return Optional.of(new UserCredentials(Username.of(usernameString), passwordString));
+            return Optional.of(new RawCredentials(decoded.substring(0, partSeparatorIndex), decoded.substring(partSeparatorIndex + 1)));
         }
         return Optional.empty();
+    }
+
+    private static Optional<UserCredentials> parseUserCredentials(String authHeader) {
+        return parseRawCredentials(authHeader)
+            .map(credentials -> new UserCredentials(Username.of(credentials.login()), credentials.password()));
     }
 
     private final RestApiConfiguration restApiConfiguration;
