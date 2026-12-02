@@ -37,4 +37,6 @@ public interface BookingLinkDAO {
     Mono<BookingLinkPublicId> resetPublicId(Username username, BookingLinkPublicId publicId);
 
     Mono<Void> delete(Username username, BookingLinkPublicId publicId);
+
+    Mono<Void> deleteAll(Username username);
 }

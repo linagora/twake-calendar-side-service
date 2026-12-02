@@ -116,7 +116,7 @@ When TWP settings synchronization is enabled, the service also consumes Twake Wo
 `tcalendar-user-deletion` queue (dead letter queue: `tcalendar-user-deletion-dead-letter`). The user is identified by the
 top-level `internalEmail` field (`{"internalEmail": "alice@twake.app"}`), additional fields are tolerated. Each event
 triggers the same user data deletion as the WebAdmin `POST /users/{username}?action=deleteData` endpoint: DAV calendars
-and events, DAV contacts and address books, calendar search index then the OpenPaaS user record.
+and events, DAV contacts and address books, calendar search index, booking links then the OpenPaaS user record.
 
 | Configuration entry | Explanation | Example |
 |---------------------|-------------|---------|

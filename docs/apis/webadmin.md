@@ -2354,6 +2354,7 @@ The deletion task executes the following steps in priority order:
 | `DavContactDeletionTaskStep` | 2 | Deletes user's contacts and address books |
 | `DavDomainMemberDeletionTaskStep` | 3 | Deletes user's cards from the domain member address book of their domain |
 | `CalendarSearchDeletionTaskStep` | 10 | Removes indexed calendar events from OpenSearch |
+| `BookingLinkDeletionTaskStep` | 20 | Deletes user's booking links |
 | `OpenPaaSUserDeletionTaskStep` | 1000 | Deletes user from the OpenPaaS user database |
 
 ### Running from a specific step
