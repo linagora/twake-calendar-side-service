@@ -216,42 +216,6 @@ The `eventJSON` field contains the event in jCal format (RFC 7265).
 
 ---
 
-### **POST /api/events/addMyself?eventToken={eventToken}**
-
-Add the authenticated user as an attendee of the event an event token points to, with `PARTSTAT=ACCEPTED`.
-The token must have the `ADD_ATTENDEE` right. The event is updated on behalf of the creator of the token, who must still
-be allowed to write it, and the DAV server schedules the invitation of the new attendee.
-
-Adding a user who is already an attendee leaves the event untouched.
-
-**Query parameters**
-
-| Parameter    | Required | Description         |
-|--------------|----------|---------------------|
-| `eventToken` | yes      | Value of the token  |
-
-**Sample request**
-```
-POST /api/events/addMyself?eventToken=3f0c2a8e-6b1d-4c57-9e2a-8d4b7f1c0a93
-Authorization: Bearer <token>
-```
-
-**Sample response**
-```
-HTTP/1.1 204 No Content
-```
-
-**Error responses**
-
-| Status | Cause                                                                                 |
-|--------|---------------------------------------------------------------------------------------|
-| 400    | `eventToken` is missing or not a UUID                                                 |
-| 401    | Unauthenticated                                                                       |
-| 403    | The token does not have the `ADD_ATTENDEE` right, 16 attendees were already added through it, or its creator is no longer allowed to write the event |
-| 404    | Token not found or expired, event deleted, cancelled or no longer reachable by the creator of the token |
-
----
-
 ### **POST /api/events/addAttendee?eventToken={eventToken}**
 
 - No authentication required
@@ -262,8 +226,8 @@ be allowed to write it, and the DAV server schedules the invitation of the new a
 
 Adding an address which is already an attendee leaves the event untouched.
 
-Anyone holding the token can have an invitation sent to any address. At most 16 attendees are added through a token,
-`addMyself` included; adding an address which is already an attendee does not count.
+Anyone holding the token can have an invitation sent to any address. At most 16 attendees are added through a token;
+adding an address which is already an attendee does not count.
 
 **Query parameters**
 
