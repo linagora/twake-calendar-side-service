@@ -899,4 +899,31 @@ public interface BookingLinkDAOContract {
             .containsExactly(inserted);
     }
 
+    @Test
+    default void deleteAllShouldRemoveEveryBookingLinkOfTheUser() {
+        BookingLink first = testee().insert(USER_1, INSERT_REQUEST).block();
+        testee().insert(USER_1, INSERT_REQUEST).block();
+
+        testee().deleteAll(USER_1).block();
+
+        assertThat(testee().findByUsername(USER_1).collectList().block()).isEmpty();
+        assertThat(testee().findByPublicId(first.publicId()).blockOptional()).isEmpty();
+    }
+
+    @Test
+    default void deleteAllShouldNotRemoveBookingLinksOfAnotherUser() {
+        testee().insert(USER_1, INSERT_REQUEST).block();
+        BookingLink otherUserLink = testee().insert(USER_2, INSERT_REQUEST).block();
+
+        testee().deleteAll(USER_1).block();
+
+        assertThat(testee().findByUsername(USER_2).collectList().block())
+            .containsExactly(otherUserLink);
+    }
+
+    @Test
+    default void deleteAllShouldSucceedWhenUserHasNoBookingLink() {
+        assertThatCode(() -> testee().deleteAll(USER_1).block())
+            .doesNotThrowAnyException();
+    }
 }
