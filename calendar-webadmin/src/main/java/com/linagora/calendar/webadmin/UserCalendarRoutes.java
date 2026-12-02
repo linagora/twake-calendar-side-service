@@ -22,6 +22,7 @@ import static com.linagora.calendar.webadmin.WebAdminRouteUtils.createdTaskRespo
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.invalidBody;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.parseDtoBody;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.retrieveUser;
+import static com.linagora.calendar.webadmin.WebAdminRouteUtils.validateShareesExist;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.wrapDavErrors;
 import static org.apache.james.webadmin.Constants.SEPARATOR;
 
@@ -34,7 +35,6 @@ import java.util.UUID;
 import jakarta.inject.Inject;
 
 import org.apache.commons.lang3.StringUtils;
-import org.apache.james.core.Username;
 import org.apache.james.task.TaskId;
 import org.apache.james.task.TaskManager;
 import org.apache.james.webadmin.Constants;
@@ -55,7 +55,6 @@ import com.linagora.calendar.dav.DavClientException;
 import com.linagora.calendar.dav.dto.CalendarMirrorSource;
 import com.linagora.calendar.dav.importer.EventToImport;
 import com.linagora.calendar.storage.CalendarURL;
-import com.linagora.calendar.storage.MailtoUri;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
@@ -278,40 +277,12 @@ public class UserCalendarRoutes implements Routes {
         OpenPaaSUser user = retrieveUser(request, userDAO);
         CalendarSharingUpdate sharingUpdate = parseDtoBody(request, CalendarSharingUpdate.class, OBJECT_MAPPER);
         CalendarURL calendarURL = retrieveExistingCalendar(request, user);
-        validateShareesExist(user, sharingUpdate);
+        validateShareesExist(userDAO, user, sharingUpdate.share().set().stream().map(AddSharee::davHref));
 
         wrapDavErrors(() -> calDavClient.updateCalendarShares(user.username(), calendarURL, sharingUpdate).block());
 
         response.status(HttpStatus.NO_CONTENT_204);
         return Constants.EMPTY_BODY;
-    }
-
-    /**
-     * Sabre silently ignores a sharee resolving to no principal. Sharees of other domains, as well as invalid addresses,
-     * are left to Sabre, which rejects them with a meaningful error.
-     */
-    private void validateShareesExist(OpenPaaSUser owner, CalendarSharingUpdate sharingUpdate) {
-        sharingUpdate.share().set().stream()
-            .map(AddSharee::davHref)
-            .flatMap(davHref -> parseUsername(davHref).stream())
-            .filter(sharee -> sharee.getDomainPart().equals(owner.username().getDomainPart()))
-            .filter(sharee -> userDAO.retrieve(sharee).blockOptional().isEmpty())
-            .findFirst()
-            .ifPresent(sharee -> {
-                throw ErrorResponder.builder()
-                    .statusCode(HttpStatus.BAD_REQUEST_400)
-                    .type(ErrorResponder.ErrorType.INVALID_ARGUMENT)
-                    .message("Sharee not found: %s", sharee.asString())
-                    .haltError();
-            });
-    }
-
-    private Optional<Username> parseUsername(String davHref) {
-        try {
-            return Optional.of(Username.of(MailtoUri.stripMailtoPrefix(davHref)));
-        } catch (IllegalArgumentException e) {
-            return Optional.empty();
-        }
     }
 
     private CalendarURL retrieveExistingCalendar(Request request, OpenPaaSUser user) {

@@ -247,3 +247,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier, [issue #1669](https://github.com/linagora/twake-calendar-side-service/issues/1669)
 - Why: the eviction was chained after the `SET` behind a single error handler, so a Redis refusing writes of new keys (`maxmemory` under `noeviction`, an ACL limited to the former prefixes) while still serving `LRANGE` and `DEL` evicted nothing, and the cached tokens of a logged-out session kept authenticating until the cache expiration.
 - Scope: calendar-redis `RedisOIDCTokenCache`.
+
+## 2026-12-02, [Product] A WebAdmin address book sharee of the owner's domain must be a user, except to revoke sharing
+
+- Decision: `POST /users/{user}/addressbooks/{id}/invitee` answers `400 "Sharee not found: <address>"` and shares nothing when a sharee of the owner's domain is no user, as the calendar invitee route does since #1586. Entries revoking sharing (`dav:share-access` `4`, Sabre's `ACCESS_NOACCESS`) are not checked, so a delegation to a deleted user can still be removed. Other domains and invalid addresses are still left to Sabre. The WebAdmin documentation now gives `4` as revocation and `5` as administration, as Sabre reads them.
+- Decided by: chibenwa, [issue #1676](https://github.com/linagora/twake-calendar-side-service/issues/1676); exemption of revocations chosen by agent (PR for #1676), to be confirmed by chibenwa
+- Why: Sabre silently ignores a sharee resolving to no principal, so the route answered 204 while nothing was shared.
+- Scope: calendar-webadmin `UserAddressBookRoutes`, `WebAdminRouteUtils`.
