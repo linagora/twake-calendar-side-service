@@ -254,3 +254,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier, [issue #1669](https://github.com/linagora/twake-calendar-side-service/issues/1669)
 - Why: the eviction was chained after the `SET` behind a single error handler, so a Redis refusing writes of new keys (`maxmemory` under `noeviction`, an ACL limited to the former prefixes) while still serving `LRANGE` and `DEL` evicted nothing, and the cached tokens of a logged-out session kept authenticating until the cache expiration.
 - Scope: calendar-redis `RedisOIDCTokenCache`.
+
+## 2026-12-02, [Product] Deleting a user's data deletes their booking links
+
+- Decision: the user data deletion task (WebAdmin `POST /users/{username}?action=deleteData`, and the Twake Workplace user deletion events) gets a `BookingLinkDeletionTaskStep` (priority 20, after the search index and before the OpenPaaS user record) which deletes every booking link stored under the username, through a new `BookingLinkDAO.deleteAll(Username)`. Links left behind by a deletion run before this change are not cleaned up: rerun the task for those users.
+- Decided by: chibenwa, [issue #1675](https://github.com/linagora/twake-calendar-side-service/issues/1675); priority and no migration chosen by agent (PR for #1675), to be confirmed by chibenwa
+- Why: booking links are keyed by username, so they survived the task and came back, still pointing at the calendar of the deleted user id, when the same address was registered again, while Twake Calendar Admin tells the operator they are deleted.
+- Scope: storage-api `BookingLinkDAO` (memory, MongoDB, event bus), user data deletion task.

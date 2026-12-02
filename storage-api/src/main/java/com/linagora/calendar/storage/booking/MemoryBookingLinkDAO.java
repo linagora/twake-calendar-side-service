@@ -148,4 +148,9 @@ public class MemoryBookingLinkDAO implements BookingLinkDAO {
     public Mono<Void> delete(Username username, BookingLinkPublicId publicId) {
         return Mono.fromRunnable(() -> store.row(username).remove(publicId));
     }
+
+    @Override
+    public Mono<Void> deleteAll(Username username) {
+        return Mono.fromRunnable(() -> store.row(username).clear());
+    }
 }
