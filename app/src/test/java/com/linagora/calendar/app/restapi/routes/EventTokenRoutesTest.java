@@ -46,6 +46,7 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.linagora.calendar.app.AppTestHelper;
@@ -451,6 +452,46 @@ class EventTokenRoutesTest {
                     """.formatted(right))
             .when()
                 .post("/api/events/" + owner.id().value() + "/" + owner.id().value() + "/" + personalEventId + "/eventTokens")
+            .then()
+                .statusCode(HttpStatus.SC_FORBIDDEN);
+        }
+
+        @ParameterizedTest
+        @CsvSource({"PRIVATE, VIEW", "PRIVATE, ADD_ATTENDEE", "CONFIDENTIAL, VIEW", "CONFIDENTIAL, ADD_ATTENDEE"})
+        void shouldCreateATokenWhenTheOwnerAsksForATokenOfAPrivateEvent(String classification, String right) {
+            // Given a meeting of the owner that is private or confidential
+            String privateEventId = "sabredav-" + UUID.randomUUID();
+            davTestHelper.upsertCalendar(owner, eventIcs(privateEventId, "CONFIRMED",
+                "CLASS:" + classification + "\nORGANIZER;CN=Owner:mailto:" + owner.username().asString() + "\n"), privateEventId);
+
+            // When the owner asks for a token of it
+            // Then the token is created
+            given(ownerSpecification)
+                .body("""
+                    { "right": "%s" }
+                    """.formatted(right))
+            .when()
+                .post("/api/events/" + owner.id().value() + "/" + owner.id().value() + "/" + privateEventId + "/eventTokens")
+            .then()
+                .statusCode(HttpStatus.SC_CREATED);
+        }
+
+        @Test
+        void shouldReturn403WhenADelegateAsksForATokenOfAPrivateEventItCanOnlySeeReduced() {
+            // Given a private meeting of the owner, which a delegate only reads reduced to its time slot
+            String privateEventId = "sabredav-" + UUID.randomUUID();
+            davTestHelper.upsertCalendar(owner, eventIcs(privateEventId, "CONFIRMED",
+                "CLASS:PRIVATE\nDESCRIPTION:Secret agenda\nORGANIZER;CN=Owner:mailto:" + owner.username().asString() + "\n"), privateEventId);
+            CalendarURL delegatedCalendar = delegateOwnerCalendar(otherUser, "dav:read");
+
+            // When the delegate asks for a token of it through its instance of the calendar
+            // Then the request is forbidden
+            given(otherUserSpecification)
+                .body("""
+                    { "right": "VIEW" }
+                    """)
+            .when()
+                .post("/api/events/" + delegatedCalendar.base().value() + "/" + delegatedCalendar.calendarId().value() + "/" + privateEventId + "/eventTokens")
             .then()
                 .statusCode(HttpStatus.SC_FORBIDDEN);
         }
