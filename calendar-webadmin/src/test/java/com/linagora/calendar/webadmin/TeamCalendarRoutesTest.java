@@ -163,6 +163,27 @@ class TeamCalendarRoutesTest {
     }
 
     @Test
+    void createShouldNotLeaveTeamCalendarBehindWhenDavCalendarSetupFails() {
+        OpenPaaSDomain domain = domainDAO.add(Domain.of("linagora.com")).block();
+
+        given()
+            .contentType(ContentType.JSON)
+            .body("""
+                {
+                  "name": "sales",
+                  "displayName": "a\\u0000b"
+                }
+                """)
+        .when()
+            .post("/domains/linagora.com/team-calendars")
+        .then()
+            .statusCode(500);
+
+        assertThat(teamCalendarRepository.listByDomain(domain.id()).collectList().block())
+            .isEmpty();
+    }
+
+    @Test
     void createShouldNotBeIdempotentWhenSamePayloadIsPostedTwice() {
         OpenPaaSDomain domain = domainDAO.add(Domain.of("linagora.com")).block();
         String payload = """

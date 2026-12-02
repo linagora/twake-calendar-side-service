@@ -178,6 +178,13 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the resource was inserted in MongoDB before the share, so every failed creation (500) left one more resource behind. Soft delete is what `DELETE` does, and needs no new DAO operation.
 - Scope: `calendar-dav` `ResourceService.create`, WebAdmin `POST /domains/{domain}/resources`.
   
+## 2026-12-02, [Tech] A team calendar whose DAV calendar cannot be set up is rolled back
+
+- Decision: `TeamCalendarService.create` deletes the team calendar it just inserted (`TeamCalendarRepository.delete`, then `CalDavClient.deleteCalendarHome`) when setting up its DAV calendar fails, then propagates the DAV error; a failing rollback is logged and does not hide that error. Hard delete, as team calendars have no soft delete and `DELETE` removes both. The display name is not validated upfront: any DAV failure (Sabre down, timeout) needs the rollback anyway.
+- Decided by: chibenwa, [issue #1678](https://github.com/linagora/twake-calendar-side-service/issues/1678), following the resource rollback of #1643; rollback only (no display name validation) chosen by agent (PR for #1678), to be confirmed by chibenwa.
+- Why: the team calendar was inserted in MongoDB before its DAV calendar was set up, so every failed creation (500) left an orphan team calendar behind, and a retry made a duplicate.
+- Scope: `calendar-dav` `TeamCalendarService.create`, WebAdmin `POST /domains/{domain}/team-calendars` and the team calendar creations going through this service.
+
 ## 2026-11-24, [Tech] VALARM recipients are lower-cased
 
 - Decision: `AlarmInstantFactory` lower-cases (`Locale.US`) the address of each VALARM `ATTENDEE`, so alarm records (`twake_calendar_alarm_events`) are keyed on the lower-cased recipient and matched by plain equality by `EventAlarmHandler`, which already looks a record up by the recipient of the alarm (2026-11-24 "An alarm record is never replaced from another calendar home"). No migration: a record written before with a mixed-case recipient is no longer matched. An update of its event adds a lower-cased record beside it instead of replacing it, so its recipient gets the stale reminder too, until that record fires its last occurrence or the event is deleted (`deleteByEventPath`); this is accepted.
