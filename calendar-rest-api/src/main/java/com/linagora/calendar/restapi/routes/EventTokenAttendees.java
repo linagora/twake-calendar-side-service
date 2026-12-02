@@ -18,7 +18,6 @@
 
 package com.linagora.calendar.restapi.routes;
 
-import java.util.List;
 import java.util.Optional;
 
 import jakarta.inject.Inject;
@@ -29,10 +28,9 @@ import com.linagora.calendar.dav.CalDavEventRepository;
 import com.linagora.calendar.dav.CalendarEventModifier;
 import com.linagora.calendar.dav.CalendarEventNotFoundException;
 import com.linagora.calendar.dav.CalendarEventUpdatePatch.AddAttendeePatch;
+import com.linagora.calendar.dav.DavResponseException;
 import com.linagora.calendar.restapi.ForbiddenException;
 import com.linagora.calendar.restapi.NotFoundException;
-import com.linagora.calendar.storage.OpenPaaSUser;
-import com.linagora.calendar.storage.OpenPaaSUserDAO;
 import com.linagora.calendar.storage.eventtoken.EventToken;
 import com.linagora.calendar.storage.eventtoken.EventTokenDAO;
 import com.linagora.calendar.storage.eventtoken.EventTokenId;
@@ -42,21 +40,18 @@ import net.fortuna.ical4j.model.parameter.PartStat;
 import reactor.core.publisher.Mono;
 
 /**
- * Adds attendees to the event an event token points to, on behalf of the owner of its calendar home, who organizes
- * it: the DAV server then invites the new attendees.
+ * Adds attendees to the event an event token points to, on behalf of the creator of the token: the DAV server checks
+ * the creator may still write the event, then invites the new attendees.
  */
 public class EventTokenAttendees {
 
     private final EventTokenDAO eventTokenDAO;
-    private final OpenPaaSUserDAO openPaaSUserDAO;
     private final CalDavEventRepository calDavEventRepository;
 
     @Inject
     public EventTokenAttendees(EventTokenDAO eventTokenDAO,
-                               OpenPaaSUserDAO openPaaSUserDAO,
                                CalDavEventRepository calDavEventRepository) {
         this.eventTokenDAO = eventTokenDAO;
-        this.openPaaSUserDAO = openPaaSUserDAO;
         this.calDavEventRepository = calDavEventRepository;
     }
 
@@ -65,20 +60,14 @@ public class EventTokenAttendees {
             .switchIfEmpty(Mono.error(NotFoundException::new))
             .filter(eventToken -> eventToken.right() == EventTokenRight.ADD_ATTENDEE)
             .switchIfEmpty(Mono.error(() -> new ForbiddenException("Event token does not allow to add attendees")))
-            .flatMap(eventToken -> openPaaSUserDAO.retrieve(eventToken.calendarURL().base())
-                .switchIfEmpty(Mono.error(NotFoundException::new))
-                .flatMap(owner -> addAttendee(eventToken, owner, new AddAttendeePatch(email, displayName, partStat))))
-            .onErrorMap(CalendarEventNotFoundException.class, e -> new NotFoundException());
+            .flatMap(eventToken -> addAttendee(eventToken, new AddAttendeePatch(email, displayName, partStat)))
+            .onErrorMap(CalendarEventNotFoundException.class, e -> new NotFoundException())
+            .onErrorMap(DavResponseException.class, EventTokenSharing::davRefusal);
     }
 
-    private Mono<Void> addAttendee(EventToken eventToken, OpenPaaSUser owner, AddAttendeePatch patch) {
-        CalendarEventModifier modifier = new CalendarEventModifier(List.of(patch), Optional.of(calendar -> {
-            // the event may have changed since the token was created
-            if (!EventTokenOwnership.isOrganizedBy(calendar, owner)) {
-                throw new ForbiddenException("The event is no longer a meeting organized by '%s'".formatted(owner.username().asString()));
-            }
-        }));
-        return calDavEventRepository.updateEvent(owner.username(), EventTokenOwnership.eventHref(eventToken.calendarURL(), eventToken.eventId()), modifier)
+    private Mono<Void> addAttendee(EventToken eventToken, AddAttendeePatch patch) {
+        return calDavEventRepository.updateEvent(eventToken.creator(),
+                EventTokenSharing.eventHref(eventToken.calendarURL(), eventToken.eventId()), CalendarEventModifier.of(patch))
             .then();
     }
 }

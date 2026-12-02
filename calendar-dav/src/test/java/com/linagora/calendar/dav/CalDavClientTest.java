@@ -57,11 +57,13 @@ import com.linagora.calendar.api.CalendarUtil;
 import com.linagora.calendar.dav.CalDavClient.CalendarAccess;
 import com.linagora.calendar.dav.CalDavClient.CalendarPropertiesUpdate;
 import com.linagora.calendar.dav.CalDavClient.NewCalendar;
+import com.linagora.calendar.dav.CalDavClient.PublicRight;
 import com.linagora.calendar.dav.dto.CalendarDetailsResponse;
 import com.linagora.calendar.dav.dto.CalendarReportJsonResponse;
 import com.linagora.calendar.dav.dto.CalendarReportXmlResponse;
 import com.linagora.calendar.dav.dto.CalendarReportXmlResponse.CalendarObject;
 import com.linagora.calendar.dav.dto.FreeBusyBulkResponse.BusyInterval;
+import com.linagora.calendar.dav.dto.SubscribedCalendarRequest;
 import com.linagora.calendar.dav.dto.VCalendarDto;
 import com.linagora.calendar.dav.model.CalendarQuery;
 import com.linagora.calendar.dav.model.CalendarQuery.TimeRangePropFilter;
@@ -2178,6 +2180,115 @@ public class CalDavClientTest {
         // Then nothing is returned
         assertThat(testee.fetchCalendarEventAsJCal(user.username(), defaultCalendarEventHref(user, UUID.randomUUID().toString())).blockOptional())
             .isEmpty();
+    }
+
+    @Test
+    void resolveCalendarObjectAccessShouldReturnWritableForOwnEvent() {
+        // Given an event stored in the default calendar of the user
+        OpenPaaSUser user = createOpenPaaSUser();
+        String eventId = UUID.randomUUID().toString();
+        davTestHelper.upsertCalendar(user, simpleEventIcs(eventId, user), eventId);
+
+        // When the user resolves its access to the event
+        // Then it may write it
+        assertThat(testee.resolveCalendarObjectAccess(user.username(), defaultCalendarEventHref(user, eventId)).block())
+            .isEqualTo(CalendarAccess.WRITABLE);
+    }
+
+    @Test
+    void resolveCalendarObjectAccessShouldReturnReadOnlyThroughReadOnlyDelegatedCalendar() {
+        // Given an event of a calendar the owner delegated read only
+        OpenPaaSUser owner = createOpenPaaSUser();
+        OpenPaaSUser delegate = createOpenPaaSUser();
+        CalendarURL delegatedCalendar = shareCalendar(owner, delegate,
+            CalendarSharingUpdate.AddSharee.of(delegate.username(), DavRight.READ));
+        String eventId = UUID.randomUUID().toString();
+        davTestHelper.upsertCalendar(owner.username(), eventHref(sharedCalendarOf(owner), eventId),
+            simpleEventIcs(eventId, owner)).block();
+
+        // When the delegate resolves its access to the event through its instance of the calendar
+        // Then it may only read it
+        assertThat(testee.resolveCalendarObjectAccess(delegate.username(), eventHref(delegatedCalendar, eventId)).block())
+            .isEqualTo(CalendarAccess.READ_ONLY);
+    }
+
+    @Test
+    void resolveCalendarObjectAccessShouldReturnWritableThroughReadWriteDelegatedCalendar() {
+        // Given an event of a calendar the owner delegated with the right to write
+        OpenPaaSUser owner = createOpenPaaSUser();
+        OpenPaaSUser delegate = createOpenPaaSUser();
+        CalendarURL delegatedCalendar = shareCalendar(owner, delegate,
+            CalendarSharingUpdate.AddSharee.of(delegate.username(), DavRight.READ_WRITE));
+        String eventId = UUID.randomUUID().toString();
+        davTestHelper.upsertCalendar(owner.username(), eventHref(sharedCalendarOf(owner), eventId),
+            simpleEventIcs(eventId, owner)).block();
+
+        // When the delegate resolves its access to the event through its instance of the calendar
+        // Then it may write it
+        assertThat(testee.resolveCalendarObjectAccess(delegate.username(), eventHref(delegatedCalendar, eventId)).block())
+            .isEqualTo(CalendarAccess.WRITABLE);
+    }
+
+    @Test
+    void resolveCalendarObjectAccessShouldReturnReadOnlyThroughTheOriginalCalendarForReadWriteDelegate() {
+        // Given an event of a calendar the owner delegated with the right to write
+        OpenPaaSUser owner = createOpenPaaSUser();
+        OpenPaaSUser delegate = createOpenPaaSUser();
+        shareCalendar(owner, delegate, CalendarSharingUpdate.AddSharee.of(delegate.username(), DavRight.READ_WRITE));
+        CalendarURL originalCalendar = sharedCalendarOf(owner);
+        String eventId = UUID.randomUUID().toString();
+        davTestHelper.upsertCalendar(owner.username(), eventHref(originalCalendar, eventId),
+            simpleEventIcs(eventId, owner)).block();
+
+        // When the delegate resolves its access to the event through the original calendar of the owner
+        // Then it may only read it, the right to write applying to its own instance of the calendar
+        assertThat(testee.resolveCalendarObjectAccess(delegate.username(), eventHref(originalCalendar, eventId)).block())
+            .isEqualTo(CalendarAccess.READ_ONLY);
+    }
+
+    @Test
+    void resolveCalendarObjectAccessShouldReturnReadOnlyThroughSubscriptionToReadOnlyPublicCalendar() {
+        // Given an event of a calendar the owner made public read only, which another user subscribed to
+        OpenPaaSUser owner = createOpenPaaSUser();
+        OpenPaaSUser subscriber = createOpenPaaSUser();
+        String eventId = UUID.randomUUID().toString();
+        davTestHelper.upsertCalendar(owner, simpleEventIcs(eventId, owner), eventId);
+        testee.updateCalendarAcl(owner.username(), CalendarURL.from(owner.id()), PublicRight.READ).block();
+        CalendarURL subscription = davTestHelper.subscribeToSharedCalendar(subscriber, SubscribedCalendarRequest.builder()
+            .id(UUID.randomUUID().toString())
+            .sourceUserId(owner.id().value())
+            .sourceCalendarId(owner.id().value())
+            .name("Subscribed calendar")
+            .color("#123456")
+            .readOnly(true)
+            .build());
+
+        // When the subscriber resolves its access to the event through its subscription
+        // Then it may only read it
+        assertThat(testee.resolveCalendarObjectAccess(subscriber.username(), eventHref(subscription, eventId)).block())
+            .isEqualTo(CalendarAccess.READ_ONLY);
+    }
+
+    @Test
+    void resolveCalendarObjectAccessShouldReturnNotFoundForNonExistingEvent() {
+        // Given a user without any event
+        OpenPaaSUser user = createOpenPaaSUser();
+
+        // When the user resolves its access to an event of its default calendar
+        // Then the event is reported as not found
+        assertThat(testee.resolveCalendarObjectAccess(user.username(), defaultCalendarEventHref(user, UUID.randomUUID().toString())).block())
+            .isEqualTo(CalendarAccess.NOT_FOUND);
+    }
+
+    private CalendarURL sharedCalendarOf(OpenPaaSUser owner) {
+        return testee.findUserCalendars(owner.username(), owner.id()).collectList().block().stream()
+            .filter(url -> !url.calendarId().equals(owner.id()))
+            .findFirst()
+            .orElseThrow();
+    }
+
+    private URI eventHref(CalendarURL calendarURL, String eventId) {
+        return URI.create(calendarURL.asUri() + "/" + eventId + ".ics");
     }
 
     private URI defaultCalendarEventHref(OpenPaaSUser user, String eventId) {

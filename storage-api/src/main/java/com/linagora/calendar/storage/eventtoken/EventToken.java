@@ -20,19 +20,25 @@ package com.linagora.calendar.storage.eventtoken;
 
 import java.time.Instant;
 
+import org.apache.james.core.Username;
+
 import com.google.common.base.Preconditions;
 import com.linagora.calendar.storage.CalendarURL;
 import com.linagora.calendar.storage.DavPathSegment;
 
 /**
- * Grants a right on one calendar object to whoever holds the token, until the token expires.
+ * Grants a right on one calendar object to whoever holds the token, until the token expires. The token acts on behalf
+ * of its creator, so that it never grants more than the rights the creator holds on the calendar object.
  *
+ * @param calendarURL the calendar the creator reaches the calendar object through: its own calendar, or its instance
+ *                    of a calendar delegated or subscribed to
  * @param eventId the name of the calendar object resource in its calendar, without the ".ics" extension
  */
 public record EventToken(EventTokenId id,
                          CalendarURL calendarURL,
                          String eventId,
                          EventTokenRight right,
+                         Username creator,
                          Instant expiration) {
 
     public static class Builder {
@@ -40,6 +46,7 @@ public record EventToken(EventTokenId id,
         private CalendarURL calendarURL;
         private String eventId;
         private EventTokenRight right;
+        private Username creator;
         private Instant expiration;
 
         private Builder() {
@@ -65,13 +72,18 @@ public record EventToken(EventTokenId id,
             return this;
         }
 
+        public Builder creator(Username creator) {
+            this.creator = creator;
+            return this;
+        }
+
         public Builder expiration(Instant expiration) {
             this.expiration = expiration;
             return this;
         }
 
         public EventToken build() {
-            return new EventToken(id, calendarURL, eventId, right, expiration);
+            return new EventToken(id, calendarURL, eventId, right, creator, expiration);
         }
     }
 
@@ -84,6 +96,7 @@ public record EventToken(EventTokenId id,
         Preconditions.checkArgument(calendarURL != null, "'calendarURL' must not be null");
         DavPathSegment.validate(eventId, "eventId");
         Preconditions.checkArgument(right != null, "'right' must not be null");
+        Preconditions.checkArgument(creator != null, "'creator' must not be null");
         Preconditions.checkArgument(expiration != null, "'expiration' must not be null");
     }
 

@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
 
+import org.apache.james.core.Username;
 import org.apache.james.utils.UpdatableTickingClock;
 import org.junit.jupiter.api.Test;
 
@@ -34,17 +35,24 @@ public interface EventTokenDAOContract {
     CalendarURL OTHER_CALENDAR_URL = new CalendarURL(new OpenPaaSId("5f50a663bdaffe002629099c"), new OpenPaaSId("6a1b2c3d4e5f600000000001"));
     String EVENT_ID = "sabredav-bbc9219b-e21b-4797-b1fb-7480bb1c80fc";
     String OTHER_EVENT_ID = "sabredav-0d6a7b7e-3a2f-4c4e-9d0e-2f1b9a5c6d7e";
+    Username CREATOR = Username.of("alice@domain.tld");
+    Username OTHER_CREATOR = Username.of("bob@domain.tld");
 
     EventTokenDAO testee();
 
     UpdatableTickingClock clock();
 
     default EventToken eventToken(CalendarURL calendarURL, String eventId, Duration validity) {
+        return eventToken(calendarURL, eventId, CREATOR, validity);
+    }
+
+    default EventToken eventToken(CalendarURL calendarURL, String eventId, Username creator, Duration validity) {
         return EventToken.builder()
             .id(EventTokenId.generate())
             .calendarURL(calendarURL)
             .eventId(eventId)
             .right(EventTokenRight.VIEW)
+            .creator(creator)
             .expiration(clock().instant().plus(validity))
             .build();
     }
@@ -85,21 +93,23 @@ public interface EventTokenDAOContract {
     }
 
     @Test
-    default void listByEventShouldReturnOnlyValidTokensOfThatEvent() {
-        // Given two tokens of the event, one valid for an hour and one for a week,
-        // and tokens of another event of the same calendar and of the same event id in another calendar
+    default void listByEventShouldReturnOnlyValidTokensOfThatEventCreatedByTheCreator() {
+        // Given two tokens the creator created for the event, one valid for an hour and one for a week,
+        // a token another user created for the same event, and tokens of the creator for another event
+        // of the same calendar and for the same event id in another calendar
         EventToken shortLived = eventToken(CALENDAR_URL, EVENT_ID, Duration.ofHours(1));
         EventToken longLived = eventToken(CALENDAR_URL, EVENT_ID, Duration.ofDays(7));
         testee().insert(shortLived).block();
         testee().insert(longLived).block();
+        testee().insert(eventToken(CALENDAR_URL, EVENT_ID, OTHER_CREATOR, Duration.ofDays(7))).block();
         testee().insert(eventToken(CALENDAR_URL, OTHER_EVENT_ID, Duration.ofDays(7))).block();
         testee().insert(eventToken(OTHER_CALENDAR_URL, EVENT_ID, Duration.ofDays(7))).block();
 
-        // When the short-lived one expires and the tokens of the event are listed
+        // When the short-lived one expires and the creator lists the tokens of the event
         clock().setInstant(clock().instant().plus(Duration.ofHours(2)));
 
-        // Then only the still valid token of that event is returned
-        assertThat(testee().listByEvent(CALENDAR_URL, EVENT_ID).collectList().block())
+        // Then only its still valid token of that event is returned
+        assertThat(testee().listByEvent(CALENDAR_URL, EVENT_ID, CREATOR).collectList().block())
             .containsExactly(longLived);
     }
 
@@ -114,7 +124,7 @@ public interface EventTokenDAOContract {
 
         // Then it can neither be found nor listed anymore
         assertThat(testee().findById(eventToken.id()).blockOptional()).isEmpty();
-        assertThat(testee().listByEvent(CALENDAR_URL, EVENT_ID).collectList().block()).isEmpty();
+        assertThat(testee().listByEvent(CALENDAR_URL, EVENT_ID, CREATOR).collectList().block()).isEmpty();
     }
 
     @Test
@@ -129,7 +139,7 @@ public interface EventTokenDAOContract {
         testee().delete(deleted.id()).block();
 
         // Then the other one is still listed
-        assertThat(testee().listByEvent(CALENDAR_URL, EVENT_ID).collectList().block())
+        assertThat(testee().listByEvent(CALENDAR_URL, EVENT_ID, CREATOR).collectList().block())
             .containsExactly(kept);
     }
 

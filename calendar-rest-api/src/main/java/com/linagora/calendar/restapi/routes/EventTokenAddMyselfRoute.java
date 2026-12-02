@@ -66,7 +66,7 @@ public class EventTokenAddMyselfRoute extends CalendarRoute {
 
     @Override
     Mono<Void> handleRequest(HttpServerRequest request, HttpServerResponse response, MailboxSession session) {
-        return Mono.fromCallable(() -> EventTokenOwnership.eventTokenFromQuery(request))
+        return Mono.fromCallable(() -> EventTokenSharing.eventTokenFromQuery(request))
             .flatMap(eventTokenId -> displayName(session)
                 .flatMap(displayName -> eventTokenAttendees.add(eventTokenId, mailAddress(session.getUser()), displayName, PartStat.ACCEPTED)))
             .then(response.status(HttpResponseStatus.NO_CONTENT).send());

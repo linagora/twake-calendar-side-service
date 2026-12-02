@@ -50,12 +50,12 @@ public class EventTokenGetRoute extends PublicRoute {
 
     @Override
     protected Endpoint endpoint() {
-        return new Endpoint(HttpMethod.GET, "/api/eventTokens/{" + EventTokenOwnership.EVENT_TOKEN_PARAM + "}");
+        return new Endpoint(HttpMethod.GET, "/api/eventTokens/{" + EventTokenSharing.EVENT_TOKEN_PARAM + "}");
     }
 
     @Override
     protected Mono<Void> handleRequest(HttpServerRequest request, HttpServerResponse response) {
-        return Mono.fromCallable(() -> EventTokenId.from(request.param(EventTokenOwnership.EVENT_TOKEN_PARAM)))
+        return Mono.fromCallable(() -> EventTokenId.from(request.param(EventTokenSharing.EVENT_TOKEN_PARAM)))
             .flatMap(eventTokenDAO::findById)
             .switchIfEmpty(Mono.error(NotFoundException::new))
             .flatMap(eventToken -> response.status(HttpResponseStatus.OK)

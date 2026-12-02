@@ -25,6 +25,7 @@ import java.util.concurrent.TimeUnit;
 
 import jakarta.inject.Inject;
 
+import org.apache.james.core.Username;
 import org.bson.Document;
 import org.bson.conversions.Bson;
 
@@ -52,6 +53,7 @@ public class MongoDBEventTokenDAO implements EventTokenDAO {
     private static final String FIELD_CALENDAR_ID = "calendarId";
     private static final String FIELD_EVENT_ID = "eventId";
     private static final String FIELD_RIGHT = "right";
+    private static final String FIELD_CREATOR = "creator";
     private static final String FIELD_EXPIRATION = "expiration";
 
     private final MongoCollection<Document> collection;
@@ -65,7 +67,7 @@ public class MongoDBEventTokenDAO implements EventTokenDAO {
 
     public static Mono<Void> declareIndex(MongoCollection<Document> collection) {
         return Mono.from(collection.createIndex(Indexes.ascending(FIELD_TOKEN), new IndexOptions().unique(true)))
-            .then(Mono.from(collection.createIndex(Indexes.ascending(FIELD_CALENDAR_HOME_ID, FIELD_CALENDAR_ID, FIELD_EVENT_ID))))
+            .then(Mono.from(collection.createIndex(Indexes.ascending(FIELD_CALENDAR_HOME_ID, FIELD_CALENDAR_ID, FIELD_EVENT_ID, FIELD_CREATOR))))
             .then(Mono.from(collection.createIndex(Indexes.ascending(FIELD_EXPIRATION),
                 new IndexOptions().expireAfter(0L, TimeUnit.SECONDS).name("event_tokens_ttl_expiration"))))
             .then();
@@ -83,11 +85,12 @@ public class MongoDBEventTokenDAO implements EventTokenDAO {
     }
 
     @Override
-    public Flux<EventToken> listByEvent(CalendarURL calendarURL, String eventId) {
+    public Flux<EventToken> listByEvent(CalendarURL calendarURL, String eventId, Username creator) {
         return Flux.from(collection.find(Filters.and(
                 Filters.eq(FIELD_CALENDAR_HOME_ID, calendarURL.base().value()),
                 Filters.eq(FIELD_CALENDAR_ID, calendarURL.calendarId().value()),
                 Filters.eq(FIELD_EVENT_ID, eventId),
+                Filters.eq(FIELD_CREATOR, creator.asString()),
                 notExpired())))
             .map(this::fromDocument);
     }
@@ -109,6 +112,7 @@ public class MongoDBEventTokenDAO implements EventTokenDAO {
             .append(FIELD_CALENDAR_ID, eventToken.calendarURL().calendarId().value())
             .append(FIELD_EVENT_ID, eventToken.eventId())
             .append(FIELD_RIGHT, eventToken.right().name())
+            .append(FIELD_CREATOR, eventToken.creator().asString())
             .append(FIELD_EXPIRATION, Date.from(eventToken.expiration()));
     }
 
@@ -119,6 +123,7 @@ public class MongoDBEventTokenDAO implements EventTokenDAO {
                 new OpenPaaSId(document.getString(FIELD_CALENDAR_ID))))
             .eventId(document.getString(FIELD_EVENT_ID))
             .right(EventTokenRight.fromString(document.getString(FIELD_RIGHT)))
+            .creator(Username.of(document.getString(FIELD_CREATOR)))
             .expiration(document.getDate(FIELD_EXPIRATION).toInstant())
             .build();
     }

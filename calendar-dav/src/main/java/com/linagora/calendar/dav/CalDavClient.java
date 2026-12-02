@@ -608,9 +608,9 @@ public class CalDavClient extends DavClient {
                             "Precondition failed (ETag mismatch) when updating calendar object '%s'. Retry may be needed.",
                             updatedCalendarObject.uri())));
                     } else {
-                        return Mono.error(new DavClientException(String.format(
-                            "Unexpected status code: %d when updating calendar object '%s'",
-                            status.code(), updatedCalendarObject.uri())));
+                        return responseBodyAsString(responseContent)
+                            .flatMap(body -> Mono.error(new DavResponseException(status.code(),
+                                "updating calendar object '%s'".formatted(updatedCalendarObject.uri()), body)));
                     }
                 })
         );
@@ -644,10 +644,8 @@ public class CalDavClient extends DavClient {
 
                     return content.asString(StandardCharsets.UTF_8)
                         .defaultIfEmpty(StringUtils.EMPTY)
-                        .flatMap(body -> Mono.error(new DavClientException(String.format(
-                            "Unexpected response when getting calendar event for calendarHref '%s'. " +
-                                "Status code: %d, response body: %s",
-                            calendarEventHref, statusCode, body))));
+                        .flatMap(body -> Mono.error(new DavResponseException(statusCode,
+                            "getting calendar event '%s'".formatted(calendarEventHref), body)));
                 })
         );
     }
@@ -675,10 +673,8 @@ public class CalDavClient extends DavClient {
 
                 return content.asString(StandardCharsets.UTF_8)
                     .switchIfEmpty(Mono.just(StringUtils.EMPTY))
-                    .flatMap(body -> Mono.error(new DavClientException(String.format(
-                        "Unexpected response when getting calendar event as jCal for calendarHref '%s'. " +
-                            "Status code: %d, response body: %s",
-                        calendarEventHref, statusCode, body))));
+                    .flatMap(body -> Mono.error(new DavResponseException(statusCode,
+                        "getting calendar event '%s' as jCal".formatted(calendarEventHref), body)));
             });
     }
 
@@ -1047,7 +1043,18 @@ public class CalDavClient extends DavClient {
     }
 
     public Mono<CalendarAccess> resolveCalendarAccess(Username user, CalendarURL calendarUrl) {
-        String uri = calendarUrl.asUri().toString();
+        return resolveAccess(user, calendarUrl.asUri().toString());
+    }
+
+    /**
+     * Access level the (impersonated) user holds on a calendar object. Unlike the one of its calendar, it accounts for
+     * the rights granted on the object itself, such as through a subscription.
+     */
+    public Mono<CalendarAccess> resolveCalendarObjectAccess(Username user, URI calendarObjectHref) {
+        return resolveAccess(user, calendarObjectHref.toString());
+    }
+
+    private Mono<CalendarAccess> resolveAccess(Username user, String uri) {
         String requestBody = """
             <?xml version="1.0" encoding="utf-8" ?>
             <d:propfind xmlns:d="DAV:">

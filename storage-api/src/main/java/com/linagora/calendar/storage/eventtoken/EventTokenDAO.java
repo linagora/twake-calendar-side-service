@@ -18,6 +18,8 @@
 
 package com.linagora.calendar.storage.eventtoken;
 
+import org.apache.james.core.Username;
+
 import com.linagora.calendar.storage.CalendarURL;
 
 import reactor.core.publisher.Flux;
@@ -32,7 +34,10 @@ public interface EventTokenDAO {
 
     Mono<EventToken> findById(EventTokenId id);
 
-    Flux<EventToken> listByEvent(CalendarURL calendarURL, String eventId);
+    /**
+     * @return the tokens the creator created for the calendar object, reached through the given calendar
+     */
+    Flux<EventToken> listByEvent(CalendarURL calendarURL, String eventId, Username creator);
 
     Mono<Void> delete(EventTokenId id);
 }

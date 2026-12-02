@@ -24,6 +24,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import jakarta.inject.Inject;
 
+import org.apache.james.core.Username;
+
 import com.linagora.calendar.storage.CalendarURL;
 
 import reactor.core.publisher.Flux;
@@ -52,9 +54,10 @@ public class MemoryEventTokenDAO implements EventTokenDAO {
     }
 
     @Override
-    public Flux<EventToken> listByEvent(CalendarURL calendarURL, String eventId) {
+    public Flux<EventToken> listByEvent(CalendarURL calendarURL, String eventId, Username creator) {
         return Flux.fromIterable(store.values())
             .filter(eventToken -> eventToken.calendarURL().equals(calendarURL) && eventToken.eventId().equals(eventId))
+            .filter(eventToken -> eventToken.creator().equals(creator))
             .filter(eventToken -> !eventToken.isExpiredAt(clock.instant()));
     }
 
