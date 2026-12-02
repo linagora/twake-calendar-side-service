@@ -69,7 +69,19 @@ public class TeamCalendarService {
     private Mono<TeamCalendar> create(Domain domainName, String name, String displayName, Optional<TeamCalendarId> id) {
         return resolveDomain(domainName)
             .flatMap(domain -> teamCalendarRepository.create(new TeamCalendarInsertRequest(domain, name, displayName, id)))
-            .flatMap(teamCalendar -> createDavCalendar(teamCalendar).thenReturn(teamCalendar));
+            .flatMap(teamCalendar -> createDavCalendar(teamCalendar)
+                .onErrorResume(error -> rollbackCreation(teamCalendar, error))
+                .thenReturn(teamCalendar));
+    }
+
+    // A creation answered with an error must not leave the team calendar behind
+    private Mono<Void> rollbackCreation(TeamCalendar teamCalendar, Throwable error) {
+        return teamCalendarRepository.delete(teamCalendar.id())
+            .then(calDavClient.deleteCalendarHome(teamCalendar.domainId(), teamCalendar.id().asOpenPaaSId()))
+            .doOnError(rollbackError -> LOGGER.error("Error rolling back the creation of team calendar '{}' in domain '{}'",
+                teamCalendar.id().value(), teamCalendar.domainId().value(), rollbackError))
+            .onErrorResume(rollbackError -> Mono.empty())
+            .then(Mono.error(error));
     }
 
     public Flux<TeamCalendar> list(Domain domainName) {
