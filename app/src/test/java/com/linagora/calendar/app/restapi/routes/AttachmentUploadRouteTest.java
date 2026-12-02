@@ -79,6 +79,9 @@ class AttachmentUploadRouteTest {
     private static final String DOMAIN = "example.com";
     private static final Username USERNAME = Username.of("alice.smith@" + DOMAIN);
     private static final String PASSWORD = "secret";
+    // DAV admin credentials of DavModuleTestHelper.BY_PASS_MODULE
+    private static final String DAV_ADMIN = "dummy";
+    private static final String DAV_ADMIN_PASSWORD = "dummy";
     private static final int MAX_FILE_SIZE = 1024; // 1 KiB
     private static final byte[] CONTENT = Arrays.copyOf(new byte[] {0, 1, 2, 10, 13, 127, (byte) 128, (byte) 255, 3, 4, 5, 6}, MAX_FILE_SIZE);
     private static final String UPLOAD_PATH = "/api/attachments";
@@ -241,6 +244,49 @@ class AttachmentUploadRouteTest {
             assertThat(uploads[0].getFirstQueryStringParameter("Name")).isEqualTo(filename);
 
             assertThat(drive.retrieveRecordedRequests(request().withPath(PERMISSION_PATH))).hasSize(1);
+        }
+
+        @Test
+        void shouldUploadToTheDriveOfTheUserImpersonatedBySabre() {
+            String body = given()
+                .auth().preemptive().basic(DAV_ADMIN + "&" + USERNAME.asString(), DAV_ADMIN_PASSWORD)
+                .body(CONTENT)
+            .when()
+                .post(UPLOAD_PATH)
+            .then()
+                .statusCode(201)
+                .extract().asString();
+
+            assertThatJson(body).isEqualTo("""
+                {"uri": "<uri>"}
+                """.replace("<uri>", PUBLIC_URI));
+            assertThat(drive.retrieveRecordedRequests(request().withPath(FILE_PATH))).hasSize(1);
+        }
+
+        @Test
+        void shouldRejectImpersonationWithWrongDavAdminPassword() {
+            given()
+                .auth().preemptive().basic(DAV_ADMIN + "&" + USERNAME.asString(), "wrong")
+                .body(CONTENT)
+            .when()
+                .post(UPLOAD_PATH)
+            .then()
+                .statusCode(401);
+
+            assertNoStorageRequests();
+        }
+
+        @Test
+        void shouldRejectImpersonationOfUnknownUser() {
+            given()
+                .auth().preemptive().basic(DAV_ADMIN + "&unknown@" + DOMAIN, DAV_ADMIN_PASSWORD)
+                .body(CONTENT)
+            .when()
+                .post(UPLOAD_PATH)
+            .then()
+                .statusCode(401);
+
+            assertNoStorageRequests();
         }
 
         @Nested

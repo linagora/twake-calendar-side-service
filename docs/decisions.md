@@ -275,3 +275,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, [issue #1675](https://github.com/linagora/twake-calendar-side-service/issues/1675); priority and no migration chosen by agent (PR for #1675), to be confirmed by chibenwa
 - Why: booking links are keyed by username, so they survived the task and came back, still pointing at the calendar of the deleted user id, when the same address was registered again, while Twake Calendar Admin tells the operator they are deleted.
 - Scope: storage-api `BookingLinkDAO` (memory, MongoDB, event bus), user data deletion task.
+
+## 2026-12-02, [Architecture] `POST /api/attachments` accepts the DAV impersonation credentials Sabre forwards
+
+- Decision: the attachment upload route gets its own authenticator, which tries a `DavImpersonationAuthenticationStrategy` before the usual strategies. It accepts Basic `<dav.admin.user>&<user>:<dav.admin.password>` (the credential `DavClient` sends to Sabre, so also what the DAV proxy sends) and authenticates as `<user>`, who must exist (401 otherwise). A wrong DAV admin password answers 401; any other login is left to the usual strategies. Other routes do not accept these credentials. The fix is on the side service, Sabre keeps forwarding the incoming `Authorization` header.
+- Decided by: vttranlina, [issue #1684](https://github.com/linagora/twake-calendar-side-service/issues/1684); scoping to the attachment route and requiring an existing user chosen by agent (PR for #1684), to be confirmed by vttranlina
+- Why: with `CALDAV_BINARY_ATTACHMENT_MODE=offload`, an event PUT through the DAV proxy reached Sabre with the impersonation credential, Sabre forwarded it to `/api/attachments`, `BasicAuthenticationStrategy` rejected it, and the save failed with 503. Limiting it to this route keeps the DAV admin credential from impersonating users on the rest of the REST API.
+- Scope: calendar-rest-api `DavImpersonationAuthenticationStrategy`, `TDriveRestApiModule`, `AttachmentUploadRoute`; `docs/apis/tdrive-attachment-upload.md`.
