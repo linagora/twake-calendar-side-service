@@ -247,7 +247,7 @@ HTTP/1.1 204 No Content
 |--------|---------------------------------------------------------------------------------------|
 | 400    | `eventToken` is missing or not a UUID                                                 |
 | 401    | Unauthenticated                                                                       |
-| 403    | The token does not have the `ADD_ATTENDEE` right, or its creator is no longer allowed to write the event |
+| 403    | The token does not have the `ADD_ATTENDEE` right, 16 attendees were already added through it, or its creator is no longer allowed to write the event |
 | 404    | Token not found or expired, event deleted, cancelled or no longer reachable by the creator of the token |
 
 ---
@@ -262,7 +262,8 @@ be allowed to write it, and the DAV server schedules the invitation of the new a
 
 Adding an address which is already an attendee leaves the event untouched.
 
-Anyone holding the token can have an invitation sent to any address.
+Anyone holding the token can have an invitation sent to any address. At most 16 attendees are added through a token,
+`addMyself` included; adding an address which is already an attendee does not count.
 
 **Query parameters**
 
@@ -298,5 +299,5 @@ HTTP/1.1 204 No Content
 | Status | Cause                                                                                 |
 |--------|---------------------------------------------------------------------------------------|
 | 400    | `eventToken` is missing or not a UUID, missing or invalid body, missing or invalid `mailAddress` |
-| 403    | The token does not have the `ADD_ATTENDEE` right, or its creator is no longer allowed to write the event |
+| 403    | The token does not have the `ADD_ATTENDEE` right, 16 attendees were already added through it, or its creator is no longer allowed to write the event |
 | 404    | Token not found or expired, event deleted, cancelled or no longer reachable by the creator of the token |

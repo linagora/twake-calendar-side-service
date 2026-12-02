@@ -23,6 +23,8 @@ import java.util.Optional;
 import jakarta.inject.Inject;
 
 import org.apache.james.core.MailAddress;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.linagora.calendar.dav.CalDavEventRepository;
 import com.linagora.calendar.dav.CalendarEventModifier;
@@ -41,9 +43,14 @@ import reactor.core.publisher.Mono;
 
 /**
  * Adds attendees to the event an event token points to, on behalf of the creator of the token: the DAV server checks
- * the creator may still write the event, then invites the new attendees.
+ * the creator may still write the event, then invites the new attendees. At most {@link #MAX_ADDED_ATTENDEES}
+ * attendees are added through a token.
  */
 public class EventTokenAttendees {
+
+    public static final int MAX_ADDED_ATTENDEES = 16;
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(EventTokenAttendees.class);
 
     private final EventTokenDAO eventTokenDAO;
     private final CalDavEventRepository calDavEventRepository;
@@ -60,14 +67,39 @@ public class EventTokenAttendees {
             .switchIfEmpty(Mono.error(NotFoundException::new))
             .filter(eventToken -> eventToken.right() == EventTokenRight.ADD_ATTENDEE)
             .switchIfEmpty(Mono.error(() -> new ForbiddenException("Event token does not allow to add attendees")))
-            .flatMap(eventToken -> addAttendee(eventToken, new AddAttendeePatch(email, displayName, partStat)))
+            .flatMap(eventToken -> addCountedAttendee(eventToken, new AddAttendeePatch(email, displayName, partStat)))
             .onErrorMap(CalendarEventNotFoundException.class, e -> new NotFoundException())
             .onErrorMap(DavResponseException.class, EventTokenSharing::davRefusal);
     }
 
-    private Mono<Void> addAttendee(EventToken eventToken, AddAttendeePatch patch) {
+    /**
+     * The count of added attendees is incremented before the event is updated, so that concurrent requests can not go
+     * past the limit together, and decremented when the attendee ends up not being added: the update failed, or the
+     * address already attended.
+     */
+    private Mono<Void> addCountedAttendee(EventToken eventToken, AddAttendeePatch patch) {
+        return eventTokenDAO.incrementAddedAttendeeCount(eventToken.id(), MAX_ADDED_ATTENDEES)
+            .filter(Boolean::booleanValue)
+            .switchIfEmpty(Mono.error(() -> new ForbiddenException("The event token reached its limit of " + MAX_ADDED_ATTENDEES + " added attendees")))
+            .flatMap(incremented -> addAttendee(eventToken, patch)
+                .onErrorResume(error -> decrementAddedAttendeeCount(eventToken).then(Mono.error(error))))
+            .flatMap(added -> added ? Mono.empty() : decrementAddedAttendeeCount(eventToken));
+    }
+
+    /**
+     * @return whether the event was updated: false when the address already attended
+     */
+    private Mono<Boolean> addAttendee(EventToken eventToken, AddAttendeePatch patch) {
         return calDavEventRepository.updateEvent(eventToken.creator(),
                 EventTokenSharing.eventHref(eventToken.calendarURL(), eventToken.eventId()), CalendarEventModifier.of(patch))
-            .then();
+            .hasElement();
+    }
+
+    private Mono<Void> decrementAddedAttendeeCount(EventToken eventToken) {
+        return eventTokenDAO.decrementAddedAttendeeCount(eventToken.id())
+            .onErrorResume(error -> {
+                LOGGER.warn("Failed to decrement the count of attendees added through event token {}", eventToken.id().asString(), error);
+                return Mono.empty();
+            });
     }
 }

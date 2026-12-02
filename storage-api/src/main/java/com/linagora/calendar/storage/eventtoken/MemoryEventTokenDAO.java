@@ -20,7 +20,9 @@ package com.linagora.calendar.storage.eventtoken;
 
 import java.time.Clock;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import jakarta.inject.Inject;
 
@@ -34,12 +36,14 @@ import reactor.core.publisher.Mono;
 public class MemoryEventTokenDAO implements EventTokenDAO {
 
     private final Map<EventTokenId, EventToken> store;
+    private final Map<EventTokenId, Integer> addedAttendeeCounts;
     private final Clock clock;
 
     @Inject
     public MemoryEventTokenDAO(Clock clock) {
         this.clock = clock;
         this.store = new ConcurrentHashMap<>();
+        this.addedAttendeeCounts = new ConcurrentHashMap<>();
     }
 
     @Override
@@ -63,6 +67,33 @@ public class MemoryEventTokenDAO implements EventTokenDAO {
 
     @Override
     public Mono<Void> delete(EventTokenId id) {
-        return Mono.fromRunnable(() -> store.remove(id));
+        return Mono.fromRunnable(() -> {
+            store.remove(id);
+            addedAttendeeCounts.remove(id);
+        });
+    }
+
+    @Override
+    public Mono<Boolean> incrementAddedAttendeeCount(EventTokenId id, int limit) {
+        return Mono.fromCallable(() -> {
+            if (!store.containsKey(id)) {
+                return false;
+            }
+            AtomicBoolean incremented = new AtomicBoolean(false);
+            addedAttendeeCounts.compute(id, (key, count) -> {
+                int current = Optional.ofNullable(count).orElse(0);
+                if (current >= limit) {
+                    return current;
+                }
+                incremented.set(true);
+                return current + 1;
+            });
+            return incremented.get();
+        });
+    }
+
+    @Override
+    public Mono<Void> decrementAddedAttendeeCount(EventTokenId id) {
+        return Mono.fromRunnable(() -> addedAttendeeCounts.computeIfPresent(id, (key, count) -> Math.max(count - 1, 0)));
     }
 }

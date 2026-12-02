@@ -40,4 +40,17 @@ public interface EventTokenDAO {
     Flux<EventToken> listByEvent(CalendarURL calendarURL, String eventId, Username creator);
 
     Mono<Void> delete(EventTokenId id);
+
+    /**
+     * Increments the count of attendees added through the token, unless it already reached the limit.
+     *
+     * @return whether the count was incremented, false once the limit is reached or when the token is unknown
+     */
+    Mono<Boolean> incrementAddedAttendeeCount(EventTokenId id, int limit);
+
+    /**
+     * Decrements the count of attendees added through the token, for an attendee which ended up not being added after
+     * {@link #incrementAddedAttendeeCount}. The count never goes below zero.
+     */
+    Mono<Void> decrementAddedAttendeeCount(EventTokenId id);
 }

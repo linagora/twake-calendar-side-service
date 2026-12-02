@@ -1129,6 +1129,79 @@ class EventTokenRoutesTest {
     class AddAttendee {
 
         @Test
+        void shouldReturn403OnceSixteenAttendeesWereAddedThroughTheToken() {
+            // Given a token through which sixteen attendees were added
+            String token = createAddAttendeeToken();
+            IntStream.range(0, 16).forEach(i ->
+                given(anonymousSpecification)
+                    .queryParam("eventToken", token)
+                    .body("""
+                        { "mailAddress": "attendee%d@external.org" }
+                        """.formatted(i))
+                .when()
+                    .post("/api/events/addAttendee")
+                .then()
+                    .statusCode(HttpStatus.SC_NO_CONTENT));
+
+            // When a seventeenth attendee is added through it
+            // Then the request is forbidden
+            given(anonymousSpecification)
+                .queryParam("eventToken", token)
+                .body("""
+                    { "mailAddress": "attendee16@external.org" }
+                    """)
+            .when()
+                .post("/api/events/addAttendee")
+            .then()
+                .statusCode(HttpStatus.SC_FORBIDDEN);
+
+            // And the attendee is not added
+            assertThat(eventJCal(token)).doesNotContain("attendee16@external.org");
+        }
+
+        @Test
+        void shouldNotCountAnAddressThatAlreadyAttends() {
+            // Given a token through which fifteen attendees were added
+            String token = createAddAttendeeToken();
+            IntStream.range(0, 15).forEach(i ->
+                given(anonymousSpecification)
+                    .queryParam("eventToken", token)
+                    .body("""
+                        { "mailAddress": "attendee%d@external.org" }
+                        """.formatted(i))
+                .when()
+                    .post("/api/events/addAttendee")
+                .then()
+                    .statusCode(HttpStatus.SC_NO_CONTENT));
+
+            // When one of them is added again
+            // Then the request succeeds
+            given(anonymousSpecification)
+                .queryParam("eventToken", token)
+                .body("""
+                    { "mailAddress": "attendee0@external.org" }
+                    """)
+            .when()
+                .post("/api/events/addAttendee")
+            .then()
+                .statusCode(HttpStatus.SC_NO_CONTENT);
+
+            // When a new one is added afterwards
+            // Then it succeeds too, the address already attending not having been counted
+            given(anonymousSpecification)
+                .queryParam("eventToken", token)
+                .body("""
+                    { "mailAddress": "attendee15@external.org" }
+                    """)
+            .when()
+                .post("/api/events/addAttendee")
+            .then()
+                .statusCode(HttpStatus.SC_NO_CONTENT);
+
+            assertThat(eventJCal(token)).contains("attendee15@external.org");
+        }
+
+        @Test
         void shouldAddAttendeeNeedingAction() {
             // Given a token allowing to add attendees to the owner's meeting
             String token = createAddAttendeeToken();

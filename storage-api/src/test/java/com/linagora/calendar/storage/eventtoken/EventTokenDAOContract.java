@@ -21,13 +21,18 @@ package com.linagora.calendar.storage.eventtoken;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Duration;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.james.core.Username;
+import org.apache.james.util.concurrency.ConcurrentTestRunner;
 import org.apache.james.utils.UpdatableTickingClock;
 import org.junit.jupiter.api.Test;
 
 import com.linagora.calendar.storage.CalendarURL;
 import com.linagora.calendar.storage.OpenPaaSId;
+
+import reactor.core.publisher.Flux;
 
 public interface EventTokenDAOContract {
 
@@ -171,5 +176,80 @@ public interface EventTokenDAOContract {
         // When an arbitrary id is deleted
         // Then no error is raised
         testee().delete(EventTokenId.generate()).block();
+    }
+
+    @Test
+    default void incrementAddedAttendeeCountShouldIncrementUntilTheLimit() {
+        // Given a stored token
+        EventToken eventToken = eventToken(CALENDAR_URL, EVENT_ID, Duration.ofDays(1));
+        testee().insert(eventToken).block();
+
+        // When its count of added attendees is incremented four times against a limit of three
+        List<Boolean> incremented = Flux.range(0, 4)
+            .concatMap(any -> testee().incrementAddedAttendeeCount(eventToken.id(), 3))
+            .collectList()
+            .block();
+
+        // Then the first three increments succeed and the fourth one is refused
+        assertThat(incremented).containsExactly(true, true, true, false);
+    }
+
+    @Test
+    default void decrementAddedAttendeeCountShouldAllowOneMoreIncrement() {
+        // Given a token whose count of added attendees reached the limit
+        EventToken eventToken = eventToken(CALENDAR_URL, EVENT_ID, Duration.ofDays(1));
+        testee().insert(eventToken).block();
+        testee().incrementAddedAttendeeCount(eventToken.id(), 1).block();
+
+        // When its count is decremented
+        testee().decrementAddedAttendeeCount(eventToken.id()).block();
+
+        // Then it can be incremented once more, and only once
+        assertThat(testee().incrementAddedAttendeeCount(eventToken.id(), 1).block()).isTrue();
+        assertThat(testee().incrementAddedAttendeeCount(eventToken.id(), 1).block()).isFalse();
+    }
+
+    @Test
+    default void decrementAddedAttendeeCountShouldNotGoBelowZero() {
+        // Given a token through which no attendee was added
+        EventToken eventToken = eventToken(CALENDAR_URL, EVENT_ID, Duration.ofDays(1));
+        testee().insert(eventToken).block();
+
+        // When its count is decremented
+        testee().decrementAddedAttendeeCount(eventToken.id()).block();
+
+        // Then the count stayed at zero: it reaches the limit after one increment
+        assertThat(testee().incrementAddedAttendeeCount(eventToken.id(), 1).block()).isTrue();
+        assertThat(testee().incrementAddedAttendeeCount(eventToken.id(), 1).block()).isFalse();
+    }
+
+    @Test
+    default void incrementAddedAttendeeCountShouldReturnFalseWhenTokenIsUnknown() {
+        // Given no token was stored
+
+        // When the count of an arbitrary id is incremented
+        // Then it is refused
+        assertThat(testee().incrementAddedAttendeeCount(EventTokenId.generate(), 16).block()).isFalse();
+    }
+
+    @Test
+    default void incrementAddedAttendeeCountShouldNotGoPastTheLimitUnderConcurrency() throws Exception {
+        // Given a stored token
+        EventToken eventToken = eventToken(CALENDAR_URL, EVENT_ID, Duration.ofDays(1));
+        testee().insert(eventToken).block();
+        AtomicInteger incremented = new AtomicInteger();
+
+        // When its count is incremented by a hundred concurrent requests against a limit of sixteen
+        ConcurrentTestRunner.builder()
+            .reactorOperation((threadNumber, step) -> testee().incrementAddedAttendeeCount(eventToken.id(), 16)
+                .filter(Boolean::booleanValue)
+                .doOnNext(any -> incremented.incrementAndGet())
+                .then())
+            .threadCount(100)
+            .operationCount(1)
+            .runSuccessfullyWithin(Duration.ofMinutes(1));
+
+        // Then exactly sixteen increments succeed
+        assertThat(incremented.get()).isEqualTo(16);
     }
 }

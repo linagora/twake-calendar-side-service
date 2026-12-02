@@ -39,6 +39,7 @@ import com.linagora.calendar.storage.eventtoken.EventTokenRight;
 import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.IndexOptions;
 import com.mongodb.client.model.Indexes;
+import com.mongodb.client.model.Updates;
 import com.mongodb.reactivestreams.client.MongoCollection;
 import com.mongodb.reactivestreams.client.MongoDatabase;
 
@@ -56,6 +57,8 @@ public class MongoDBEventTokenDAO implements EventTokenDAO {
     private static final String FIELD_RIGHT = "right";
     private static final String FIELD_CREATOR = "creator";
     private static final String FIELD_EXPIRATION = "expiration";
+    // Absent until an attendee is added through the token.
+    private static final String FIELD_ADDED_ATTENDEE_COUNT = "addedAttendeeCount";
 
     private final MongoCollection<Document> collection;
     private final Clock clock;
@@ -99,6 +102,23 @@ public class MongoDBEventTokenDAO implements EventTokenDAO {
     @Override
     public Mono<Void> delete(EventTokenId id) {
         return Mono.from(collection.deleteOne(Filters.eq(FIELD_TOKEN, id.value()))).then();
+    }
+
+    @Override
+    public Mono<Boolean> incrementAddedAttendeeCount(EventTokenId id, int limit) {
+        // A single conditional update: concurrent requests can not go past the limit together.
+        return Mono.from(collection.updateOne(
+                Filters.and(Filters.eq(FIELD_TOKEN, id.value()), Filters.not(Filters.gte(FIELD_ADDED_ATTENDEE_COUNT, limit))),
+                Updates.inc(FIELD_ADDED_ATTENDEE_COUNT, 1)))
+            .map(result -> result.getModifiedCount() == 1);
+    }
+
+    @Override
+    public Mono<Void> decrementAddedAttendeeCount(EventTokenId id) {
+        return Mono.from(collection.updateOne(
+                Filters.and(Filters.eq(FIELD_TOKEN, id.value()), Filters.gt(FIELD_ADDED_ATTENDEE_COUNT, 0)),
+                Updates.inc(FIELD_ADDED_ATTENDEE_COUNT, -1)))
+            .then();
     }
 
     // The TTL monitor removes expired documents only periodically: reads filter them out themselves. A token without
