@@ -247,3 +247,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier, [issue #1669](https://github.com/linagora/twake-calendar-side-service/issues/1669)
 - Why: the eviction was chained after the `SET` behind a single error handler, so a Redis refusing writes of new keys (`maxmemory` under `noeviction`, an ACL limited to the former prefixes) while still serving `LRANGE` and `DEL` evicted nothing, and the cached tokens of a logged-out session kept authenticating until the cache expiration.
 - Scope: calendar-redis `RedisOIDCTokenCache`.
+
+## 2026-12-02, [Tech] Unsent mails WebAdmin: no task for an unknown mail, no filter on `DELETE /unsentMails`
+
+- Decision: `POST /unsentMails/{id}?action=resend` answers 404 `notFound` (same message as `GET /unsentMails/{id}`) and submits no task when the mail does not exist. `DELETE /unsentMails` stays unconditional and refuses the `sender`, `recipient` and `limit` query parameters with 400 `InvalidArgument`, pointing to `POST /unsentMails?action=delete` for a selective deletion. `DELETE /unsentMails/{id}` stays idempotent: 204 for an unknown id.
+- Decided by: chibenwa, [issue #1677](https://github.com/linagora/twake-calendar-side-service/issues/1677); refusing the filters (rather than honouring them) and keeping the idempotent single delete chosen by agent (PR for #1677), to be confirmed by chibenwa.
+- Why: a filter silently dropped on a destructive route deleted every unsent mail; the task-based delete already applies the filters with progress tracking, so a synchronous copy of it is not needed. Resending a mail another operator already removed must say it does not exist instead of starting a task that fails.
+- Scope: calendar-webadmin `UnsentMailRoutes`, `docs/apis/webadmin.md`.

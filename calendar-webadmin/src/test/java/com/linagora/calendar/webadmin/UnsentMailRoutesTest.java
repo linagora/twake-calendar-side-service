@@ -23,6 +23,7 @@ import static io.restassured.RestAssured.given;
 import static io.restassured.RestAssured.when;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.is;
 
 import java.nio.charset.StandardCharsets;
@@ -48,6 +49,8 @@ import org.apache.james.webadmin.utils.JsonTransformer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
@@ -98,6 +101,7 @@ class UnsentMailRoutesTest {
     private MemoryUnsentMailRepository repository;
     private RecordingMailSender mailSender;
     private UpdatableTickingClock clock;
+    private TaskManager taskManager;
 
     private static MailAddress mailAddress(String value) throws AddressException {
         return new MailAddress(value);
@@ -111,7 +115,7 @@ class UnsentMailRoutesTest {
         UnsentMailResendService resendService = new UnsentMailResendService(repository, mailSender, clock);
         UnsentMailDeletionService deletionService = new UnsentMailDeletionService(repository);
 
-        TaskManager taskManager = new MemoryTaskManager(new Hostname("foo"));
+        taskManager = new MemoryTaskManager(new Hostname("foo"));
         webAdminServer = WebAdminUtils.createWebAdminServer(
                 new UnsentMailRoutes(repository, resendService, deletionService, taskManager, new JsonTransformer()),
                 new TasksRoutes(taskManager, new JsonTransformer(),
@@ -262,6 +266,25 @@ class UnsentMailRoutesTest {
         assertThat(repository.list(UnsentMailQuery.ALL).collectList().block()).isEmpty();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"sender", "recipient", "limit"})
+    void deleteAllShouldRejectFilterParameters(String parameterName) throws Exception {
+        store("sender@linagora.com", "recipient@linagora.com");
+
+        given()
+            .queryParam(parameterName, "other@linagora.com")
+        .when()
+            .delete("/unsentMails")
+        .then()
+            .statusCode(400)
+            .body("type", is("InvalidArgument"))
+            .body("message", containsString("POST /unsentMails?action=delete"));
+
+        assertThat(repository.list(UnsentMailQuery.ALL).collectList().block())
+            .describedAs("A filter passed to DELETE /unsentMails must never be silently dropped")
+            .hasSize(1);
+    }
+
     @Test
     void resendShouldSendAndDropTheStoredMails() throws Exception {
         store("sender@linagora.com", "recipient@linagora.com");
@@ -368,22 +391,27 @@ class UnsentMailRoutesTest {
     }
 
     @Test
-    void resendOneShouldFailWhenNoSuchMail() {
-        String taskId = given()
-            .queryParam("action", "resend")
-        .when()
-            .post("/unsentMails/" + UnsentMailId.generate().value())
-            .jsonPath()
-            .get("taskId");
+    void resendOneShouldReturnNotFoundWhenNoSuchMail() {
+        UnsentMailId id = UnsentMailId.generate();
 
         given()
-            .basePath(TasksRoutes.BASE)
+            .queryParam("action", "resend")
         .when()
-            .get(taskId + "/await")
+            .post("/unsentMails/" + id.value())
         .then()
-            .statusCode(200)
-            .body("status", is("failed"))
-            .body("additionalInformation.failedCount", is(1));
+            .statusCode(404)
+            .body("type", is("notFound"))
+            .body("message", is("Unsent mail '%s' does not exist".formatted(id.value())));
+    }
+
+    @Test
+    void resendOneShouldNotSubmitATaskWhenNoSuchMail() {
+        given()
+            .queryParam("action", "resend")
+        .when()
+            .post("/unsentMails/" + UnsentMailId.generate().value());
+
+        assertThat(taskManager.list()).isEmpty();
     }
 
     @Test
