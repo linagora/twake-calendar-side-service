@@ -352,3 +352,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier (maintainer), [review of PR #1661](https://github.com/linagora/twake-calendar-side-service/pull/1661#pullrequestreview-6107750889).
 - Why: the sabre etag is content based, so a contact deleted then recreated at the same path with the same content had the same `id`, and a consumer deduplicating by `id` dropped the second creation. The sync token grows with each change of the address book and is in the message, so a redelivery keeps its `id`.
 - Scope: `twake/extension` `UserActivities`, `ResourceChange`; `docs/configuration/twake-activity.md`.
+
+## 2026-12-02, [Tech] The date changes of an email notification name the zone by the event's TZID
+
+- Decision: the `timezone` of a `dtstart` / `dtend` change in the email notification message is the `TZID` the event writes the date with (DTSTART's for a DTEND given by a DURATION); only a date without TZID uses the id of its parsed zone (`Z` for UTC).
+- Decided by: agent fixing the twake-calendar-integration-tests failure of [PR #457](https://github.com/linagora/twake-calendar-integration-tests/pull/457), to be confirmed by Benoit Tellier (maintainer).
+- Why: since ISSUE-1536 the dates are read in the zone ical4j parses, which for an embedded VTIMEZONE has a generated id (`ical4j~<uuid>`) that the mail templates cannot use; the TZID is what esn-sabre sent before.
+- Scope: `calendar-amqp` `CalendarDiffCalculator`.

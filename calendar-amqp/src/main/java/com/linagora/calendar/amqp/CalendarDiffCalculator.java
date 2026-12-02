@@ -51,6 +51,7 @@ import com.linagora.calendar.storage.event.EventParseUtils;
 
 import net.fortuna.ical4j.model.Calendar;
 import net.fortuna.ical4j.model.Component;
+import net.fortuna.ical4j.model.Parameter;
 import net.fortuna.ical4j.model.Property;
 import net.fortuna.ical4j.model.component.VEvent;
 import net.fortuna.ical4j.model.parameter.PartStat;
@@ -93,12 +94,26 @@ public class CalendarDiffCalculator {
         }
 
         record DateTimeValue(boolean isAllDay, String date, int timezoneType, String timezone) {
-            static DateTimeValue from(VEvent event, ZonedDateTime dateTime) {
+            static DateTimeValue from(VEvent event, String propertyName, ZonedDateTime dateTime) {
                 return new DateTimeValue(
                     EventParseUtils.isAllDay(event),
                     CHANGE_DATE_FORMATTER.format(dateTime),
                     TIMEZONE_TYPE_DEFAULT,
-                    dateTime.getZone().getId());
+                    timezoneName(event, propertyName, dateTime));
+            }
+
+            /**
+             * The TZID the event is written with: a zone ical4j reads from an embedded VTIMEZONE carries a generated
+             * id ("ical4j~uuid") that means nothing to the consumers of this message. A DTEND absent because of a
+             * DURATION is written in the zone of DTSTART.
+             */
+            private static String timezoneName(VEvent event, String propertyName, ZonedDateTime dateTime) {
+                Optional<Property> property = event.getProperty(propertyName)
+                    .or(() -> event.getProperty(Property.DTSTART));
+                return property
+                    .flatMap(value -> value.<Parameter>getParameter(Parameter.TZID))
+                    .map(Parameter::getValue)
+                    .orElseGet(() -> dateTime.getZone().getId());
             }
 
             ObjectNode toJson() {
@@ -413,8 +428,8 @@ public class CalendarDiffCalculator {
         if (!sameDateTime(previous, previousStart, currentStart)) {
             changes.add(new DateTimePropertyChange(
                 Property.DTSTART,
-                DateTimeValue.from(previous, previousStart),
-                DateTimeValue.from(current, currentStart)));
+                DateTimeValue.from(previous, Property.DTSTART, previousStart),
+                DateTimeValue.from(current, Property.DTSTART, currentStart)));
         }
 
         Optional<ZonedDateTime> previousEnd = EventParseUtils.getEndTime(previous);
@@ -423,8 +438,8 @@ public class CalendarDiffCalculator {
         if (!sameOptionalDateTime(previous, previousEnd, currentEnd)) {
             changes.add(new DateTimePropertyChange(
                 Property.DTEND,
-                previousEnd.map(time -> DateTimeValue.from(previous, time)).orElse(null),
-                currentEnd.map(time -> DateTimeValue.from(current, time)).orElse(null)));
+                previousEnd.map(time -> DateTimeValue.from(previous, Property.DTEND, time)).orElse(null),
+                currentEnd.map(time -> DateTimeValue.from(current, Property.DTEND, time)).orElse(null)));
         }
 
         return changes.build();
