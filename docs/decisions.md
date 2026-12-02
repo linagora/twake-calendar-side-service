@@ -178,6 +178,13 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the resource was inserted in MongoDB before the share, so every failed creation (500) left one more resource behind. Soft delete is what `DELETE` does, and needs no new DAO operation.
 - Scope: `calendar-dav` `ResourceService.create`, WebAdmin `POST /domains/{domain}/resources`.
   
+## 2026-12-02, [Tech] A team calendar whose DAV calendar cannot be set up is rolled back
+
+- Decision: `TeamCalendarService.create` deletes the team calendar it just inserted (`TeamCalendarRepository.delete`, then `CalDavClient.deleteCalendarHome`) when setting up its DAV calendar fails, then propagates the DAV error; a failing rollback is logged and does not hide that error. Hard delete, as team calendars have no soft delete and `DELETE` removes both. The display name is not validated upfront: any DAV failure (Sabre down, timeout) needs the rollback anyway.
+- Decided by: chibenwa, [issue #1678](https://github.com/linagora/twake-calendar-side-service/issues/1678), following the resource rollback of #1643; rollback only (no display name validation) chosen by agent (PR for #1678), to be confirmed by chibenwa.
+- Why: the team calendar was inserted in MongoDB before its DAV calendar was set up, so every failed creation (500) left an orphan team calendar behind, and a retry made a duplicate.
+- Scope: `calendar-dav` `TeamCalendarService.create`, WebAdmin `POST /domains/{domain}/team-calendars` and the team calendar creations going through this service.
+
 ## 2026-11-24, [Tech] VALARM recipients are lower-cased
 
 - Decision: `AlarmInstantFactory` lower-cases (`Locale.US`) the address of each VALARM `ATTENDEE`, so alarm records (`twake_calendar_alarm_events`) are keyed on the lower-cased recipient and matched by plain equality by `EventAlarmHandler`, which already looks a record up by the recipient of the alarm (2026-11-24 "An alarm record is never replaced from another calendar home"). No migration: a record written before with a mixed-case recipient is no longer matched. An update of its event adds a lower-cased record beside it instead of replacing it, so its recipient gets the stale reminder too, until that record fires its last occurrence or the event is deleted (`deleteByEventPath`); this is accepted.
@@ -254,3 +261,17 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, [issue #1676](https://github.com/linagora/twake-calendar-side-service/issues/1676); exemption of revocations chosen by agent (PR for #1676), to be confirmed by chibenwa
 - Why: Sabre silently ignores a sharee resolving to no principal, so the route answered 204 while nothing was shared.
 - Scope: calendar-webadmin `UserAddressBookRoutes`, `WebAdminRouteUtils`.
+  
+## 2026-12-02, [Tech] Unsent mails WebAdmin: no task for an unknown mail, no filter on `DELETE /unsentMails`
+
+- Decision: `POST /unsentMails/{id}?action=resend` answers 404 `notFound` (same message as `GET /unsentMails/{id}`) and submits no task when the mail does not exist. `DELETE /unsentMails` stays unconditional and refuses the `sender`, `recipient` and `limit` query parameters with 400 `InvalidArgument`, pointing to `POST /unsentMails?action=delete` for a selective deletion. `DELETE /unsentMails/{id}` stays idempotent: 204 for an unknown id.
+- Decided by: chibenwa, [issue #1677](https://github.com/linagora/twake-calendar-side-service/issues/1677); refusing the filters (rather than honouring them) and keeping the idempotent single delete chosen by agent (PR for #1677), to be confirmed by chibenwa.
+- Why: a filter silently dropped on a destructive route deleted every unsent mail; the task-based delete already applies the filters with progress tracking, so a synchronous copy of it is not needed. Resending a mail another operator already removed must say it does not exist instead of starting a task that fails.
+- Scope: calendar-webadmin `UnsentMailRoutes`, `docs/apis/webadmin.md`.
+  
+## 2026-12-02, [Product] Deleting a user's data deletes their booking links
+
+- Decision: the user data deletion task (WebAdmin `POST /users/{username}?action=deleteData`, and the Twake Workplace user deletion events) gets a `BookingLinkDeletionTaskStep` (priority 20, after the search index and before the OpenPaaS user record) which deletes every booking link stored under the username, through a new `BookingLinkDAO.deleteAll(Username)`. Links left behind by a deletion run before this change are not cleaned up: rerun the task for those users.
+- Decided by: chibenwa, [issue #1675](https://github.com/linagora/twake-calendar-side-service/issues/1675); priority and no migration chosen by agent (PR for #1675), to be confirmed by chibenwa
+- Why: booking links are keyed by username, so they survived the task and came back, still pointing at the calendar of the deleted user id, when the same address was registered again, while Twake Calendar Admin tells the operator they are deleted.
+- Scope: storage-api `BookingLinkDAO` (memory, MongoDB, event bus), user data deletion task.

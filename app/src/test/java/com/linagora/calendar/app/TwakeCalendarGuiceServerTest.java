@@ -335,6 +335,7 @@ class TwakeCalendarGuiceServerTest  {
             .body("additionalInformation.status.DavContactDeletionTaskStep", is("SKIPPED"))
             .body("additionalInformation.status.DavDomainMemberDeletionTaskStep", is("SKIPPED"))
             .body("additionalInformation.status.CalendarSearchDeletionTaskStep", is("DONE"))
+            .body("additionalInformation.status.BookingLinkDeletionTaskStep", is("DONE"))
             .body("additionalInformation.status.OpenPaaSUserDeletionTaskStep", is("DONE"));
 
         assertThat(server.getProbe(CalendarDataProbe.class).searchEvents(calendarURL, "")).isEmpty();

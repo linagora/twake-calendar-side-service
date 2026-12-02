@@ -87,6 +87,7 @@ import com.linagora.calendar.storage.OIDCTokenCache;
 import com.linagora.calendar.storage.OIDCTokenCacheConfigurationModule;
 import com.linagora.calendar.storage.OpenPaaSUserDeletionTaskStep;
 import com.linagora.calendar.storage.TechnicalUserTokenModule;
+import com.linagora.calendar.storage.booking.BookingLinkDeletionTaskStep;
 import com.linagora.calendar.storage.configuration.ReadOnlyPropertyProviderModule;
 import com.linagora.calendar.storage.eventsearch.CalendarSearchDeletionTaskStep;
 import com.linagora.calendar.storage.eventsearch.MemoryCalendarSearchService;
@@ -118,6 +119,7 @@ public class TwakeCalendarMain {
             Multibinder<DeleteUserDataTaskStep> multibinder = Multibinder.newSetBinder(binder, DeleteUserDataTaskStep.class);
             multibinder.addBinding().to(OpenPaaSUserDeletionTaskStep.class);
             multibinder.addBinding().to(CalendarSearchDeletionTaskStep.class);
+            multibinder.addBinding().to(BookingLinkDeletionTaskStep.class);
         },
         binder -> MapBinder.newMapBinder(binder, String.class, UserCondition.class),
         binder -> binder.bind(UserEntityValidator.class).toInstance(UserEntityValidator.NOOP),
