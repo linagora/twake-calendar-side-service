@@ -41,7 +41,9 @@ public class SaaSDomainSubscriptionHandler implements SaaSMessageHandler {
     public Mono<Void> handleMessage(byte[] message) {
         // The domain is provisioned whatever its DNS validation, so that its members get calendar and find each other
         // in the domain address book right away. Until its mail DNS is validated, mail sent from it may bounce.
+        // A cancellation (`enabled: false`) provisions nothing.
         return Mono.fromCallable(() -> SaaSCalendarSubscriptionDeserializer.parseDomainMessage(message))
+            .filter(domainMessage -> !domainMessage.isCancellation())
             .flatMap(domainMessage -> createDomainIfNotExists(domainMessage.domainObject()))
             .then();
     }

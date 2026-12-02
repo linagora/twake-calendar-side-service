@@ -30,7 +30,8 @@ public record DomainSubscriptionMessage(
     @JsonProperty("domain") String domain,
     @JsonProperty("mailDnsConfigurationValidated") Optional<Boolean> mailDnsConfigurationValidated,
     @JsonProperty("features") Optional<SaasFeatures> features,
-    @JsonProperty("dnsOwnershipValidated") Optional<Boolean> dnsOwnershipValidated) {
+    @JsonProperty("dnsOwnershipValidated") Optional<Boolean> dnsOwnershipValidated,
+    @JsonProperty("enabled") Optional<Boolean> enabled) {
 
     public static final boolean NO_CALENDAR_FEATURE = false;
 
@@ -41,6 +42,11 @@ public record DomainSubscriptionMessage(
 
     public Domain domainObject() {
         return Domain.of(domain);
+    }
+
+    public boolean isCancellation() {
+        // `domain.subscription.changed` with `enabled: false` cancels the subscription; the DNS messages carry no `enabled`.
+        return enabled.equals(Optional.of(false));
     }
 
     public boolean hasCalendarFeature() {

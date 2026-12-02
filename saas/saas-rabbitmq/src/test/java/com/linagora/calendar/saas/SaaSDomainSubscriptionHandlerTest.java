@@ -115,6 +115,38 @@ class SaaSDomainSubscriptionHandlerTest {
     }
 
     @Test
+    void shouldNotCreateDomainOnCancellationMessage() {
+        // `domain.subscription.changed` message with `enabled: false`: the subscription is cancelled.
+        String json = """
+            {
+                "domain": "cancelled.example",
+                "enabled": false
+            }
+            """;
+
+        testee.handleMessage(json.getBytes(StandardCharsets.UTF_8)).block();
+
+        assertThat(domainDAO.retrieve(Domain.of("cancelled.example")).block()).isNull();
+    }
+
+    @Test
+    void shouldCreateDomainOnEnabledSubscriptionMessage() {
+        String json = """
+            {
+                "domain": "enabled.example",
+                "enabled": true,
+                "features": {
+                    "calendar": {}
+                }
+            }
+            """;
+
+        testee.handleMessage(json.getBytes(StandardCharsets.UTF_8)).block();
+
+        assertThat(domainDAO.retrieve(Domain.of("enabled.example")).block()).isNotNull();
+    }
+
+    @Test
     void shouldCreateDomainWhenOwnershipIsExplicitlyUnverified() {
         String json = """
             {

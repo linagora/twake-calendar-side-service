@@ -268,6 +268,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier, on [PR #1672](https://github.com/linagora/twake-calendar-side-service/pull/1672), whose CI timed out three times.
 - Why: the app test classes took 3409 s on Jenkins (build PR-1672 #3), about 1705 s per fork against an 1800 s limit, so a few more tests made a fork time out with every test green ("There was a timeout in the fork"); `failFast` then interrupted the module tests, whose shared SabreDAV stack the dying JVM closed, reporting webadmin failures (`MongoDB not initialized`) unrelated to the change. A third fork would add a full stack of containers to a host already running the module tests.
 - Scope: `app/pom.xml`.
+
 ## 2026-12-02, [Tech] Unsent mails WebAdmin: no task for an unknown mail, no filter on `DELETE /unsentMails`
 
 - Decision: `POST /unsentMails/{id}?action=resend` answers 404 `notFound` (same message as `GET /unsentMails/{id}`) and submits no task when the mail does not exist. `DELETE /unsentMails` stays unconditional and refuses the `sender`, `recipient` and `limit` query parameters with 400 `InvalidArgument`, pointing to `POST /unsentMails?action=delete` for a selective deletion. `DELETE /unsentMails/{id}` stays idempotent: 204 for an unknown id.
@@ -281,3 +282,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, [issue #1675](https://github.com/linagora/twake-calendar-side-service/issues/1675); priority and no migration chosen by agent (PR for #1675), to be confirmed by chibenwa
 - Why: booking links are keyed by username, so they survived the task and came back, still pointing at the calendar of the deleted user id, when the same address was registered again, while Twake Calendar Admin tells the operator they are deleted.
 - Scope: storage-api `BookingLinkDAO` (memory, MongoDB, event bus), user data deletion task.
+
+## 2026-12-02, [Product] A SaaS domain cancellation message provisions nothing
+
+- Decision: `SaaSDomainSubscriptionHandler` skips a domain message whose `enabled` is `false` (a `domain.subscription.changed` cancellation); a message with `enabled: true` or without `enabled` (the DNS configuration messages) still provisions the domain. An existing domain is left as is.
+- Decided by: Benoit Tellier (maintainer), on the review of [PR #1672](https://github.com/linagora/twake-calendar-side-service/pull/1672#issuecomment-7335327938).
+- Why: since the DNS condition is gone (#1671), a cancellation of a domain absent from Calendar would have created it, while TMail treats that message as a cancellation.
+- Scope: `saas-rabbitmq` `SaaSDomainSubscriptionHandler`, `DomainSubscriptionMessage`; `docs/configuration/configuration.md`.
