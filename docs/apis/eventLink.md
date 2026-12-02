@@ -41,7 +41,8 @@ Create an event token for an event. `VIEW` requires the authenticated user to be
 
 `eventId` is the name of the calendar object resource without its `.ics` extension.
 
-Tokens can only be created for a meeting whose `ORGANIZER` is the owner of the calendar.
+Tokens can only be created for a meeting whose `ORGANIZER` is the owner of the calendar. Only the owner of the calendar
+can create tokens for an event any occurrence of which is `PRIVATE` or `CONFIDENTIAL`.
 
 **Request body**
 
@@ -79,7 +80,7 @@ Content-Type: application/json
 |--------|---------------------------------------------------------------------------------------|
 | 400    | Missing or invalid body, missing or unknown `right`, non positive `expirationInDays`, invalid path segment |
 | 401    | Unauthenticated                                                                       |
-| 403    | `ADD_ATTENDEE` requested by a user not allowed to write the event, or the event is not a meeting organized by the owner of the calendar |
+| 403    | `ADD_ATTENDEE` requested by a user not allowed to write the event, the event is not a meeting organized by the owner of the calendar, or it is private or confidential and the authenticated user is not the owner of the calendar |
 | 404    | Event not found, or not readable by the authenticated user                            |
 
 ---

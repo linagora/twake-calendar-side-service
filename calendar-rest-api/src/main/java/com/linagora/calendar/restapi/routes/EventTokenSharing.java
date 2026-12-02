@@ -20,6 +20,8 @@ package com.linagora.calendar.restapi.routes;
 
 import java.net.URI;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 
 import jakarta.inject.Inject;
 
@@ -44,6 +46,7 @@ import com.linagora.calendar.storage.eventtoken.EventTokenRight;
 import io.netty.handler.codec.http.QueryStringDecoder;
 import net.fortuna.ical4j.model.Calendar;
 import net.fortuna.ical4j.model.Component;
+import net.fortuna.ical4j.model.Property;
 import net.fortuna.ical4j.model.component.VEvent;
 import reactor.core.publisher.Mono;
 import reactor.netty.http.server.HttpServerRequest;
@@ -55,6 +58,8 @@ import reactor.netty.http.server.HttpServerRequest;
 public class EventTokenSharing {
 
     public static final String EVENT_TOKEN_PARAM = "eventToken";
+
+    private static final Set<String> PRIVATE_CLASSIFICATIONS = Set.of("PRIVATE", "CONFIDENTIAL");
 
     public static URI eventHref(CalendarURL calendarURL, String eventId) {
         return URI.create(calendarURL.asUri() + "/" + eventId + CalDavClient.ICS_EXTENSION);
@@ -93,7 +98,8 @@ public class EventTokenSharing {
     /**
      * The creator needs to read the event to share it, and to write it for its token to add attendees. Only a meeting
      * organized by the owner of the calendar can be shared: on any other copy, the DAV server would not invite the
-     * attendees added through the token.
+     * attendees added through the token. Only the owner of the calendar can share a private or confidential event, which
+     * the DAV server hands anyone else reduced to its time slot.
      */
     public Mono<Void> assertMayCreate(Username creator, CalendarURL calendarURL, String eventId, EventTokenRight right) {
         URI eventHref = eventHref(calendarURL, eventId);
@@ -105,17 +111,29 @@ public class EventTokenSharing {
                     : Mono.empty();
                 case WRITABLE -> Mono.empty();
             })
-            .then(assertOrganizedByCalendarOwner(creator, calendarURL, eventHref));
+            .then(assertShareable(creator, calendarURL, eventHref));
     }
 
-    private Mono<Void> assertOrganizedByCalendarOwner(Username creator, CalendarURL calendarURL, URI eventHref) {
+    private Mono<Void> assertShareable(Username creator, CalendarURL calendarURL, URI eventHref) {
         return calDavClient.fetchCalendarEvent(creator, eventHref)
             .switchIfEmpty(Mono.error(NotFoundException::new))
-            .filterWhen(event -> calendarOwner(creator, calendarURL)
-                .map(owner -> isOrganizedBy(event.calendarData(), owner))
-                .defaultIfEmpty(false))
-            .switchIfEmpty(Mono.error(() -> new ForbiddenException("Only a meeting organized by the owner of the calendar can be shared")))
-            .then();
+            .flatMap(event -> calendarOwner(creator, calendarURL)
+                .switchIfEmpty(Mono.error(EventTokenSharing::notOrganizedByTheOwner))
+                .flatMap(owner -> assertShareable(event.calendarData(), creator, owner)));
+    }
+
+    private Mono<Void> assertShareable(Calendar calendar, Username creator, OpenPaaSUser owner) {
+        if (isPrivate(calendar) && !creator.equals(owner.username())) {
+            return Mono.error(new ForbiddenException("Only the owner of the calendar can share a private or confidential event"));
+        }
+        if (!isOrganizedBy(calendar, owner)) {
+            return Mono.error(notOrganizedByTheOwner());
+        }
+        return Mono.empty();
+    }
+
+    private static ForbiddenException notOrganizedByTheOwner() {
+        return new ForbiddenException("Only a meeting organized by the owner of the calendar can be shared");
     }
 
     /**
@@ -128,6 +146,17 @@ public class EventTokenSharing {
             .map(mirrorSource -> mirrorSource.sourceCalendarURL().orElse(calendarURL))
             .flatMap(sourceCalendarURL -> openPaaSUserDAO.retrieve(sourceCalendarURL.base()))
             .onErrorMap(CalendarNotFoundException.class, e -> new NotFoundException());
+    }
+
+    /**
+     * Any VEVENT: a private occurrence of a public series is private too. The reduced copy the DAV server hands to
+     * whoever may not read the details of the event is still PRIVATE.
+     */
+    private static boolean isPrivate(Calendar calendar) {
+        return calendar.<VEvent>getComponents(Component.VEVENT).stream()
+            .flatMap(vEvent -> vEvent.getProperty(Property.CLASS).stream())
+            .map(clazz -> clazz.getValue().toUpperCase(Locale.US))
+            .anyMatch(PRIVATE_CLASSIFICATIONS::contains);
     }
 
     private static boolean isOrganizedBy(Calendar calendar, OpenPaaSUser owner) {
