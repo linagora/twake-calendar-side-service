@@ -255,6 +255,20 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the eviction was chained after the `SET` behind a single error handler, so a Redis refusing writes of new keys (`maxmemory` under `noeviction`, an ACL limited to the former prefixes) while still serving `LRANGE` and `DEL` evicted nothing, and the cached tokens of a logged-out session kept authenticating until the cache expiration.
 - Scope: calendar-redis `RedisOIDCTokenCache`.
 
+## 2026-12-01, [Product] A SaaS domain is provisioned without waiting for its DNS validation
+
+- Decision: `SaaSDomainSubscriptionHandler` creates the domain upon any domain message, the `domain.subscription.changed` one included, whatever `dnsOwnershipValidated` and `mailDnsConfigurationValidated`. Its members get calendar and the common contacts right away; until its mail DNS is validated, the invitations and notifications sent from it may bounce, which is accepted. `DomainSubscriptionMessage.isOwnershipValidated` is gone.
+- Decided by: Benoit Tellier (maintainer), on [issue #1671](https://github.com/linagora/twake-calendar-side-service/issues/1671), rather than a contacts-only domain state that keeps calendar disabled until validation.
+- Why: the domain is only provisioned once its DNS ownership is validated, so until then its members could neither use calendar nor find each other through the common contacts search, which answered an empty list and kept cozy-stack from its fallback. A contacts-only state would have needed a check at every place that enables calendar (OIDC provisioning, `UserProvisioner`, the user subscription, mail sending).
+- Scope: `saas-rabbitmq` `SaaSDomainSubscriptionHandler`, `DomainSubscriptionMessage`, and `SaaSUserProvisioner`, which now logs a member it skips because its domain is not provisioned yet; replaces the ownership condition of #1055; `docs/configuration/configuration.md`.
+
+## 2026-12-01, [Infra] The app test forks get 60 minutes each
+
+- Decision: `forkedProcessTimeoutInSeconds` of the `app` Surefire configurations (default and `ci` profile) goes from 1800 to 3600; the two reused forks and the Jenkins 3 hours build timeout are unchanged.
+- Decided by: Benoit Tellier, on [PR #1672](https://github.com/linagora/twake-calendar-side-service/pull/1672), whose CI timed out three times.
+- Why: the app test classes took 3409 s on Jenkins (build PR-1672 #3), about 1705 s per fork against an 1800 s limit, so a few more tests made a fork time out with every test green ("There was a timeout in the fork"); `failFast` then interrupted the module tests, whose shared SabreDAV stack the dying JVM closed, reporting webadmin failures (`MongoDB not initialized`) unrelated to the change. A third fork would add a full stack of containers to a host already running the module tests.
+- Scope: `app/pom.xml`.
+
 ## 2026-12-02, [Product] A WebAdmin address book sharee of the owner's domain must be a user, except to revoke sharing
 
 - Decision: `POST /users/{user}/addressbooks/{id}/invitee` answers `400 "Sharee not found: <address>"` and shares nothing when a sharee of the owner's domain is no user, as the calendar invitee route does since #1586. Entries revoking sharing (`dav:share-access` `4`, Sabre's `ACCESS_NOACCESS`) are not checked, so a delegation to a deleted user can still be removed. Other domains and invalid addresses are still left to Sabre. The WebAdmin documentation now gives `4` as revocation and `5` as administration, as Sabre reads them.
@@ -276,6 +290,13 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: booking links are keyed by username, so they survived the task and came back, still pointing at the calendar of the deleted user id, when the same address was registered again, while Twake Calendar Admin tells the operator they are deleted.
 - Scope: storage-api `BookingLinkDAO` (memory, MongoDB, event bus), user data deletion task.
 
+## 2026-12-02, [Product] A SaaS domain cancellation message provisions nothing
+
+- Decision: `SaaSDomainSubscriptionHandler` skips a domain message whose `enabled` is `false` (a `domain.subscription.changed` cancellation); a message with `enabled: true` or without `enabled` (the DNS configuration messages) still provisions the domain. An existing domain is left as is.
+- Decided by: Benoit Tellier (maintainer), on the review of [PR #1672](https://github.com/linagora/twake-calendar-side-service/pull/1672#issuecomment-7335327938).
+- Why: since the DNS condition is gone (#1671), a cancellation of a domain absent from Calendar would have created it, while TMail treats that message as a cancellation.
+- Scope: `saas-rabbitmq` `SaaSDomainSubscriptionHandler`, `DomainSubscriptionMessage`; `docs/configuration/configuration.md`.
+  
 ## 2026-12-02, [Architecture] `POST /api/attachments` accepts the DAV impersonation credentials Sabre forwards
 
 - Decision: the attachment upload route gets its own authenticator, which tries a `DavImpersonationAuthenticationStrategy` before the usual strategies. It accepts Basic `<dav.admin.user>&<user>:<dav.admin.password>` (the credential `DavClient` sends to Sabre, so also what the DAV proxy sends) and authenticates as `<user>`, who must exist (401 otherwise). A wrong DAV admin password answers 401; any other login is left to the usual strategies. Other routes do not accept these credentials. The fix is on the side service, Sabre keeps forwarding the incoming `Authorization` header.

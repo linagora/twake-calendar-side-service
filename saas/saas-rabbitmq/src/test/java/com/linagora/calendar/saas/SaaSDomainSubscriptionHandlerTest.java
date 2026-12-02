@@ -62,9 +62,8 @@ class SaaSDomainSubscriptionHandlerTest {
     }
 
     @Test
-    void shouldNotCreateDomainOnSubscriptionMessageAsItCarriesNoDnsStatus() {
-        // `domain.subscription.changed` message: carries `features` but no DNS status, so the domain must
-        // not be created yet (it will be created upon the later DNS configuration message).
+    void shouldCreateDomainOnSubscriptionMessageWithoutDnsStatus() {
+        // `domain.subscription.changed` message: carries `features` but no DNS status.
         String json = """
             {
                 "domain": "toto.tld",
@@ -77,7 +76,7 @@ class SaaSDomainSubscriptionHandlerTest {
         testee.handleMessage(json.getBytes(StandardCharsets.UTF_8)).block();
 
         OpenPaaSDomain domain = domainDAO.retrieve(Domain.of("toto.tld")).block();
-        assertThat(domain).isNull();
+        assertThat(domain).isNotNull();
     }
 
     @Test
@@ -116,7 +115,39 @@ class SaaSDomainSubscriptionHandlerTest {
     }
 
     @Test
-    void shouldNotCreateDomainWhenOwnershipIsExplicitlyUnverified() {
+    void shouldNotCreateDomainOnCancellationMessage() {
+        // `domain.subscription.changed` message with `enabled: false`: the subscription is cancelled.
+        String json = """
+            {
+                "domain": "cancelled.example",
+                "enabled": false
+            }
+            """;
+
+        testee.handleMessage(json.getBytes(StandardCharsets.UTF_8)).block();
+
+        assertThat(domainDAO.retrieve(Domain.of("cancelled.example")).block()).isNull();
+    }
+
+    @Test
+    void shouldCreateDomainOnEnabledSubscriptionMessage() {
+        String json = """
+            {
+                "domain": "enabled.example",
+                "enabled": true,
+                "features": {
+                    "calendar": {}
+                }
+            }
+            """;
+
+        testee.handleMessage(json.getBytes(StandardCharsets.UTF_8)).block();
+
+        assertThat(domainDAO.retrieve(Domain.of("enabled.example")).block()).isNotNull();
+    }
+
+    @Test
+    void shouldCreateDomainWhenOwnershipIsExplicitlyUnverified() {
         String json = """
             {
                 "domain": "unverified.tld",
@@ -125,11 +156,11 @@ class SaaSDomainSubscriptionHandlerTest {
             }
             """;
         testee.handleMessage(json.getBytes(StandardCharsets.UTF_8)).block();
-        assertThat(domainDAO.retrieve(Domain.of("unverified.tld")).block()).isNull();
+        assertThat(domainDAO.retrieve(Domain.of("unverified.tld")).block()).isNotNull();
     }
 
     @Test
-    void shouldNotCreateDomainWithoutOwnershipOrMailValidation() {
+    void shouldCreateDomainWithoutOwnershipOrMailValidation() {
         String json = """
             {
                 "domain": "unverified.tld",
@@ -137,7 +168,7 @@ class SaaSDomainSubscriptionHandlerTest {
             }
             """;
         testee.handleMessage(json.getBytes(StandardCharsets.UTF_8)).block();
-        assertThat(domainDAO.retrieve(Domain.of("unverified.tld")).block()).isNull();
+        assertThat(domainDAO.retrieve(Domain.of("unverified.tld")).block()).isNotNull();
     }
 
     @Test
