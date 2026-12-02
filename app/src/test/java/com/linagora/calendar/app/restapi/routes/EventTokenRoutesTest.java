@@ -335,9 +335,8 @@ class EventTokenRoutesTest {
     class CreateToken {
 
         @Test
-        void shouldReturnTokenValidForThirtyDaysByDefault() {
+        void shouldReturnAPermanentTokenWhenExpirationIsNotSpecified() {
             // Given the owner asks for a token without specifying its expiration
-            Instant before = Instant.now().truncatedTo(ChronoUnit.SECONDS);
 
             // When the token is created
             String response = given(ownerSpecification)
@@ -353,15 +352,12 @@ class EventTokenRoutesTest {
                 .body()
                 .asString();
 
-            // Then a token is returned, expiring thirty days after its creation
+            // Then a token is returned without any expiration
             assertThatJson(response).isEqualTo("""
                 {
-                  "eventToken": "${json-unit.any-string}",
-                  "expiration": "${json-unit.any-string}"
+                  "eventToken": "${json-unit.any-string}"
                 }
                 """);
-            Instant expiration = Instant.parse(JsonPath.from(response).getString("expiration"));
-            assertThat(expiration).isBetween(before.plus(Duration.ofDays(30)), Instant.now().plus(Duration.ofDays(30)));
         }
 
         @Test
@@ -593,12 +589,12 @@ class EventTokenRoutesTest {
                 .body()
                 .asString();
 
-            // Then only the two tokens of that event are returned with their right and expiration
+            // Then only the two tokens of that event are returned with their right, and their expiration when they have one
             assertThatJson(response)
                 .withOptions(Option.IGNORING_ARRAY_ORDER)
                 .isEqualTo("""
                     [
-                      { "eventToken": "%s", "right": "VIEW", "expiration": "${json-unit.any-string}" },
+                      { "eventToken": "%s", "right": "VIEW" },
                       { "eventToken": "%s", "right": "ADD_ATTENDEE", "expiration": "${json-unit.any-string}" }
                     ]
                     """.formatted(viewToken, addMyselfToken));
@@ -671,10 +667,10 @@ class EventTokenRoutesTest {
 
             // Then each of them only gets the token it created
             assertThatJson(ownerResponse).isEqualTo("""
-                [ { "eventToken": "%s", "right": "VIEW", "expiration": "${json-unit.any-string}" } ]
+                [ { "eventToken": "%s", "right": "VIEW" } ]
                 """.formatted(ownerToken));
             assertThatJson(delegateResponse).isEqualTo("""
-                [ { "eventToken": "%s", "right": "VIEW", "expiration": "${json-unit.any-string}" } ]
+                [ { "eventToken": "%s", "right": "VIEW" } ]
                 """.formatted(delegateToken));
         }
     }

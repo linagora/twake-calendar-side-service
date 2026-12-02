@@ -86,10 +86,31 @@ public interface EventTokenDAOContract {
         testee().insert(eventToken).block();
 
         // When the expiration instant is reached
-        clock().setInstant(eventToken.expiration());
+        clock().setInstant(eventToken.expiration().orElseThrow());
 
         // Then the token can no longer be found
         assertThat(testee().findById(eventToken.id()).blockOptional()).isEmpty();
+    }
+
+    @Test
+    default void tokenWithoutExpirationShouldRemainValid() {
+        // Given a token without expiration was stored
+        EventToken eventToken = EventToken.builder()
+            .id(EventTokenId.generate())
+            .calendarURL(CALENDAR_URL)
+            .eventId(EVENT_ID)
+            .right(EventTokenRight.VIEW)
+            .creator(CREATOR)
+            .build();
+        testee().insert(eventToken).block();
+
+        // When a hundred years went by
+        clock().setInstant(clock().instant().plus(Duration.ofDays(36500)));
+
+        // Then the token can still be found and listed, still without expiration
+        assertThat(testee().findById(eventToken.id()).block()).isEqualTo(eventToken);
+        assertThat(testee().listByEvent(CALENDAR_URL, EVENT_ID, CREATOR).collectList().block())
+            .containsExactly(eventToken);
     }
 
     @Test

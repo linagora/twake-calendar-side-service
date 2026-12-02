@@ -19,6 +19,7 @@
 package com.linagora.calendar.storage.eventtoken;
 
 import java.time.Instant;
+import java.util.Optional;
 
 import org.apache.james.core.Username;
 
@@ -27,7 +28,8 @@ import com.linagora.calendar.storage.CalendarURL;
 import com.linagora.calendar.storage.DavPathSegment;
 
 /**
- * Grants a right on one calendar object to whoever holds the token, until the token expires. The token acts on behalf
+ * Grants a right on one calendar object to whoever holds the token, until the token expires, if it
+ * ever does. The token acts on behalf
  * of its creator, so that it never grants more than the rights the creator holds on the calendar object.
  *
  * @param calendarURL the calendar the creator reaches the calendar object through: its own calendar, or its instance
@@ -39,7 +41,7 @@ public record EventToken(EventTokenId id,
                          String eventId,
                          EventTokenRight right,
                          Username creator,
-                         Instant expiration) {
+                         Optional<Instant> expiration) {
 
     public static class Builder {
         private EventTokenId id;
@@ -47,7 +49,7 @@ public record EventToken(EventTokenId id,
         private String eventId;
         private EventTokenRight right;
         private Username creator;
-        private Instant expiration;
+        private Optional<Instant> expiration = Optional.empty();
 
         private Builder() {
         }
@@ -78,6 +80,10 @@ public record EventToken(EventTokenId id,
         }
 
         public Builder expiration(Instant expiration) {
+            return expiration(Optional.of(expiration));
+        }
+
+        public Builder expiration(Optional<Instant> expiration) {
             this.expiration = expiration;
             return this;
         }
@@ -101,6 +107,6 @@ public record EventToken(EventTokenId id,
     }
 
     public boolean isExpiredAt(Instant now) {
-        return !expiration.isAfter(now);
+        return expiration.map(instant -> !instant.isAfter(now)).orElse(false);
     }
 }

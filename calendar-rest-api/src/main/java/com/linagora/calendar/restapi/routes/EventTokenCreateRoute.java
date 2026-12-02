@@ -23,8 +23,8 @@ import static com.linagora.calendar.restapi.RestApiConstants.OBJECT_MAPPER_DEFAU
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.temporal.ChronoUnit;
-import java.util.Map;
 import java.util.Optional;
 
 import jakarta.inject.Inject;
@@ -34,6 +34,7 @@ import org.apache.james.jmap.http.Authenticator;
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.metrics.api.MetricFactory;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.google.common.base.Preconditions;
 import com.linagora.calendar.storage.CalendarURL;
@@ -59,14 +60,21 @@ public class EventTokenCreateRoute extends CalendarRoute {
             Preconditions.checkArgument(right != null, "'right' is required");
             Optional<Integer> days = Optional.ofNullable(expirationInDays).flatMap(value -> value);
             days.ifPresent(value -> Preconditions.checkArgument(value > 0, "'expirationInDays' must be positive"));
-            return new CreationRequest(EventTokenRight.fromString(right), days.map(Duration::ofDays).orElse(DEFAULT_VALIDITY));
+            return new CreationRequest(EventTokenRight.fromString(right), days.map(Duration::ofDays));
         }
     }
 
-    record CreationRequest(EventTokenRight right, Duration validity) {
+    record CreationRequest(EventTokenRight right, Optional<Duration> validity) {
     }
 
-    public static final Duration DEFAULT_VALIDITY = Duration.ofDays(30);
+    @JsonInclude(JsonInclude.Include.NON_ABSENT)
+    record CreatedEventTokenDTO(@JsonProperty("eventToken") String eventToken,
+                                @JsonProperty("expiration") Optional<String> expiration) {
+
+        static CreatedEventTokenDTO from(EventToken eventToken) {
+            return new CreatedEventTokenDTO(eventToken.id().asString(), eventToken.expiration().map(Instant::toString));
+        }
+    }
 
     static final String CALENDAR_HOME_ID_PARAM = "calendarHomeId";
     static final String CALENDAR_ID_PARAM = "calendarId";
@@ -109,14 +117,12 @@ public class EventTokenCreateRoute extends CalendarRoute {
                     .eventId(eventId)
                     .right(creationRequest.right())
                     .creator(session.getUser())
-                    .expiration(clock.instant().truncatedTo(ChronoUnit.SECONDS).plus(creationRequest.validity()))
+                    .expiration(creationRequest.validity().map(validity -> clock.instant().truncatedTo(ChronoUnit.SECONDS).plus(validity)))
                     .build()))
             .flatMap(eventToken -> eventTokenDAO.insert(eventToken).thenReturn(eventToken))
             .flatMap(eventToken -> response.status(HttpResponseStatus.CREATED)
                 .headers(JSON_HEADER)
-                .sendByteArray(Mono.fromCallable(() -> OBJECT_MAPPER_DEFAULT.writeValueAsBytes(Map.of(
-                    "eventToken", eventToken.id().asString(),
-                    "expiration", eventToken.expiration().toString()))))
+                .sendByteArray(Mono.fromCallable(() -> OBJECT_MAPPER_DEFAULT.writeValueAsBytes(CreatedEventTokenDTO.from(eventToken))))
                 .then());
     }
 

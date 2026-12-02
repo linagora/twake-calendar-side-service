@@ -20,6 +20,7 @@ package com.linagora.calendar.storage.mongodb;
 
 import java.time.Clock;
 import java.util.Date;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -100,20 +101,24 @@ public class MongoDBEventTokenDAO implements EventTokenDAO {
         return Mono.from(collection.deleteOne(Filters.eq(FIELD_TOKEN, id.value()))).then();
     }
 
-    // The TTL monitor removes expired documents only periodically: reads filter them out themselves.
+    // The TTL monitor removes expired documents only periodically: reads filter them out themselves. A token without
+    // expiration has no such field, which the TTL monitor ignores.
     private Bson notExpired() {
-        return Filters.gt(FIELD_EXPIRATION, Date.from(clock.instant()));
+        return Filters.or(
+            Filters.exists(FIELD_EXPIRATION, false),
+            Filters.gt(FIELD_EXPIRATION, Date.from(clock.instant())));
     }
 
     private Document toDocument(EventToken eventToken) {
-        return new Document()
+        Document document = new Document()
             .append(FIELD_TOKEN, eventToken.id().value())
             .append(FIELD_CALENDAR_HOME_ID, eventToken.calendarURL().base().value())
             .append(FIELD_CALENDAR_ID, eventToken.calendarURL().calendarId().value())
             .append(FIELD_EVENT_ID, eventToken.eventId())
             .append(FIELD_RIGHT, eventToken.right().name())
-            .append(FIELD_CREATOR, eventToken.creator().asString())
-            .append(FIELD_EXPIRATION, Date.from(eventToken.expiration()));
+            .append(FIELD_CREATOR, eventToken.creator().asString());
+        eventToken.expiration().ifPresent(expiration -> document.append(FIELD_EXPIRATION, Date.from(expiration)));
+        return document;
     }
 
     private EventToken fromDocument(Document document) {
@@ -124,7 +129,7 @@ public class MongoDBEventTokenDAO implements EventTokenDAO {
             .eventId(document.getString(FIELD_EVENT_ID))
             .right(EventTokenRight.fromString(document.getString(FIELD_RIGHT)))
             .creator(Username.of(document.getString(FIELD_CREATOR)))
-            .expiration(document.getDate(FIELD_EXPIRATION).toInstant())
+            .expiration(Optional.ofNullable(document.getDate(FIELD_EXPIRATION)).map(Date::toInstant))
             .build();
     }
 }
