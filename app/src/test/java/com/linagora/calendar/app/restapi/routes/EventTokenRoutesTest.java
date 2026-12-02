@@ -606,7 +606,7 @@ class EventTokenRoutesTest {
         void shouldReturnTokensOfTheEvent() {
             // Given two tokens of the event and one of another event of the owner
             String viewToken = createViewToken();
-            String addMyselfToken = createToken("""
+            String addAttendeeToken = createToken("""
                 { "right": "ADD_ATTENDEE", "expirationInDays": 7 }
                 """);
             String otherEventId = "sabredav-" + UUID.randomUUID();
@@ -638,7 +638,7 @@ class EventTokenRoutesTest {
                       { "eventToken": "%s", "right": "VIEW" },
                       { "eventToken": "%s", "right": "ADD_ATTENDEE", "expiration": "${json-unit.any-string}" }
                     ]
-                    """.formatted(viewToken, addMyselfToken));
+                    """.formatted(viewToken, addAttendeeToken));
         }
 
         @Test
@@ -978,154 +978,6 @@ class EventTokenRoutesTest {
     }
 
     @Nested
-    class AddMyself {
-
-        @Test
-        void shouldAddAuthenticatedUserAsAcceptedAttendee() {
-            // Given a token allowing to add attendees to the owner's meeting
-            String token = createAddAttendeeToken();
-
-            // When another user attends through it
-            given(otherUserSpecification)
-                .queryParam("eventToken", token)
-            .when()
-                .post("/api/events/addMyself")
-            .then()
-                .statusCode(HttpStatus.SC_NO_CONTENT);
-
-            // Then that user is an attendee of the meeting, having accepted it
-            assertThatJson(eventJCal(token))
-                .withOptions(Option.IGNORING_ARRAY_ORDER, Option.IGNORING_EXTRA_FIELDS)
-                .isEqualTo(expectedEventJCal("""
-                    ["attendee", {"cn": "%s", "partstat": "ACCEPTED", "role": "REQ-PARTICIPANT", "rsvp": "TRUE", "cutype": "INDIVIDUAL"}, "cal-address", "mailto:%s"]
-                    """.formatted(otherUser.fullName(), otherUser.username().asString())));
-        }
-
-        @Test
-        void shouldDeliverTheMeetingToTheCalendarOfTheAuthenticatedUser() {
-            // Given a token allowing to add attendees to the owner's meeting
-            String token = createAddAttendeeToken();
-
-            // When another user attends through it
-            given(otherUserSpecification)
-                .queryParam("eventToken", token)
-            .when()
-                .post("/api/events/addMyself")
-            .then()
-                .statusCode(HttpStatus.SC_NO_CONTENT);
-
-            // Then the meeting is scheduled in the calendar of that user
-            CALMLY_AWAIT.untilAsserted(() -> assertThat(davTestHelper.findFirstEventId(otherUser)).isPresent());
-        }
-
-        @Test
-        void shouldNotDuplicateTheAttendeeWhenAttendingTwice() {
-            // Given a user who already attended through a token
-            String token = createAddAttendeeToken();
-            given(otherUserSpecification)
-                .queryParam("eventToken", token)
-                .post("/api/events/addMyself")
-            .then()
-                .statusCode(HttpStatus.SC_NO_CONTENT);
-
-            // When that user attends again
-            given(otherUserSpecification)
-                .queryParam("eventToken", token)
-            .when()
-                .post("/api/events/addMyself")
-            .then()
-                .statusCode(HttpStatus.SC_NO_CONTENT);
-
-            // Then the user is listed only once
-            assertThatJson(eventJCal(token))
-                .withOptions(Option.IGNORING_ARRAY_ORDER, Option.IGNORING_EXTRA_FIELDS)
-                .isEqualTo(expectedEventJCal("""
-                    ["attendee", {"cn": "%s", "partstat": "ACCEPTED", "role": "REQ-PARTICIPANT", "rsvp": "TRUE", "cutype": "INDIVIDUAL"}, "cal-address", "mailto:%s"]
-                    """.formatted(otherUser.fullName(), otherUser.username().asString())));
-        }
-
-        @Test
-        void shouldReturn403WhenTokenOnlyAllowsViewing() {
-            // Given a token only allowing to view the meeting
-            String token = createViewToken();
-
-            // When another user tries to attend through it
-            // Then the request is forbidden
-            given(otherUserSpecification)
-                .queryParam("eventToken", token)
-            .when()
-                .post("/api/events/addMyself")
-            .then()
-                .statusCode(HttpStatus.SC_FORBIDDEN);
-        }
-
-        @Test
-        void shouldReturn404WhenEventWasCancelled() {
-            // Given a token of a meeting the owner cancelled afterwards
-            String token = createAddAttendeeToken();
-            davTestHelper.updateCalendar(owner, eventIcs(eventId, "CANCELLED"), eventId);
-
-            // When another user tries to attend through it
-            // Then the meeting is reported as not found
-            given(otherUserSpecification)
-                .queryParam("eventToken", token)
-            .when()
-                .post("/api/events/addMyself")
-            .then()
-                .statusCode(HttpStatus.SC_NOT_FOUND);
-        }
-
-        @Test
-        void shouldReturn404WhenTokenIsUnknown() {
-            // Given no token was issued with that value
-
-            // When a user tries to attend through it
-            // Then it is reported as not found
-            given(otherUserSpecification)
-                .queryParam("eventToken", UUID.randomUUID().toString())
-            .when()
-                .post("/api/events/addMyself")
-            .then()
-                .statusCode(HttpStatus.SC_NOT_FOUND);
-        }
-
-        @Test
-        void shouldReturn404WhenTokenWasRevoked() {
-            // Given a token allowing to add attendees to the owner's meeting, which the owner revoked
-            String token = createAddAttendeeToken();
-            given(ownerSpecification)
-            .when()
-                .delete("/api/eventTokens/" + token)
-            .then()
-                .statusCode(HttpStatus.SC_NO_CONTENT);
-
-            // When a user tries to attend through it
-            // Then it is reported as not found
-            given(otherUserSpecification)
-                .queryParam("eventToken", token)
-            .when()
-                .post("/api/events/addMyself")
-            .then()
-                .statusCode(HttpStatus.SC_NOT_FOUND);
-        }
-
-        @Test
-        void shouldReturn401WhenUnauthenticated() {
-            // Given a token allowing to add attendees to the owner's meeting
-            String token = createAddAttendeeToken();
-
-            // When an anonymous client tries to attend through it
-            // Then authentication is required
-            given(anonymousSpecification)
-                .queryParam("eventToken", token)
-            .when()
-                .post("/api/events/addMyself")
-            .then()
-                .statusCode(HttpStatus.SC_UNAUTHORIZED);
-        }
-    }
-
-    @Nested
     class AddAttendee {
 
         @Test
@@ -1226,6 +1078,39 @@ class EventTokenRoutesTest {
         }
 
         @Test
+        void shouldNotDuplicateTheAttendeeWhenAddedTwice() {
+            // Given an external attendee added through a token
+            String token = createAddAttendeeToken();
+            given(anonymousSpecification)
+                .queryParam("eventToken", token)
+                .body("""
+                    { "mailAddress": "cedric@external.org", "displayName": "Cedric" }
+                    """)
+            .when()
+                .post("/api/events/addAttendee")
+            .then()
+                .statusCode(HttpStatus.SC_NO_CONTENT);
+
+            // When the same address is added again, written in another case
+            given(anonymousSpecification)
+                .queryParam("eventToken", token)
+                .body("""
+                    { "mailAddress": "CEDRIC@external.org" }
+                    """)
+            .when()
+                .post("/api/events/addAttendee")
+            .then()
+                .statusCode(HttpStatus.SC_NO_CONTENT);
+
+            // Then the attendee is listed only once, as first added
+            assertThatJson(eventJCal(token))
+                .withOptions(Option.IGNORING_ARRAY_ORDER, Option.IGNORING_EXTRA_FIELDS)
+                .isEqualTo(expectedEventJCal("""
+                    ["attendee", {"cn": "Cedric", "partstat": "NEEDS-ACTION", "role": "REQ-PARTICIPANT", "rsvp": "TRUE", "cutype": "INDIVIDUAL"}, "cal-address", "mailto:cedric@external.org"]
+                    """));
+        }
+
+        @Test
         void shouldMailTheInvitationOnlyToTheNewAttendee() {
             // Given a meeting already attended by an external attendee, and a token allowing to add attendees to it
             davTestHelper.updateCalendar(owner, eventIcs(eventId, "CONFIRMED", """
@@ -1268,6 +1153,45 @@ class EventTokenRoutesTest {
                 .post("/api/events/addAttendee")
             .then()
                 .statusCode(HttpStatus.SC_FORBIDDEN);
+        }
+
+        @Test
+        void shouldDeliverTheMeetingToTheCalendarOfAnAttendeeOfTheDomain() {
+            // Given a token allowing to add attendees to the owner's meeting
+            String token = createAddAttendeeToken();
+
+            // When a user of the domain is added through it
+            given(anonymousSpecification)
+                .queryParam("eventToken", token)
+                .body("""
+                    { "mailAddress": "%s" }
+                    """.formatted(otherUser.username().asString()))
+            .when()
+                .post("/api/events/addAttendee")
+            .then()
+                .statusCode(HttpStatus.SC_NO_CONTENT);
+
+            // Then the meeting is scheduled in the calendar of that user
+            CALMLY_AWAIT.untilAsserted(() -> assertThat(davTestHelper.findFirstEventId(otherUser)).isPresent());
+        }
+
+        @Test
+        void shouldReturn404WhenEventWasCancelled() {
+            // Given a token of a meeting the owner cancelled afterwards
+            String token = createAddAttendeeToken();
+            davTestHelper.updateCalendar(owner, eventIcs(eventId, "CANCELLED"), eventId);
+
+            // When an anonymous client tries to add an attendee through it
+            // Then the meeting is reported as not found
+            given(anonymousSpecification)
+                .queryParam("eventToken", token)
+                .body("""
+                    { "mailAddress": "cedric@external.org" }
+                    """)
+            .when()
+                .post("/api/events/addAttendee")
+            .then()
+                .statusCode(HttpStatus.SC_NOT_FOUND);
         }
 
         @Test

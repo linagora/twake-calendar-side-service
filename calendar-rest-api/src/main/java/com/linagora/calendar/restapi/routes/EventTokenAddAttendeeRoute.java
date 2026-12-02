@@ -35,7 +35,6 @@ import com.linagora.calendar.restapi.routes.BoundedRequestBody.PayloadTooLargeEx
 
 import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpResponseStatus;
-import net.fortuna.ical4j.model.parameter.PartStat;
 import reactor.core.publisher.Mono;
 import reactor.netty.http.server.HttpServerRequest;
 import reactor.netty.http.server.HttpServerResponse;
@@ -88,7 +87,7 @@ public class EventTokenAddAttendeeRoute extends PublicRoute {
                 .filter(body -> body.length > 0)
                 .switchIfEmpty(Mono.error(() -> new IllegalArgumentException("Request body must not be empty")))
                 .map(this::parseRequest)
-                .flatMap(dto -> eventTokenAttendees.add(eventTokenId, dto.parsedMailAddress(), dto.normalizedDisplayName(), PartStat.NEEDS_ACTION)))
+                .flatMap(dto -> eventTokenAttendees.add(eventTokenId, dto.parsedMailAddress(), dto.normalizedDisplayName())))
             .then(response.status(HttpResponseStatus.NO_CONTENT).send())
             .onErrorResume(PayloadTooLargeException.class,
                 exception -> ErrorResponseHandler.handle(response, HttpResponseStatus.REQUEST_ENTITY_TOO_LARGE, exception));
