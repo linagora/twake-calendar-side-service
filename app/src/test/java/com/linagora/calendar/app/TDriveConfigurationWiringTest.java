@@ -28,6 +28,7 @@ import java.nio.file.Path;
 import java.util.Optional;
 
 import org.apache.james.core.Username;
+import org.apache.james.jmap.http.AuthenticationStrategy;
 import org.apache.james.jmap.http.Authenticator;
 import org.apache.james.metrics.api.MetricFactory;
 import org.apache.james.metrics.tests.RecordingMetricFactory;
@@ -40,7 +41,9 @@ import com.google.inject.Guice;
 import com.google.inject.Injector;
 import com.google.inject.Key;
 import com.google.inject.Stage;
+import com.google.inject.multibindings.Multibinder;
 import com.google.inject.util.Modules;
+import com.linagora.calendar.restapi.auth.DavImpersonationAuthenticationStrategy;
 import com.linagora.calendar.restapi.routes.ImportAttachmentOffloader;
 import com.linagora.calendar.restapi.routes.ImportIcsRewriter;
 import com.linagora.calendar.saas.drive.api.AttachmentStore;
@@ -79,6 +82,8 @@ class TDriveConfigurationWiringTest {
             binder -> {
                 binder.bind(PropertiesProvider.class).toInstance(propertiesProvider);
                 binder.bind(Authenticator.class).toInstance(mock(Authenticator.class));
+                binder.bind(DavImpersonationAuthenticationStrategy.class).toInstance(mock(DavImpersonationAuthenticationStrategy.class));
+                Multibinder.newSetBinder(binder, AuthenticationStrategy.class);
                 binder.bind(MetricFactory.class).toInstance(new RecordingMetricFactory());
                 binder.bind(FileUploadConfiguration.class).toInstance(FileUploadConfiguration.DEFAULT);
             });
