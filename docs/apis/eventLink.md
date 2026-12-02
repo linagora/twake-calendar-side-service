@@ -9,8 +9,8 @@ This document describes the Event Link endpoints for sharing an event through a 
 A user can create event tokens for an event it has rights on: in its own calendars, or through a calendar delegated or
 subscribed to. Whoever holds a token can read the event it points to, without being authenticated.
 A token acts on behalf of its creator: it never grants more than the rights its creator holds on the event, and stops
-working once its creator loses them. A token expires after a given number of days and can be revoked by its creator at
-any time.
+working once its creator loses them. A token either expires after a given number of days or never expires, and can be
+revoked by its creator at any time.
 
 An event is designated by the path of its calendar object resource, as found in the `href` of the event:
 `/calendars/{calendarHomeId}/{calendarId}/{eventId}.ics`. That path is the one the creator reaches the event through,
@@ -26,9 +26,9 @@ which may be its own instance of a calendar delegated or subscribed to.
 |--------------|--------------------|--------------------------------------------------------------|
 | `eventToken` | string (UUID)      | Value of the token                                           |
 | `right`      | string             | One of `VIEW`, `ADD_ATTENDEE`                                |
-| `expiration` | string (ISO-8601)  | Instant after which the token is no longer valid             |
+| `expiration` | string (ISO-8601)  | Instant after which the token is no longer valid, absent when the token never expires |
 
-Every field is always present: a token always expires. Expired tokens are never returned nor accepted.
+Expired tokens are never returned nor accepted.
 
 ---
 
@@ -48,7 +48,7 @@ Tokens can only be created for a meeting whose `ORGANIZER` is the owner of the c
 | Field              | Required | Description                                                           |
 |--------------------|----------|-----------------------------------------------------------------------|
 | `right`            | yes      | One of `VIEW`, `ADD_ATTENDEE`                                         |
-| `expirationInDays` | no       | Validity of the token in days, must be positive. Defaults to `30`.    |
+| `expirationInDays` | no       | Validity of the token in days, must be positive. When absent, the token never expires. |
 
 **Sample request**
 ```
@@ -107,8 +107,7 @@ Content-Type: application/json
     },
     {
         "eventToken": "b7e45d21-0c9f-4a3e-8f6b-2d1a9c3e5f70",
-        "right": "ADD_ATTENDEE",
-        "expiration": "2026-12-25T09:00:00Z"
+        "right": "ADD_ATTENDEE"
     }
 ]
 ```
