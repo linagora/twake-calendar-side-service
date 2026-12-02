@@ -667,6 +667,8 @@ public class UserAddressBookRoutesTest {
             .post("/users/{username}/addressbooks/{addressBookId}/invitee", user.username().asString(), addressBookId)
         .then()
             .statusCode(204);
+
+        assertThat(aclPrincipals(user, addressBookId)).contains(principal(otherUser));
     }
 
     @Test
@@ -677,8 +679,59 @@ public class UserAddressBookRoutesTest {
 
         given()
             .body("""
-                {"dav:sharee":[{"dav:href":"mailto:%s","dav:share-access":5}]}
+                {"dav:sharee":[{"dav:href":"mailto:%s","dav:share-access":4}]}
                 """.formatted(otherUser.username().asString()))
+        .when()
+            .post("/users/{username}/addressbooks/{addressBookId}/invitee", user.username().asString(), addressBookId)
+        .then()
+            .statusCode(204);
+
+        assertThat(aclPrincipals(user, addressBookId)).doesNotContain(principal(otherUser));
+    }
+
+    @Test
+    void inviteeShouldReturn400WhenShareeIsNotAUser() {
+        String addressBookId = createAddressBook(user, "Address book");
+        String unknownSharee = "nobody@" + user.username().getDomainPart().orElseThrow().asString();
+
+        given()
+            .body("""
+                {"dav:sharee":[{"dav:href":"mailto:%s","dav:share-access":2}]}
+                """.formatted(unknownSharee))
+        .when()
+            .post("/users/{username}/addressbooks/{addressBookId}/invitee", user.username().asString(), addressBookId)
+        .then()
+            .statusCode(400)
+            .body("type", is("InvalidArgument"))
+            .body("message", is("Sharee not found: " + unknownSharee));
+    }
+
+    @Test
+    void inviteeShouldNotShareWithAnyoneWhenOneShareeIsNotAUser() {
+        String addressBookId = createAddressBook(user, "Address book");
+        String unknownSharee = "nobody@" + user.username().getDomainPart().orElseThrow().asString();
+
+        given()
+            .body("""
+                {"dav:sharee":[{"dav:href":"mailto:%s","dav:share-access":2},{"dav:href":"mailto:%s","dav:share-access":2}]}
+                """.formatted(otherUser.username().asString(), unknownSharee))
+        .when()
+            .post("/users/{username}/addressbooks/{addressBookId}/invitee", user.username().asString(), addressBookId)
+        .then()
+            .statusCode(400);
+
+        assertThat(aclPrincipals(user, addressBookId)).doesNotContain(principal(otherUser));
+    }
+
+    @Test
+    void inviteeShouldAcceptRevokingAShareeWhoIsNotAUser() {
+        String addressBookId = createAddressBook(user, "Address book");
+        String unknownSharee = "nobody@" + user.username().getDomainPart().orElseThrow().asString();
+
+        given()
+            .body("""
+                {"dav:sharee":[{"dav:href":"mailto:%s","dav:share-access":4}]}
+                """.formatted(unknownSharee))
         .when()
             .post("/users/{username}/addressbooks/{addressBookId}/invitee", user.username().asString(), addressBookId)
         .then()
@@ -877,6 +930,18 @@ public class UserAddressBookRoutesTest {
         return JsonPath.from(body)
             .getMap("_embedded.'dav:addressbook'.find { it._links.self.href == '/addressbooks/%s/%s.json' }"
                 .formatted(targetUser.id().value(), addressBookId));
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<String> aclPrincipals(OpenPaaSUser owner, String addressBookId) {
+        List<Map<String, Object>> acl = (List<Map<String, Object>>) retrieveAddressBook(owner, addressBookId).get("acl");
+        return acl.stream()
+            .map(ace -> (String) ace.get("principal"))
+            .toList();
+    }
+
+    private String principal(OpenPaaSUser targetUser) {
+        return "principals/users/" + targetUser.id().value();
     }
 
     private List<String> listAddressBookHrefs(OpenPaaSUser targetUser) {

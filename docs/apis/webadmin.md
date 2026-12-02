@@ -2016,21 +2016,24 @@ POST /users/{username}/addressbooks/{addressBookId}/invitee
 {
   "dav:sharee": [
     {"dav:href": "mailto:alice@linagora.com", "dav:share-access": 3},
-    {"dav:href": "mailto:bob@linagora.com", "dav:share-access": 5}
+    {"dav:href": "mailto:bob@linagora.com", "dav:share-access": 4}
   ]
 }
 ```
 
 Each entry in `dav:sharee` sets the access level for the given user. The `dav:share-access` field
-accepts integer values between 2 and 5 matching the WebDAV sharing spec:
+accepts integer values between 2 and 5, matching the Sabre sharing constants:
 - `2`: read access
 - `3`: read-write access
-- `4`: administration access
-- `5`: no access (revokes sharing)
+- `4`: no access (revokes sharing)
+- `5`: administration access
+
+A sharee of the owner's domain who is no user is rejected, unless the entry revokes sharing (`4`).
 
 **Status codes**:
 - `204`: the sharees were updated
-- `400`: missing or malformed `dav:sharee` array, or an invalid `dav:share-access` value
+- `400`: missing or malformed `dav:sharee` array, an invalid `dav:share-access` value, a sharee of the
+  owner's domain who is no user, or the owner itself
 - `404`: the user or the address book does not exist
 
 ## User booking link routes

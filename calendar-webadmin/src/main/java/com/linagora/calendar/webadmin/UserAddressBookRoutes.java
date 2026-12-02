@@ -23,6 +23,7 @@ import static com.linagora.calendar.webadmin.WebAdminRouteUtils.createdTaskRespo
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.invalidBody;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.parseDtoBody;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.retrieveUser;
+import static com.linagora.calendar.webadmin.WebAdminRouteUtils.validateShareesExist;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.wrapDavErrors;
 import static org.apache.james.webadmin.Constants.SEPARATOR;
 
@@ -82,6 +83,8 @@ public class UserAddressBookRoutes implements Routes {
     private static final String IMPORT_ACTION = "import";
     private static final String VCARD_CONTENT_TYPE = "text/vcard; charset=utf-8";
     private static final byte[] NO_CONTACT = new byte[0];
+    // Sabre's ACCESS_NOACCESS: revokes the delegation, which is allowed even for a sharee that is no longer a user
+    private static final int NO_ACCESS = 4;
 
     private static final String FIELD_ID = "id";
     private static final String FIELD_COUNT = "count";
@@ -276,6 +279,9 @@ public class UserAddressBookRoutes implements Routes {
         OpenPaaSUser user = retrieveUser(request, userDAO);
         List<CardDavClient.AddressBookSharee> sharees = parseSharees(request);
         AddressBookURL addressBookURL = retrieveExistingAddressBook(request, user);
+        validateShareesExist(userDAO, user, sharees.stream()
+            .filter(sharee -> sharee.shareAccess() != NO_ACCESS)
+            .map(CardDavClient.AddressBookSharee::davHref));
 
         wrapDavErrors(() -> cardDavClient.updateAddressBookShares(user.username(), addressBookURL, sharees).block());
 

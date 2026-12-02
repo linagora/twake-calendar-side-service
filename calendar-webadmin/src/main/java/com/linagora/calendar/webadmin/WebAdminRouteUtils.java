@@ -22,6 +22,7 @@ import static org.apache.james.webadmin.Constants.SEPARATOR;
 
 import java.util.Optional;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 import org.apache.commons.lang3.exception.ExceptionUtils;
 import org.apache.james.core.Username;
@@ -38,6 +39,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.linagora.calendar.dav.DavClientException;
 import com.linagora.calendar.dav.DavResponseException;
+import com.linagora.calendar.storage.MailtoUri;
 import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
 
@@ -71,6 +73,33 @@ final class WebAdminRouteUtils {
                 .message("Invalid username: %s", rawUsername)
                 .cause(e)
                 .haltError();
+        }
+    }
+
+    /**
+     * Sabre silently ignores a sharee resolving to no principal. Sharees of other domains, as well as invalid addresses,
+     * are left to Sabre, which rejects them with a meaningful error.
+     */
+    static void validateShareesExist(OpenPaaSUserDAO userDAO, OpenPaaSUser owner, Stream<String> shareeDavHrefs) {
+        shareeDavHrefs
+            .flatMap(davHref -> parseUsername(davHref).stream())
+            .filter(sharee -> sharee.getDomainPart().equals(owner.username().getDomainPart()))
+            .filter(sharee -> userDAO.retrieve(sharee).blockOptional().isEmpty())
+            .findFirst()
+            .ifPresent(sharee -> {
+                throw ErrorResponder.builder()
+                    .statusCode(HttpStatus.BAD_REQUEST_400)
+                    .type(ErrorResponder.ErrorType.INVALID_ARGUMENT)
+                    .message("Sharee not found: %s", sharee.asString())
+                    .haltError();
+            });
+    }
+
+    private static Optional<Username> parseUsername(String davHref) {
+        try {
+            return Optional.of(Username.of(MailtoUri.stripMailtoPrefix(davHref)));
+        } catch (IllegalArgumentException e) {
+            return Optional.empty();
         }
     }
 
