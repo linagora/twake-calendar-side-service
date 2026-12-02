@@ -31,6 +31,7 @@ import org.apache.james.metrics.api.MetricFactory;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.google.common.base.Preconditions;
+import com.linagora.calendar.restapi.routes.BoundedRequestBody.PayloadTooLargeException;
 
 import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpResponseStatus;
@@ -64,6 +65,9 @@ public class EventTokenAddAttendeeRoute extends PublicRoute {
         }
     }
 
+    // The route is anonymous: its body, a mail address and a display name, is read into memory only up to that size.
+    private static final BoundedRequestBody REQUEST_BODY = new BoundedRequestBody(64 * 1024);
+
     private final EventTokenAttendees eventTokenAttendees;
 
     @Inject
@@ -80,11 +84,14 @@ public class EventTokenAddAttendeeRoute extends PublicRoute {
     @Override
     protected Mono<Void> handleRequest(HttpServerRequest request, HttpServerResponse response) {
         return Mono.fromCallable(() -> EventTokenSharing.eventTokenFromQuery(request))
-            .flatMap(eventTokenId -> request.receive().aggregate().asByteArray()
+            .flatMap(eventTokenId -> REQUEST_BODY.read(request)
+                .filter(body -> body.length > 0)
                 .switchIfEmpty(Mono.error(() -> new IllegalArgumentException("Request body must not be empty")))
                 .map(this::parseRequest)
                 .flatMap(dto -> eventTokenAttendees.add(eventTokenId, dto.parsedMailAddress(), dto.normalizedDisplayName(), PartStat.NEEDS_ACTION)))
-            .then(response.status(HttpResponseStatus.NO_CONTENT).send());
+            .then(response.status(HttpResponseStatus.NO_CONTENT).send())
+            .onErrorResume(PayloadTooLargeException.class,
+                exception -> ErrorResponseHandler.handle(response, HttpResponseStatus.REQUEST_ENTITY_TOO_LARGE, exception));
     }
 
     private AddAttendeeRequestDTO parseRequest(byte[] body) {
