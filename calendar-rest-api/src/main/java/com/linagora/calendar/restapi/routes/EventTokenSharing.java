@@ -21,6 +21,7 @@ package com.linagora.calendar.restapi.routes;
 import java.net.URI;
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 
 import jakarta.inject.Inject;
@@ -32,6 +33,9 @@ import org.apache.james.core.Username;
 import com.linagora.calendar.dav.CalDavClient;
 import com.linagora.calendar.dav.CalendarNotFoundException;
 import com.linagora.calendar.dav.DavResponseException;
+import com.linagora.calendar.dav.TeamCalendarMemberService;
+import com.linagora.calendar.dav.TeamCalendarMemberService.TeamCalendarMember;
+import com.linagora.calendar.dav.TeamCalendarMemberService.TeamCalendarRole;
 import com.linagora.calendar.dav.dto.CalendarMirrorSource;
 import com.linagora.calendar.restapi.ForbiddenException;
 import com.linagora.calendar.restapi.NotFoundException;
@@ -39,9 +43,11 @@ import com.linagora.calendar.smtp.MailUsernames;
 import com.linagora.calendar.storage.CalendarURL;
 import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
+import com.linagora.calendar.storage.TeamCalendarRepository;
 import com.linagora.calendar.storage.event.EventParseUtils;
 import com.linagora.calendar.storage.eventtoken.EventTokenId;
 import com.linagora.calendar.storage.eventtoken.EventTokenRight;
+import com.linagora.calendar.storage.model.TeamCalendarId;
 
 import io.netty.handler.codec.http.QueryStringDecoder;
 import net.fortuna.ical4j.model.Calendar;
@@ -60,6 +66,18 @@ public class EventTokenSharing {
     public static final String EVENT_TOKEN_PARAM = "eventToken";
 
     private static final Set<String> PRIVATE_CLASSIFICATIONS = Set.of("PRIVATE", "CONFIDENTIAL");
+    private static final Set<TeamCalendarRole> WRITE_ENABLED_TEAM_CALENDAR_ROLES = Set.of(TeamCalendarRole.MEMBER, TeamCalendarRole.MANAGER);
+
+    /**
+     * Who the calendar an event token is created on belongs to: a user, or a team calendar, which no user owns.
+     */
+    private sealed interface CalendarOwner {
+        record User(OpenPaaSUser user) implements CalendarOwner {
+        }
+
+        record Team(List<TeamCalendarMember> members) implements CalendarOwner {
+        }
+    }
 
     public static URI eventHref(CalendarURL calendarURL, String eventId) {
         return URI.create(calendarURL.asUri() + "/" + eventId + CalDavClient.ICS_EXTENSION);
@@ -88,18 +106,29 @@ public class EventTokenSharing {
 
     private final CalDavClient calDavClient;
     private final OpenPaaSUserDAO openPaaSUserDAO;
+    private final TeamCalendarRepository teamCalendarRepository;
+    private final TeamCalendarMemberService teamCalendarMemberService;
 
     @Inject
-    public EventTokenSharing(CalDavClient calDavClient, OpenPaaSUserDAO openPaaSUserDAO) {
+    public EventTokenSharing(CalDavClient calDavClient,
+                             OpenPaaSUserDAO openPaaSUserDAO,
+                             TeamCalendarRepository teamCalendarRepository,
+                             TeamCalendarMemberService teamCalendarMemberService) {
         this.calDavClient = calDavClient;
         this.openPaaSUserDAO = openPaaSUserDAO;
+        this.teamCalendarRepository = teamCalendarRepository;
+        this.teamCalendarMemberService = teamCalendarMemberService;
     }
 
     /**
      * The creator needs to read the event to share it, and to write it for its token to add attendees. Only a meeting
-     * organized by the owner of the calendar can be shared: on any other copy, the DAV server would not invite the
-     * attendees added through the token. Only the owner of the calendar can share a private or confidential event, which
-     * the DAV server hands anyone else reduced to its time slot.
+     * the DAV server schedules from this calendar can be shared, otherwise it would not invite the attendees added
+     * through the token: in a user calendar, a meeting organized by its owner; in a team calendar, a meeting organized
+     * by a member allowed to write it.
+     *
+     * <p>The DAV server hands a private or confidential event reduced to its time slot to whoever may not read it: in
+     * a user calendar anyone but its owner, in a team calendar anyone but its members reading it otherwise than
+     * through a subscription. Only those who read it in full can share it.</p>
      */
     public Mono<Void> assertMayCreate(Username creator, CalendarURL calendarURL, String eventId, EventTokenRight right) {
         URI eventHref = eventHref(calendarURL, eventId);
@@ -117,19 +146,51 @@ public class EventTokenSharing {
     private Mono<Void> assertShareable(Username creator, CalendarURL calendarURL, URI eventHref) {
         return calDavClient.fetchCalendarEvent(creator, eventHref)
             .switchIfEmpty(Mono.error(NotFoundException::new))
-            .flatMap(event -> calendarOwner(creator, calendarURL)
-                .switchIfEmpty(Mono.error(EventTokenSharing::notOrganizedByTheOwner))
-                .flatMap(owner -> assertShareable(event.calendarData(), creator, owner)));
+            .flatMap(event -> mirrorSource(creator, calendarURL)
+                .flatMap(mirrorSource -> calendarOwner(mirrorSource.sourceCalendarURL().orElse(calendarURL))
+                    .switchIfEmpty(Mono.error(() -> new ForbiddenException("Only events of a user calendar or of a team calendar can be shared")))
+                    .flatMap(owner -> switch (owner) {
+                        case CalendarOwner.User user -> assertShareable(event.calendarData(), creator, user.user());
+                        case CalendarOwner.Team team -> assertShareable(event.calendarData(), creator, team.members(),
+                            mirrorSource.subscribedSource().isPresent());
+                    })));
     }
 
-    private Mono<Void> assertShareable(Calendar calendar, Username creator, OpenPaaSUser owner) {
+    private static Mono<Void> assertShareable(Calendar calendar, Username creator, OpenPaaSUser owner) {
         if (isPrivate(calendar) && !creator.equals(owner.username())) {
             return Mono.error(new ForbiddenException("Only the owner of the calendar can share a private or confidential event"));
         }
-        if (!isOrganizedBy(calendar, owner)) {
+        if (organizer(calendar).filter(owner.username()::equals).isEmpty()) {
             return Mono.error(notOrganizedByTheOwner());
         }
         return Mono.empty();
+    }
+
+    private static Mono<Void> assertShareable(Calendar calendar, Username creator, List<TeamCalendarMember> members, boolean throughSubscription) {
+        if (isPrivate(calendar) && !readsPrivateEventsInFull(members, creator, throughSubscription)) {
+            return Mono.error(new ForbiddenException("Only a member of the team calendar can share a private or confidential event, and not through a subscription"));
+        }
+        if (organizer(calendar).filter(organizer -> isWriteEnabledMember(members, organizer)).isEmpty()) {
+            return Mono.error(new ForbiddenException("Only a meeting organized by a member allowed to write the team calendar can be shared"));
+        }
+        return Mono.empty();
+    }
+
+    /**
+     * The DAV server shows the private events of a team calendar in full to its members, but reduces them to their time
+     * slot for everyone reading them through a subscription, members included.
+     */
+    private static boolean readsPrivateEventsInFull(List<TeamCalendarMember> members, Username username, boolean throughSubscription) {
+        return !throughSubscription && isMember(members, username);
+    }
+
+    private static boolean isMember(List<TeamCalendarMember> members, Username username) {
+        return members.stream().anyMatch(member -> member.username().equals(username));
+    }
+
+    private static boolean isWriteEnabledMember(List<TeamCalendarMember> members, Username username) {
+        return members.stream()
+            .anyMatch(member -> member.username().equals(username) && WRITE_ENABLED_TEAM_CALENDAR_ROLES.contains(member.role()));
     }
 
     private static ForbiddenException notOrganizedByTheOwner() {
@@ -138,14 +199,23 @@ public class EventTokenSharing {
 
     /**
      * The creator may reach the calendar through its own instance of a calendar delegated or subscribed to, which
-     * points back to the calendar of the owner.
+     * points back to the source calendar.
      */
-    private Mono<OpenPaaSUser> calendarOwner(Username creator, CalendarURL calendarURL) {
+    private Mono<CalendarMirrorSource> mirrorSource(Username creator, CalendarURL calendarURL) {
         return calDavClient.fetchCalendarMetadata(creator, calendarURL)
             .map(CalendarMirrorSource::parse)
-            .map(mirrorSource -> mirrorSource.sourceCalendarURL().orElse(calendarURL))
-            .flatMap(sourceCalendarURL -> openPaaSUserDAO.retrieve(sourceCalendarURL.base()))
             .onErrorMap(CalendarNotFoundException.class, e -> new NotFoundException());
+    }
+
+    /**
+     * The home of a source calendar is the one of a user, or the one of a team calendar.
+     */
+    private Mono<CalendarOwner> calendarOwner(CalendarURL sourceCalendarURL) {
+        return openPaaSUserDAO.retrieve(sourceCalendarURL.base())
+            .<CalendarOwner>map(CalendarOwner.User::new)
+            .switchIfEmpty(Mono.defer(() -> teamCalendarRepository.retrieve(TeamCalendarId.from(sourceCalendarURL.base()))
+                .flatMap(teamCalendar -> teamCalendarMemberService.list(teamCalendar.domainId(), teamCalendar.id()).collectList())
+                .map(CalendarOwner.Team::new)));
     }
 
     /**
@@ -159,12 +229,10 @@ public class EventTokenSharing {
             .anyMatch(PRIVATE_CLASSIFICATIONS::contains);
     }
 
-    private static boolean isOrganizedBy(Calendar calendar, OpenPaaSUser owner) {
+    private static Optional<Username> organizer(Calendar calendar) {
         return calendar.<VEvent>getComponents(Component.VEVENT).stream()
             .findFirst()
             .flatMap(EventParseUtils::getOrganizer)
-            .flatMap(organizer -> MailUsernames.asUsername(organizer.email()))
-            .filter(owner.username()::equals)
-            .isPresent();
+            .flatMap(organizer -> MailUsernames.asUsername(organizer.email()));
     }
 }
