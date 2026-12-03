@@ -6,8 +6,8 @@ This document describes the Event Link endpoints for sharing an event through a 
 
 ## Overview
 
-A user can create event tokens for an event it has rights on: in its own calendars, or through a calendar delegated or
-subscribed to. Whoever holds a token can read the event it points to, without being authenticated.
+A user can create event tokens for an event it has rights on: in its own calendars, through a calendar delegated or
+subscribed to, or in a team calendar it is a member of. Whoever holds a token can read the event it points to, without being authenticated.
 A token acts on behalf of its creator: it never grants more than the rights its creator holds on the event, and stops
 working once its creator loses them. A token either expires after a given number of days or never expires, and can be
 revoked by its creator at any time.
@@ -43,6 +43,9 @@ Create an event token for an event. `VIEW` requires the authenticated user to be
 
 Tokens can only be created for a meeting whose `ORGANIZER` is the owner of the calendar. Only the owner of the calendar
 can create tokens for an event any occurrence of which is `PRIVATE` or `CONFIDENTIAL`.
+
+In a team calendar, the `ORGANIZER` must be a member allowed to write it, and only its members can create tokens for an
+event any occurrence of which is `PRIVATE` or `CONFIDENTIAL`, and not through a subscription.
 
 **Request body**
 
@@ -80,7 +83,7 @@ Content-Type: application/json
 |--------|---------------------------------------------------------------------------------------|
 | 400    | Missing or invalid body, missing or unknown `right`, non positive `expirationInDays`, invalid path segment |
 | 401    | Unauthenticated                                                                       |
-| 403    | `ADD_ATTENDEE` requested by a user not allowed to write the event, the event is not a meeting organized by the owner of the calendar, or it is private or confidential and the authenticated user is not the owner of the calendar |
+| 403    | `ADD_ATTENDEE` requested by a user not allowed to write the event, the event is not a meeting organized by the owner of the calendar (in a team calendar, by a member allowed to write it), it is private or confidential and the authenticated user is not the owner of the calendar (in a team calendar, not a member of it, or reaching it through a subscription), or the calendar is neither a user calendar nor a team calendar |
 | 404    | Event not found, or not readable by the authenticated user                            |
 
 ---

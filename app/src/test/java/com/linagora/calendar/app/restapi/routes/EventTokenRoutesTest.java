@@ -27,16 +27,19 @@ import static io.restassured.http.ContentType.JSON;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.stream.IntStream;
 
 import org.apache.http.HttpStatus;
+import org.apache.james.utils.WebAdminGuiceProbe;
 import org.awaitility.Awaitility;
 import org.awaitility.core.ConditionFactory;
 import org.junit.jupiter.api.AfterAll;
@@ -58,12 +61,14 @@ import com.linagora.calendar.dav.CalDavClient;
 import com.linagora.calendar.dav.DavModuleTestHelper;
 import com.linagora.calendar.dav.DavTestHelper;
 import com.linagora.calendar.dav.SabreDavExtension;
+import com.linagora.calendar.dav.SabreDavProvisioningService;
 import com.linagora.calendar.dav.dto.SubscribedCalendarRequest;
 import com.linagora.calendar.restapi.RestApiServerProbe;
 import com.linagora.calendar.smtp.MailSenderConfiguration;
 import com.linagora.calendar.smtp.MockSmtpServerExtension;
 import com.linagora.calendar.storage.CalendarURL;
 import com.linagora.calendar.storage.OpenPaaSUser;
+import com.linagora.calendar.storage.model.TeamCalendarId;
 
 import io.restassured.RestAssured;
 import io.restassured.authentication.PreemptiveBasicAuthScheme;
@@ -113,6 +118,7 @@ class EventTokenRoutesTest {
     private RequestSpecification ownerSpecification;
     private RequestSpecification otherUserSpecification;
     private RequestSpecification anonymousSpecification;
+    private RequestSpecification webAdminSpecification;
     private String eventId;
 
     @BeforeEach
@@ -129,6 +135,7 @@ class EventTokenRoutesTest {
         ownerSpecification = requestSpecification(port, owner);
         otherUserSpecification = requestSpecification(port, otherUser);
         anonymousSpecification = baseSpecification(port).build();
+        webAdminSpecification = baseSpecification(server.getProbe(WebAdminGuiceProbe.class).getWebAdminPort().getValue()).build();
 
         eventId = "sabredav-" + UUID.randomUUID();
         davTestHelper.upsertCalendar(owner, eventIcs(eventId, "CONFIRMED"), eventId);
@@ -211,6 +218,10 @@ class EventTokenRoutesTest {
      * The event as stored by the owner, in the form an event token returns it.
      */
     private String storedEventJCal() {
+        return storedEventJCal(eventId);
+    }
+
+    private String storedEventJCal(String uid) {
         return """
             {
               "eventJSON": [
@@ -237,16 +248,20 @@ class EventTokenRoutesTest {
                 ]
               ]
             }
-            """.formatted(eventId, owner.username().asString());
+            """.formatted(uid, owner.username().asString());
     }
 
     private String createToken(RequestSpecification specification, CalendarURL calendarURL, String right) {
+        return createToken(specification, calendarURL, eventId, right);
+    }
+
+    private String createToken(RequestSpecification specification, CalendarURL calendarURL, String uid, String right) {
         return given(specification)
             .body("""
                 { "right": "%s" }
                 """.formatted(right))
         .when()
-            .post("/api/events/" + calendarURL.base().value() + "/" + calendarURL.calendarId().value() + "/" + eventId + "/eventTokens")
+            .post("/api/events/" + calendarURL.base().value() + "/" + calendarURL.calendarId().value() + "/" + uid + "/eventTokens")
         .then()
             .statusCode(HttpStatus.SC_CREATED)
             .extract()
@@ -1312,6 +1327,260 @@ class EventTokenRoutesTest {
                     """)
             .when()
                 .post("/api/events/addAttendee")
+            .then()
+                .statusCode(HttpStatus.SC_FORBIDDEN);
+        }
+    }
+
+    @Nested
+    class TeamCalendar {
+
+        private TeamCalendarId teamCalendarId;
+        private String teamEventId;
+
+        @BeforeEach
+        void setUp() {
+            teamEventId = "sabredav-" + UUID.randomUUID();
+            teamCalendarId = new TeamCalendarId(given(webAdminSpecification)
+                .body("""
+                    { "name": "team-%s", "displayName": "Team" }
+                    """.formatted(UUID.randomUUID()))
+            .when()
+                .post("/domains/" + SabreDavProvisioningService.DOMAIN + "/team-calendars")
+            .then()
+                .statusCode(HttpStatus.SC_CREATED)
+                .extract()
+                .path("id"));
+        }
+
+        private void grantTeamCalendar(OpenPaaSUser member, String davRight) {
+            given(webAdminSpecification)
+                .body("""
+                    { "share": { "set": [ { "dav:href": "mailto:%s", "%s": true } ], "remove": [] } }
+                    """.formatted(member.username().asString(), davRight))
+            .when()
+                .post("/domains/" + SabreDavProvisioningService.DOMAIN + "/team-calendars/" + teamCalendarId.value() + "/members/invitee")
+            .then()
+                .statusCode(HttpStatus.SC_NO_CONTENT);
+        }
+
+        /**
+         * The instance of the team calendar the DAV server creates in the calendar home of a member.
+         */
+        private CalendarURL teamCalendarInstanceOf(OpenPaaSUser member) {
+            return CALMLY_AWAIT.until(() -> calDavClient.findUserCalendarList(member)
+                .map(response -> response.calendars()
+                    .entrySet()
+                    .stream()
+                    .filter(entry -> entry.getValue().path("calendarserver:delegatedsource").asText("").contains(teamCalendarId.value()))
+                    .map(Map.Entry::getKey)
+                    .findFirst())
+                .block(), Optional::isPresent).get();
+        }
+
+        private CalendarURL subscribeToTeamCalendar(OpenPaaSUser subscriber) {
+            return davTestHelper.subscribeToSharedCalendar(subscriber, SubscribedCalendarRequest.builder()
+                .id(UUID.randomUUID().toString())
+                .sourceUserId(teamCalendarId.value())
+                .sourceCalendarId(teamCalendarId.value())
+                .name("Team calendar")
+                .color("#123456")
+                .readOnly(true)
+                .build());
+        }
+
+        /**
+         * The owner, a member allowed to write the team calendar, organizes a meeting in it.
+         */
+        private void ownerOrganizesATeamMeeting(String organizerAndAttendees) {
+            grantTeamCalendar(owner, "dav:read-write");
+            davTestHelper.upsertCalendar(owner.username(),
+                URI.create(teamCalendarInstanceOf(owner).asUri() + "/" + teamEventId + ".ics"),
+                eventIcs(teamEventId, "CONFIRMED", organizerAndAttendees)).block();
+        }
+
+        private void ownerOrganizesATeamMeeting() {
+            ownerOrganizesATeamMeeting("ORGANIZER;CN=Owner:mailto:" + owner.username().asString() + "\n");
+        }
+
+        @Test
+        void shouldReturnTheEventToTheHolderOfATokenCreatedByAViewerThroughItsInstanceOfTheTeamCalendar() {
+            // Given a meeting of a team calendar, which another user reads as a viewer of it
+            ownerOrganizesATeamMeeting();
+            grantTeamCalendar(otherUser, "dav:read");
+            CalendarURL instance = teamCalendarInstanceOf(otherUser);
+
+            // When the viewer creates a token through its instance of the team calendar
+            String token = given(otherUserSpecification)
+                .body("""
+                    { "right": "VIEW" }
+                    """)
+            .when()
+                .post("/api/events/" + instance.base().value() + "/" + instance.calendarId().value() + "/" + teamEventId + "/eventTokens")
+            .then()
+                .statusCode(HttpStatus.SC_CREATED)
+                .extract()
+                .jsonPath()
+                .getString("eventToken");
+
+            // Then whoever holds the token reads the meeting
+            assertThatJson(eventJCal(token))
+                .withOptions(Option.IGNORING_ARRAY_ORDER)
+                .isEqualTo(storedEventJCal(teamEventId));
+        }
+
+        @Test
+        void shouldCreateATokenThroughTheTeamCalendarItself() {
+            // Given a meeting of a team calendar, which another user reads as a viewer of it
+            ownerOrganizesATeamMeeting();
+            grantTeamCalendar(otherUser, "dav:read");
+
+            // When the viewer creates a token through the team calendar itself
+            // Then the token is created
+            given(otherUserSpecification)
+                .body("""
+                    { "right": "VIEW" }
+                    """)
+            .when()
+                .post("/api/events/" + teamCalendarId.value() + "/" + teamCalendarId.value() + "/" + teamEventId + "/eventTokens")
+            .then()
+                .statusCode(HttpStatus.SC_CREATED);
+        }
+
+        @Test
+        void shouldInviteTheAttendeeAddedThroughTheTokenOfAMemberAllowedToWrite() {
+            // Given a meeting of a team calendar organized by the owner, and a token another member allowed to write
+            // it created to add attendees
+            ownerOrganizesATeamMeeting();
+            grantTeamCalendar(otherUser, "dav:read-write");
+            CalendarURL instance = teamCalendarInstanceOf(otherUser);
+            String token = createToken(otherUserSpecification, instance, teamEventId, "ADD_ATTENDEE");
+            clearSmtpMails();
+
+            // When an anonymous client adds an external attendee through it
+            given(anonymousSpecification)
+                .queryParam("eventToken", token)
+                .body("""
+                    { "mailAddress": "cedric@external.org" }
+                    """)
+            .when()
+                .post("/api/events/addAttendee")
+            .then()
+                .statusCode(HttpStatus.SC_NO_CONTENT);
+
+            // Then the attendee is invited, on behalf of the organizer
+            CALMLY_AWAIT.untilAsserted(() -> assertThat(smtpMailRecipients()).contains("cedric@external.org"));
+        }
+
+        @Test
+        void shouldReturn403WhenAViewerAsksForATokenAllowingToAddAttendees() {
+            // Given a meeting of a team calendar, which another user reads as a viewer of it
+            ownerOrganizesATeamMeeting();
+            grantTeamCalendar(otherUser, "dav:read");
+            CalendarURL instance = teamCalendarInstanceOf(otherUser);
+
+            // When the viewer asks for a token allowing to add attendees
+            // Then the request is forbidden
+            given(otherUserSpecification)
+                .body("""
+                    { "right": "ADD_ATTENDEE" }
+                    """)
+            .when()
+                .post("/api/events/" + instance.base().value() + "/" + instance.calendarId().value() + "/" + teamEventId + "/eventTokens")
+            .then()
+                .statusCode(HttpStatus.SC_FORBIDDEN);
+        }
+
+        @Test
+        void shouldReturn404WhenANonMemberAsksForAToken() {
+            // Given a meeting of a team calendar another user is not a member of
+            ownerOrganizesATeamMeeting();
+
+            // When that user asks for a token through the team calendar
+            // Then the meeting is reported as not found
+            given(otherUserSpecification)
+                .body("""
+                    { "right": "VIEW" }
+                    """)
+            .when()
+                .post("/api/events/" + teamCalendarId.value() + "/" + teamCalendarId.value() + "/" + teamEventId + "/eventTokens")
+            .then()
+                .statusCode(HttpStatus.SC_NOT_FOUND);
+        }
+
+        @Test
+        void shouldReturn403WhenTheOrganizerIsNoLongerAllowedToWriteTheTeamCalendar() {
+            // Given a meeting of a team calendar whose organizer was then made a viewer of it
+            ownerOrganizesATeamMeeting();
+            grantTeamCalendar(owner, "dav:read");
+            grantTeamCalendar(otherUser, "dav:read-write");
+            CalendarURL instance = teamCalendarInstanceOf(otherUser);
+
+            // When another member asks for a token of it
+            // Then the request is forbidden
+            given(otherUserSpecification)
+                .body("""
+                    { "right": "VIEW" }
+                    """)
+            .when()
+                .post("/api/events/" + instance.base().value() + "/" + instance.calendarId().value() + "/" + teamEventId + "/eventTokens")
+            .then()
+                .statusCode(HttpStatus.SC_FORBIDDEN);
+        }
+
+        @Test
+        void shouldCreateATokenWhenAViewerAsksForATokenOfAPrivateMeeting() {
+            // Given a private meeting of a team calendar, which another user reads as a viewer of it
+            ownerOrganizesATeamMeeting("ORGANIZER;CN=Owner:mailto:" + owner.username().asString() + "\nCLASS:PRIVATE\n");
+            grantTeamCalendar(otherUser, "dav:read");
+            CalendarURL instance = teamCalendarInstanceOf(otherUser);
+
+            // When the viewer asks for a token of it
+            // Then the token is created: the members of a team calendar read its private events in full
+            given(otherUserSpecification)
+                .body("""
+                    { "right": "VIEW" }
+                    """)
+            .when()
+                .post("/api/events/" + instance.base().value() + "/" + instance.calendarId().value() + "/" + teamEventId + "/eventTokens")
+            .then()
+                .statusCode(HttpStatus.SC_CREATED);
+        }
+
+        @Test
+        void shouldCreateATokenThroughASubscriptionToTheTeamCalendar() {
+            // Given a meeting of a team calendar, which a member subscribed to
+            ownerOrganizesATeamMeeting();
+            grantTeamCalendar(otherUser, "dav:read");
+            CalendarURL subscription = subscribeToTeamCalendar(otherUser);
+
+            // When the member creates a token through its subscription
+            // Then the token is created
+            given(otherUserSpecification)
+                .body("""
+                    { "right": "VIEW" }
+                    """)
+            .when()
+                .post("/api/events/" + subscription.base().value() + "/" + subscription.calendarId().value() + "/" + teamEventId + "/eventTokens")
+            .then()
+                .statusCode(HttpStatus.SC_CREATED);
+        }
+
+        @Test
+        void shouldReturn403WhenAMemberAsksForATokenOfAPrivateMeetingThroughASubscription() {
+            // Given a private meeting of a team calendar, which a member subscribed to
+            ownerOrganizesATeamMeeting("ORGANIZER;CN=Owner:mailto:" + owner.username().asString() + "\nCLASS:PRIVATE\n");
+            grantTeamCalendar(otherUser, "dav:read");
+            CalendarURL subscription = subscribeToTeamCalendar(otherUser);
+
+            // When the member asks for a token of it through its subscription, which only shows its time slot
+            // Then the request is forbidden
+            given(otherUserSpecification)
+                .body("""
+                    { "right": "VIEW" }
+                    """)
+            .when()
+                .post("/api/events/" + subscription.base().value() + "/" + subscription.calendarId().value() + "/" + teamEventId + "/eventTokens")
             .then()
                 .statusCode(HttpStatus.SC_FORBIDDEN);
         }
