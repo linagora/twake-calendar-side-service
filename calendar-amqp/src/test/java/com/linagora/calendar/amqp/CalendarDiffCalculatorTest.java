@@ -1503,4 +1503,77 @@ class CalendarDiffCalculatorTest {
         assertThat(diffs).singleElement()
             .satisfies(diff -> assertThat(diff.isNewEvent()).isTrue());
     }
+
+    @Test
+    void dateTimeChangesShouldReportTheTzidOfAnEmbeddedVTimezone() {
+        // Given: an event whose time zone comes from an embedded VTIMEZONE, which ical4j reads as a zone
+        // with a generated id
+        String oldIcs = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            PRODID:-//Test//Test//EN
+            METHOD:REQUEST
+            BEGIN:VTIMEZONE
+            TZID:Asia/Ho_Chi_Minh
+            BEGIN:STANDARD
+            TZOFFSETFROM:+0700
+            TZOFFSETTO:+0700
+            TZNAME:ICT
+            DTSTART:19700101T000000
+            END:STANDARD
+            END:VTIMEZONE
+            BEGIN:VEVENT
+            UID:uid-embedded-vtimezone@test
+            DTSTART;TZID=Asia/Ho_Chi_Minh:20260411T100000
+            DTEND;TZID=Asia/Ho_Chi_Minh:20260411T110000
+            SUMMARY:Sprint planning
+            SEQUENCE:1
+            ATTENDEE:mailto:bob@example.com
+            ORGANIZER:mailto:alice@example.com
+            END:VEVENT
+            END:VCALENDAR
+            """;
+        String newIcs = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            PRODID:-//Test//Test//EN
+            METHOD:REQUEST
+            BEGIN:VTIMEZONE
+            TZID:Asia/Ho_Chi_Minh
+            BEGIN:STANDARD
+            TZOFFSETFROM:+0700
+            TZOFFSETTO:+0700
+            TZNAME:ICT
+            DTSTART:19700101T000000
+            END:STANDARD
+            END:VTIMEZONE
+            BEGIN:VEVENT
+            UID:uid-embedded-vtimezone@test
+            DTSTART;TZID=Asia/Ho_Chi_Minh:20260411T150000
+            DTEND;TZID=Asia/Ho_Chi_Minh:20260411T160000
+            SUMMARY:Sprint planning
+            SEQUENCE:1
+            ATTENDEE:mailto:bob@example.com
+            ORGANIZER:mailto:alice@example.com
+            END:VEVENT
+            END:VCALENDAR
+            """;
+
+        List<EventDiff> diffs = CalendarDiffCalculator.calculate(RECIPIENT, parse(newIcs), parse(oldIcs));
+
+        // Then: the changes name the zone by its TZID, not by the ical4j generated id
+        assertThat(diffs).singleElement()
+            .satisfies(diff -> assertThatJson(diff.serializeChanges().orElseThrow().toString())
+                .isEqualTo("""
+                    {
+                        "dtstart": {
+                            "previous": {"isAllDay": false, "date": "2026-04-11 10:00:00.000000", "timezone_type": 3, "timezone": "Asia/Ho_Chi_Minh"},
+                            "current": {"isAllDay": false, "date": "2026-04-11 15:00:00.000000", "timezone_type": 3, "timezone": "Asia/Ho_Chi_Minh"}
+                        },
+                        "dtend": {
+                            "previous": {"isAllDay": false, "date": "2026-04-11 11:00:00.000000", "timezone_type": 3, "timezone": "Asia/Ho_Chi_Minh"},
+                            "current": {"isAllDay": false, "date": "2026-04-11 16:00:00.000000", "timezone_type": 3, "timezone": "Asia/Ho_Chi_Minh"}
+                        }
+                    }"""));
+    }
 }
