@@ -31,18 +31,21 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.apache.james.core.MailAddress;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.linagora.calendar.api.CalendarUtil;
+import com.linagora.calendar.dav.CalendarEventUpdatePatch.AddAttendeePatch;
 import com.linagora.calendar.dav.CalendarEventUpdatePatch.AttendeePartStatusUpdatePatch;
 
 import net.fortuna.ical4j.model.Calendar;
 import net.fortuna.ical4j.model.Component;
 import net.fortuna.ical4j.model.Parameter;
 import net.fortuna.ical4j.model.component.VEvent;
+import net.fortuna.ical4j.model.parameter.Cn;
 import net.fortuna.ical4j.model.parameter.PartStat;
 import net.fortuna.ical4j.model.property.Attendee;
 
@@ -73,6 +76,29 @@ public class CalendarEventModifierTest {
             SEQUENCE:2
             END:VEVENT
             END:VCALENDAR""".formatted(START_DATE_SAMPLE_VALUE, END_DATE_SAMPLE_VALUE).getBytes(StandardCharsets.UTF_8));
+
+    @Nested
+    class AddAttendeePatchTest {
+
+        @Test
+        void shouldNotLetTheDisplayNameInjectPropertiesInTheEvent() throws Exception {
+            // Given a display name holding a lone CR followed by a property
+            AddAttendeePatch patch = new AddAttendeePatch(new MailAddress("cedric@example.com"), Optional.of("Cedric\rX-INJECTED:1"), PartStat.NEEDS_ACTION);
+
+            // When the attendee is added and the event written then read back
+            Calendar updated = CalendarEventModifier.of(patch).apply(SAMPLE_CALENDAR);
+            VEvent vEvent = CalendarUtil.parseIcs(updated.toString().getBytes(StandardCharsets.UTF_8))
+                .<VEvent>getComponent(Component.VEVENT).orElseThrow();
+
+            // Then the attendee keeps the whole display name and no property was injected
+            Attendee attendee = vEvent.getAttendees().stream()
+                .filter(candidate -> candidate.getCalAddress().toASCIIString().equals("mailto:cedric@example.com"))
+                .findFirst()
+                .orElseThrow();
+            assertThat(attendee.<Cn>getParameter(Parameter.CN).map(Cn::getValue)).contains("Cedric X-INJECTED:1");
+            assertThat(vEvent.getProperty("X-INJECTED")).isEmpty();
+        }
+    }
 
     @Nested
     class AttendeePartStatusPatchTest {

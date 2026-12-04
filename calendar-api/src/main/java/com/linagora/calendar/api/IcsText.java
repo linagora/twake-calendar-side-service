@@ -33,6 +33,8 @@ import com.google.common.base.CharMatcher;
 public final class IcsText {
     private static final CharMatcher TEXT_FORBIDDEN_CHARACTERS = CharMatcher.javaIsoControl().and(CharMatcher.noneOf("\n\t"));
     private static final Pattern UNPAIRED_SURROGATE = Pattern.compile("\\p{Cs}");
+    private static final CharMatcher PARAMETER_FORBIDDEN_CHARACTERS = CharMatcher.javaIsoControl().or(CharMatcher.anyOf("\"\\^"));
+    private static final CharMatcher PARAMETER_FORBIDDEN_LEADING_CHARACTERS = CharMatcher.whitespace().or(CharMatcher.is('='));
 
     /**
      * Line breaks become LF, which ical4j escapes; other control characters but HTAB are dropped, as are unpaired
@@ -52,6 +54,21 @@ public final class IcsText {
         return Optional.ofNullable(value)
             .map(CharMatcher.javaIsoControl()::removeFrom)
             .map(IcsText::withoutUnpairedSurrogates);
+    }
+
+    /**
+     * For parameter values, such as a CN: they are written verbatim, and a quoted value cannot hold a DQUOTE (RFC 5545
+     * 3.1). Control characters, a lone CR included, become spaces. Backslashes are dropped too: ical4j reads them as
+     * escapes inside quoted values, so a trailing one swallows the next line. Carets are dropped too: ical4j decodes
+     * the RFC 6868 form ^^n it writes for ^n into a caret and a line break. Leading '=' are dropped as well: ical4j
+     * reads CN==Bob:mailto:x back as an empty CN and a "Bob:mailto:x" value. Empty when nothing but blanks is left.
+     */
+    public static Optional<String> sanitizeParameter(String value) {
+        return Optional.ofNullable(value)
+            .map(IcsText::withoutUnpairedSurrogates)
+            .map(text -> PARAMETER_FORBIDDEN_CHARACTERS.replaceFrom(text, ' '))
+            .map(PARAMETER_FORBIDDEN_LEADING_CHARACTERS::trimLeadingFrom)
+            .filter(text -> !text.isBlank());
     }
 
     /**
