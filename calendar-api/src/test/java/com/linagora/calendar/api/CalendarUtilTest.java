@@ -1112,6 +1112,10 @@ class CalendarUtilTest {
         "FMTTYPE=E/ | E/",
         "FMTTYPE=a/b/ | a/b/",
         "FMTTYPE=x | x",
+        "FMTTYPE=\"a;b\" | a;b",
+        "FMTTYPE=\"e^'x\" | e\"x",
+        "FMTTYPE=\"^'a^'\" | \"a\"",
+        "FMTTYPE=^' | \"",
         "FMTTYPE=\"a/b/c\" | a/b/c"})
     void parseIcsShouldKeepAnFmtTypeAsWritten(String parameters, String expected) {
         Calendar calendar = CalendarUtil.parseIcs(icsWithEventProperty("ATTACH;" + parameters.strip() + ":https://example.org/f"));
@@ -1125,6 +1129,34 @@ class CalendarUtilTest {
                 .isEqualTo(expected.strip());
             softly.assertThat(firstEventProperty(CalendarUtil.copyOf(calendar), Property.ATTACH).getParameter(Parameter.FMTTYPE).get().getValue())
                 .isEqualTo(expected.strip());
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "FMTTYPE=\";\"",
+        "FMTTYPE=\"2;5\"",
+        "FMTTYPE=\"a:b\"",
+        "FMTTYPE=\"a,b\"",
+        "FMTTYPE=\"e^'x\"",
+        "FMTTYPE=\"^'\"",
+        "FMTTYPE=^'",
+        "FMTTYPE=\"^'a^'\"",
+        "FMTTYPE=\"^'a/b^'\"",
+        "FMTTYPE=\"x;X-FILENAME=other.exe\"",
+        "FMTTYPE=\"x;ENCODING=BASE64\""})
+    void parseIcsShouldReadBackANonMediaTypeFmtTypeItWrites(String parameter) {
+        Calendar calendar = CalendarUtil.parseIcs(icsWithEventProperty("ATTACH;VALUE=URI;" + parameter + ":https://example.org/f"));
+        Property attach = firstEventProperty(calendar, Property.ATTACH);
+
+        Calendar readBack = CalendarUtil.parseIcs(calendar.toString());
+        Property readBackAttach = firstEventProperty(readBack, Property.ATTACH);
+
+        assertSoftly(softly -> {
+            softly.assertThat(readBackAttach.getValue()).isEqualTo("https://example.org/f");
+            softly.assertThat(readBackAttach.getParameter(Parameter.FMTTYPE).map(Parameter::getValue))
+                .isEqualTo(attach.getParameter(Parameter.FMTTYPE).map(Parameter::getValue));
+            softly.assertThat(readBackAttach.getParameterList().getAll()).hasSize(attach.getParameterList().getAll().size());
         });
     }
 

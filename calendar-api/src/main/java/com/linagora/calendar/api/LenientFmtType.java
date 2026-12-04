@@ -21,6 +21,7 @@ package com.linagora.calendar.api;
 import java.util.regex.Pattern;
 
 import net.fortuna.ical4j.model.Content;
+import net.fortuna.ical4j.model.Encodable;
 import net.fortuna.ical4j.model.Parameter;
 import net.fortuna.ical4j.model.ParameterFactory;
 import net.fortuna.ical4j.model.parameter.FmtType;
@@ -32,8 +33,11 @@ import net.fortuna.ical4j.util.Strings;
  * <p>ical4j's {@link FmtType} keeps the first two parts of the value split on {@code /}: {@code a/b/c} becomes
  * {@code a/b}, and {@code //x} becomes {@code /}, which the same constructor then fails to read back. Such a value is
  * held by a plain parameter instead, written back as read; a {@code type/subtype} value is still an {@link FmtType}.
+ *
+ * <p>Like {@link FmtType}, it is {@link Encodable}: ical4j quotes a value holding {@code ;}, {@code :} or {@code ,}
+ * and writes a {@code "} as {@code ^'} (RFC 6868), so the value written is read back as the same single parameter.
  */
-public final class LenientFmtType extends Parameter {
+public final class LenientFmtType extends Parameter implements Encodable {
 
     public static class Factory extends Content.Factory implements ParameterFactory<Parameter> {
         private static final long serialVersionUID = 1L;
