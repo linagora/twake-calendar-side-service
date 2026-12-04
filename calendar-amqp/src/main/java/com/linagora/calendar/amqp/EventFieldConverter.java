@@ -274,7 +274,14 @@ public class EventFieldConverter {
         }
     }
 
+    /**
+     * As {@link EventParseUtils#getEndTime}, which the reindexing uses: DURATION only tells the end of an event without
+     * DTEND. RFC 5545 forbids both in one VEVENT, but the CalDAV server stores such an event.
+     */
     private static Optional<Instant> calculateEndTimeFromDuration(List<EventProperty> eventProperties) {
+        if (findPropertyByName(eventProperties, EventProperty.DTEND_PROPERTY).isPresent()) {
+            return Optional.empty();
+        }
         return findPropertyByName(eventProperties, EventProperty.DTSTART_PROPERTY)
             .flatMap(dtStartProperty -> findPropertyByName(eventProperties, EventProperty.DURATION_PROPERTY)
                 .flatMap(durationProperty -> endTime((DateProperty) dtStartProperty, (EventProperty.DurationProperty) durationProperty)));

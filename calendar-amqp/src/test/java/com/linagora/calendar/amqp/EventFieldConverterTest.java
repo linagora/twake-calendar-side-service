@@ -2102,4 +2102,29 @@ public class EventFieldConverterTest {
 
         assertThat(live.description()).isNull();
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"""
+        ["dtend", {}, "date-time", "2025-04-02T11:00:00Z"],
+        ["duration", {}, "duration", "PT5H"]""", """
+        ["duration", {}, "duration", "PT5H"],
+        ["dtend", {}, "date-time", "2025-04-02T11:00:00Z"]"""})
+    void dtEndShouldWinOverDuration(String endProperties) {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstart", {}, "date-time", "2025-04-02T10:00:00Z"],%s], []]""".formatted(endProperties));
+        EventFields reindexed = reindexed("""
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART:20250402T100000Z
+            DTEND:20250402T110000Z
+            DURATION:PT5H
+            END:VEVENT
+            """);
+
+        assertSoftly(softly -> {
+            softly.assertThat(live.end()).isEqualTo(Instant.parse("2025-04-02T11:00:00Z"));
+            softly.assertThat(live.end()).isEqualTo(reindexed.end());
+        });
+    }
 }
