@@ -394,3 +394,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (PR fixing the twake-qa fuzzing scenario 33 findings), to be confirmed by Benoit Tellier (maintainer).
 - Why: ical4j removes the quotes of a value after decoding its RFC 6868 escapes, also from an unquoted value: the ICS an import wrote, and every later parse of the stored event, failed with a `StringIndexOutOfBoundsException`. Fixing the reading also covers events already stored that way. ical4j still misreads a literal `^'` written as `^^'`; not addressed.
 - Scope: `calendar-api` `ParameterBackslashes`, hence every ICS the side service reads.
+
+## 2026-12-04, [Tech] An offloaded attachment keeps a file name holding double quotes; one ical4j cannot write back is refused
+
+- Decision: the Drive offload of an imported inline ATTACH writes back the X-FILENAME of the uploaded file exactly, double quotes included (the name is quoted before ical4j's `XParameter`, which removes the outer quotes of its value). Before any upload it refuses (`IllegalArgumentException`, the event is a failed import item) a name holding `^'` or `^n`, which ical4j cannot write in a form it reads back.
+- Decided by: agent (PR fixing the twake-qa fuzzing scenario 33 findings), to be confirmed by Benoit Tellier (maintainer).
+- Why: a name `"` failed after its upload, leaving an orphan file in the user's Drive, and a name `"x"` was written back as `x`. Keeping the quote rather than refusing it keeps the import rules aligned with `POST /api/attachments`, which accepts it; the parse fix of the same day reads the `^'` ical4j writes for it.
+- Scope: `calendar-rest-api` `ImportAttachmentOffloader`.

@@ -27,9 +27,11 @@ import java.util.stream.Stream;
 
 import jakarta.inject.Inject;
 
+import org.apache.commons.lang3.Strings;
 import org.apache.james.core.Username;
 import org.apache.james.mailbox.model.ContentType;
 
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.CharMatcher;
 import com.google.common.base.Preconditions;
 import com.linagora.calendar.dav.importer.EventToImport;
@@ -63,6 +65,8 @@ public final class ImportAttachmentOffloader implements ImportIcsRewriter {
     private static final Pattern MIME_TYPE = Pattern.compile("[a-zA-Z0-9!#$&^_.+-]+/[a-zA-Z0-9!#$&^_.+-]+");
     private static final CharMatcher INVALID_FILENAME_CHARS = CharMatcher.javaIsoControl().or(CharMatcher.anyOf("/\\"));
     private static final String X_FILENAME = "X-FILENAME";
+    private static final String QUOTE = "\"";
+    private static final String[] ICAL4J_MISREAD_SEQUENCES = {"^'", "^n"};
 
     private final AttachmentStore attachmentStore;
 
@@ -134,17 +138,27 @@ public final class ImportAttachmentOffloader implements ImportIcsRewriter {
         String mimeType = property.getParameter(Parameter.FMTTYPE).map(Parameter::getValue)
             .orElse("application/octet-stream");
 
-        Preconditions.checkArgument(!filename.isBlank()
-                && filename.getBytes(UTF_8).length <= MAX_FILENAME_BYTES
-                && INVALID_FILENAME_CHARS.matchesNoneOf(filename)
-                && !filename.equals(".")
-                && !filename.equals(".."),
-            "Invalid embedded calendar attachment filename");
+        Preconditions.checkArgument(isValidFilename(filename), "Invalid embedded calendar attachment filename");
         Preconditions.checkArgument(MIME_TYPE.matcher(mimeType).matches(), "Invalid embedded calendar attachment MIME type");
         ByteBuffer binary = property.getBinary();
         Preconditions.checkArgument(binary != null && binary.remaining() <= MAX_ATTACHMENT_BYTES,
             "Invalid or oversized embedded calendar attachment");
         return new EmbeddedAttachment(component, property, filename, ContentType.of(mimeType), binary.asReadOnlyBuffer());
+    }
+
+    /**
+     * Besides the rules of a file name, the X-FILENAME written back must read as the name of the uploaded file: ical4j
+     * decodes the RFC 6868 escapes {@code ^'} and {@code ^n} before {@code ^^}, so it cannot write a name holding
+     * {@code ^'} or {@code ^n} in a way it reads back.
+     */
+    @VisibleForTesting
+    static boolean isValidFilename(String filename) {
+        return !filename.isBlank()
+            && filename.getBytes(UTF_8).length <= MAX_FILENAME_BYTES
+            && INVALID_FILENAME_CHARS.matchesNoneOf(filename)
+            && !filename.equals(".")
+            && !filename.equals("..")
+            && !Strings.CS.containsAny(filename, ICAL4J_MISREAD_SEQUENCES);
     }
 
     private record EmbeddedAttachment(Component component,
@@ -166,7 +180,8 @@ public final class ImportAttachmentOffloader implements ImportIcsRewriter {
             ParameterList parameters = new ParameterList(List.of(
                 Value.URI,
                 new FmtType(contentType.asString()),
-                new XParameter(X_FILENAME, filename)));
+                // XParameter removes the quotes its value starts and ends with, as the parser hands it quoted values
+                new XParameter(X_FILENAME, QUOTE + filename + QUOTE)));
             Attach replacement = new Attach(parameters, uri.value());
             component.remove(property);
             component.add(replacement);
