@@ -32,12 +32,11 @@ import org.apache.james.util.DurationParser;
 import com.google.common.base.CharMatcher;
 import com.google.common.base.Preconditions;
 
-public record TDriveConfiguration(boolean enabled, Optional<String> localPartDomain, String tokenUrlTemplate,
+public record TDriveConfiguration(boolean enabled, String tokenUrlTemplate,
                                   String issuerToken, String folderName,
                                   String publicUrlTemplate, Duration timeout, boolean trustAllSslCerts,
                                   Optional<ClouderyLookup> clouderyLookup, InstanceResolver instanceResolver) {
     public static final String ENABLED_PROPERTY = "twp.drive.enabled";
-    private static final String LOCAL_PART_DOMAIN_PROPERTY = "twp.drive.local-part.domain";
     private static final String INSTANCE_RESOLVER_PROPERTY = "twp.drive.instance.resolver";
     private static final String TOKEN_URL_TEMPLATE_PROPERTY = "twp.drive.token.url.template";
     private static final String ISSUER_TOKEN_PROPERTY = "twp.drive.issuer.token";
@@ -48,7 +47,7 @@ public record TDriveConfiguration(boolean enabled, Optional<String> localPartDom
     public static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(10);
     public static final String DEFAULT_FOLDER = "Calendar attachments";
 
-    private static final TDriveConfiguration DISABLED = new TDriveConfiguration(false, Optional.empty(), null, null,
+    private static final TDriveConfiguration DISABLED = new TDriveConfiguration(false, null, null,
         DEFAULT_FOLDER, null, DEFAULT_TIMEOUT, false, Optional.empty(), InstanceResolver.CLOUDERY);
     private static final CharMatcher INVALID_NAME_CHARACTERS = CharMatcher.javaIsoControl().or(CharMatcher.anyOf("/\\"));
     private static final String HOSTNAME_LABEL = "[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?";
@@ -56,16 +55,10 @@ public record TDriveConfiguration(boolean enabled, Optional<String> localPartDom
     private static final int MAX_HOSTNAME_LENGTH = 253;
 
     public enum InstanceResolver {
-        LOCAL_PART, CLOUDERY, LDAP
+        CLOUDERY, LDAP
     }
 
     public TDriveConfiguration {
-        if (enabled && instanceResolver == InstanceResolver.LOCAL_PART) {
-            localPartDomain.ifPresent(domain -> Preconditions.checkArgument(validHostname(domain),
-                "%s must be a hostname without scheme, port or path", LOCAL_PART_DOMAIN_PROPERTY));
-        } else {
-            localPartDomain = Optional.empty();
-        }
         if (enabled) {
             TDriveEndpointValidation.validateServiceUrlTemplate(tokenUrlTemplate, TOKEN_URL_TEMPLATE_PROPERTY);
             TDriveEndpointValidation.validatePublicUrlTemplate(publicUrlTemplate, PUBLIC_URL_TEMPLATE_PROPERTY);
@@ -88,15 +81,13 @@ public record TDriveConfiguration(boolean enabled, Optional<String> localPartDom
     // Installing TDriveModule explicitly (including a builder override) enables the integration.
     static TDriveConfiguration enabled(Configuration properties) {
         InstanceResolver resolver = switch (properties.getString(INSTANCE_RESOLVER_PROPERTY, "cloudery")) {
-            case "local-part" -> InstanceResolver.LOCAL_PART;
             case "cloudery" -> InstanceResolver.CLOUDERY;
             case "ldap" -> InstanceResolver.LDAP;
-            default -> throw new IllegalArgumentException("twp.drive.instance.resolver must be local-part, cloudery or ldap");
+            case "local-part" -> throw new IllegalArgumentException("twp.drive.instance.resolver=local-part was removed: "
+                + "it guessed Drive hostnames from the email, use cloudery or ldap instead");
+            default -> throw new IllegalArgumentException("twp.drive.instance.resolver must be cloudery or ldap");
         };
         return new TDriveConfiguration(true,
-            resolver == InstanceResolver.LOCAL_PART
-                ? Optional.ofNullable(properties.getString(LOCAL_PART_DOMAIN_PROPERTY)).filter(StringUtils::isNotBlank)
-                : Optional.empty(),
             required(properties, TOKEN_URL_TEMPLATE_PROPERTY),
             required(properties, ISSUER_TOKEN_PROPERTY),
             properties.getString(FOLDER_NAME_PROPERTY, DEFAULT_FOLDER),

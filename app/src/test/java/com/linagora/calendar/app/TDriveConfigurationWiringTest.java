@@ -25,9 +25,7 @@ import static org.mockito.Mockito.mock;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Optional;
 
-import org.apache.james.core.Username;
 import org.apache.james.jmap.http.AuthenticationStrategy;
 import org.apache.james.jmap.http.Authenticator;
 import org.apache.james.metrics.api.MetricFactory;
@@ -50,10 +48,11 @@ import com.linagora.calendar.saas.drive.api.AttachmentStore;
 import com.linagora.calendar.saas.drive.configuration.TDriveConfiguration;
 import com.linagora.calendar.saas.drive.configuration.TDriveModule;
 import com.linagora.calendar.saas.drive.tdrive.ClouderyTDriveInstanceResolver;
-import com.linagora.calendar.saas.drive.tdrive.LocalPartTDriveInstanceResolver;
 import com.linagora.calendar.saas.drive.tdrive.TDriveAttachmentStore;
 import com.linagora.calendar.saas.drive.tdrive.TDriveInstanceResolver;
 import com.linagora.calendar.storage.FileUploadConfiguration;
+
+import reactor.core.publisher.Mono;
 
 class TDriveConfigurationWiringTest {
     @TempDir
@@ -107,30 +106,26 @@ class TDriveConfigurationWiringTest {
     void shouldReadDriveConfigurationInTheEnabledModuleAndBindSingleton() throws IOException {
         TwakeCalendarConfiguration application = configuration("""
             twp.drive.enabled=true
-            twp.drive.instance.resolver=local-part
-            twp.drive.local-part.domain=example.com
             twp.drive.token.url.template=https://manager.example.com/api/public/instances/{fqdn}/token
             twp.drive.issuer.token=example-partner-token
             twp.drive.public.url.template=https://{instanceLabel}-drive.{instanceSuffix}/public?sharecode={sharecode}#/
+            twp.drive.lookup.url=https://manager.example.com/api/v2/instances
+            twp.drive.lookup.token=example-lookup-token
             """);
 
         Injector injector = injector(application);
-        TDriveConfiguration driveConfiguration = injector.getInstance(TDriveConfiguration.class);
         AttachmentStore client = injector.getInstance(AttachmentStore.class);
 
         assertThat(application.tdriveEnabled()).isTrue();
         assertThat(injector.getInstance(ImportIcsRewriter.class)).isInstanceOf(ImportAttachmentOffloader.class);
-        assertThat(driveConfiguration.localPartDomain()).contains("example.com");
-        TDriveInstanceResolver resolver = injector.getInstance(TDriveInstanceResolver.class);
-        assertThat(resolver).isInstanceOf(LocalPartTDriveInstanceResolver.class);
-        assertThat(resolver.resolve(Username.of("Alice.Smith@mail.example.net")).block()).isEqualTo("alicesmith.example.com");
+        assertThat(injector.getInstance(TDriveConfiguration.class)).isSameAs(injector.getInstance(TDriveConfiguration.class));
         assertThat(client)
             .isInstanceOf(TDriveAttachmentStore.class)
             .isSameAs(injector.getInstance(AttachmentStore.class));
     }
 
     @Test
-    void shouldResolveFromEmailWhenLocalPartDomainIsNotConfigured() throws IOException {
+    void shouldRejectRemovedLocalPartResolverDuringInjection() throws IOException {
         TwakeCalendarConfiguration application = configuration("""
             twp.drive.enabled=true
             twp.drive.instance.resolver=local-part
@@ -139,10 +134,8 @@ class TDriveConfigurationWiringTest {
             twp.drive.public.url.template=https://{instanceLabel}-drive.{instanceSuffix}/public?sharecode={sharecode}#/
             """);
 
-        Injector injector = injector(application);
-        assertThat(injector.getInstance(TDriveConfiguration.class).localPartDomain()).isEmpty();
-        assertThat(injector.getInstance(TDriveInstanceResolver.class).resolve(Username.of("Alice.Smith@mail.example.net")).block())
-            .isEqualTo("alicesmith.mail.example.net");
+        assertThatThrownBy(() -> injector(application))
+            .hasMessageContaining("twp.drive.instance.resolver=local-part was removed");
     }
 
     @Test
@@ -176,7 +169,7 @@ class TDriveConfigurationWiringTest {
             twp.drive.lookup.token=example-lookup-token
             """);
         TDriveConfiguration drive = injector(application).getInstance(TDriveConfiguration.class);
-        TDriveInstanceResolver override = new LocalPartTDriveInstanceResolver(Optional.of("example.com"));
+        TDriveInstanceResolver override = username -> Mono.just("alice.example.com");
 
         Injector injector = Guice.createInjector(Stage.PRODUCTION, Modules.override(new TDriveModule())
             .with(binder -> {
@@ -206,7 +199,7 @@ class TDriveConfigurationWiringTest {
     void shouldIgnoreInvalidDrivePropertiesWhenDisabled() throws IOException {
         TwakeCalendarConfiguration application = configuration("""
             twp.drive.enabled=false
-            twp.drive.local-part.domain=invalid
+            twp.drive.instance.resolver=local-part
             twp.drive.timeout=invalid
             """);
 

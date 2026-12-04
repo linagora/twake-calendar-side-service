@@ -32,7 +32,6 @@ import com.google.inject.multibindings.OptionalBinder;
 import com.linagora.calendar.saas.drive.api.AttachmentStore;
 import com.linagora.calendar.saas.drive.tdrive.ClouderyTDriveInstanceResolver;
 import com.linagora.calendar.saas.drive.tdrive.LdapTDriveInstanceResolver;
-import com.linagora.calendar.saas.drive.tdrive.LocalPartTDriveInstanceResolver;
 import com.linagora.calendar.saas.drive.tdrive.TDriveAttachmentStore;
 import com.linagora.calendar.saas.drive.tdrive.TDriveInstanceResolver;
 import com.unboundid.ldap.sdk.LDAPConnectionPool;
@@ -63,7 +62,6 @@ public final class TDriveModule extends AbstractModule {
                                                  Optional<LdapRepositoryConfiguration> ldapConfiguration,
                                                  Optional<LDAPConnectionPool> ldapConnectionPool) {
         return switch (configuration.instanceResolver()) {
-            case LOCAL_PART -> new LocalPartTDriveInstanceResolver(configuration.localPartDomain());
             case CLOUDERY -> new ClouderyTDriveInstanceResolver(
                 configuration.clouderyLookup().orElseThrow(() -> new IllegalArgumentException("Cloudery lookup configuration is required")),
                 configuration.timeout(), configuration.trustAllSslCerts());

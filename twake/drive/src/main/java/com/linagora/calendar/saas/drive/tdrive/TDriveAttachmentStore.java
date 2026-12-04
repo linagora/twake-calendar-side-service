@@ -77,7 +77,7 @@ public final class TDriveAttachmentStore implements AttachmentStore {
         return Mono.defer(() -> {
             validate(attachment, username);
             return instanceResolver.resolve(username)
-                .map(hostname -> PlatformFqdn.from(hostname, configuration.localPartDomain()))
+                .map(PlatformFqdn::from)
                 .flatMap(fqdn -> uploadToInstance(fqdn, attachment))
                 .onErrorMap(AttachmentStorageException.class, error -> new AttachmentStorageException(error.reason(), error.status(),
                     error.getMessage() + " for user " + username.asString(), error));
@@ -160,8 +160,7 @@ public final class TDriveAttachmentStore implements AttachmentStore {
     }
 
     private AttachmentUri publicUri(PlatformFqdn fqdn, ShareCode code) {
-        String suffix = configuration.localPartDomain()
-            .orElseGet(() -> StringUtils.substringAfter(fqdn.value(), '.'));
+        String suffix = StringUtils.substringAfter(fqdn.value(), '.');
         String label = fqdn.value().substring(0, fqdn.value().length() - suffix.length() - 1);
         return new AttachmentUri(URI.create(configuration.publicUrlTemplate()
             .replace("{fqdn}", fqdn.value())

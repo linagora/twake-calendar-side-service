@@ -53,12 +53,9 @@ import reactor.core.publisher.Mono;
 
 final class TDriveApiClient {
     record PlatformFqdn(String value) {
-        static PlatformFqdn from(String hostname, Optional<String> localPartDomain) {
-            if (!TDriveConfiguration.validHostname(hostname)
-                    || !localPartDomain.map(domain -> Strings.CI.endsWith(hostname, "." + domain))
-                        .orElseGet(() -> hostname.contains(".") && InternetDomainName.isValid(hostname))) {
-                throw new AttachmentStorageException(Reason.INVALID_ATTACHMENT,
-                    "Resolved Drive instance must be a valid hostname and match the configured domain when present");
+        static PlatformFqdn from(String hostname) {
+            if (!TDriveConfiguration.validHostname(hostname) || !hostname.contains(".") || !InternetDomainName.isValid(hostname)) {
+                throw new AttachmentStorageException(Reason.INVALID_ATTACHMENT, "Resolved Drive instance must be a valid hostname");
             }
             return new PlatformFqdn(hostname);
         }

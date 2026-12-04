@@ -61,7 +61,6 @@ import com.linagora.calendar.restapi.RestApiConfiguration;
 import com.linagora.calendar.restapi.RestApiServerProbe;
 import com.linagora.calendar.saas.drive.configuration.TDriveConfiguration;
 import com.linagora.calendar.saas.drive.configuration.TDriveConfiguration.InstanceResolver;
-import com.linagora.calendar.saas.drive.tdrive.LocalPartTDriveInstanceResolver;
 import com.linagora.calendar.saas.drive.tdrive.TDriveAttachmentStore;
 import com.linagora.calendar.storage.FileUploadConfiguration;
 
@@ -74,6 +73,7 @@ import io.restassured.config.RestAssuredConfig;
 import io.restassured.http.ContentType;
 import io.restassured.response.Response;
 import io.restassured.specification.RequestSpecification;
+import reactor.core.publisher.Mono;
 
 class AttachmentUploadRouteTest {
     private static final String DOMAIN = "example.com";
@@ -85,7 +85,7 @@ class AttachmentUploadRouteTest {
     private static final int MAX_FILE_SIZE = 1024; // 1 KiB
     private static final byte[] CONTENT = Arrays.copyOf(new byte[] {0, 1, 2, 10, 13, 127, (byte) 128, (byte) 255, 3, 4, 5, 6}, MAX_FILE_SIZE);
     private static final String UPLOAD_PATH = "/api/attachments";
-    private static final String DRIVE_DOMAIN = "drive.example.com";
+    private static final String DRIVE_INSTANCE = "alicesmith.drive.example.com";
     private static final String TOKEN_PATH = "/instances/alicesmith.drive.example.com/token";
     private static final String FILE_PATH = "/alicesmith.drive.example.com/files/folder-id";
     private static final String PERMISSION_PATH = "/alicesmith.drive.example.com/permissions";
@@ -119,15 +119,15 @@ class AttachmentUploadRouteTest {
             binder -> {
                 if (enabled) {
                     String baseUrl = "http://localhost:" + drive.getLocalPort();
-                    TDriveConfiguration configuration = new TDriveConfiguration(true, Optional.of(DRIVE_DOMAIN),
+                    TDriveConfiguration configuration = new TDriveConfiguration(true,
                         baseUrl + "/instances/{fqdn}/token",
                         "partner-secret",
                         "Calendar attachments",
                         "https://{instanceLabel}-drive.{instanceSuffix}/public?sharecode={sharecode}#/",
-                        Duration.ofSeconds(2), false, Optional.empty(), InstanceResolver.LOCAL_PART);
+                        Duration.ofSeconds(2), false, Optional.empty(), InstanceResolver.LDAP);
                     binder.bind(TDriveConfiguration.class).toInstance(configuration);
                     binder.bind(TDriveAttachmentStore.class).toInstance(new TDriveAttachmentStore(configuration,
-                        new LocalPartTDriveInstanceResolver(configuration.localPartDomain()), uri -> URI.create(baseUrl + "/" + uri.getHost())));
+                        username -> Mono.just(DRIVE_INSTANCE), uri -> URI.create(baseUrl + "/" + uri.getHost())));
                 } else {
                     binder.bind(RestApiConfiguration.class).toInstance(basicAuthConfiguration());
                 }

@@ -23,30 +23,26 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
-import java.util.Optional;
 import java.util.stream.Stream;
 
 import org.apache.commons.configuration2.BaseConfiguration;
-import org.apache.james.core.Username;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import com.linagora.calendar.saas.drive.api.AttachmentStorageException;
-import com.linagora.calendar.saas.drive.api.AttachmentStorageException.Reason;
 import com.linagora.calendar.saas.drive.configuration.TDriveConfiguration;
 import com.linagora.calendar.saas.drive.configuration.TDriveConfiguration.InstanceResolver;
-import com.linagora.calendar.saas.drive.tdrive.LocalPartTDriveInstanceResolver;
 import com.linagora.calendar.saas.drive.tdrive.TDriveAttachmentStore;
+
+import reactor.core.publisher.Mono;
 
 class TDriveConfigurationTest {
     private BaseConfiguration properties() {
         BaseConfiguration properties = new BaseConfiguration();
         properties.setProperty("twp.drive.enabled", true);
-        properties.setProperty("twp.drive.instance.resolver", "local-part");
-        properties.setProperty("twp.drive.local-part.domain", "example.com");
+        properties.setProperty("twp.drive.instance.resolver", "ldap");
         properties.setProperty("twp.drive.token.url.template", "https://broker.example.com/api/public/instances/{fqdn}/token");
         properties.setProperty("twp.drive.issuer.token", "secret-partner-token");
         properties.setProperty("twp.drive.public.url.template", "https://{instanceLabel}-drive.{instanceSuffix}/public?sharecode={sharecode}#/");
@@ -62,7 +58,7 @@ class TDriveConfigurationTest {
     void shouldIgnoreIrrelevantPropertiesWhenDisabled() {
         BaseConfiguration properties = properties();
         properties.setProperty("twp.drive.enabled", false);
-        properties.setProperty("twp.drive.local-part.domain", "invalid");
+        properties.setProperty("twp.drive.instance.resolver", "local-part");
         properties.setProperty("twp.drive.timeout", "invalid");
         assertThatCode(() -> TDriveConfiguration.from(properties))
             .doesNotThrowAnyException();
@@ -70,14 +66,13 @@ class TDriveConfigurationTest {
 
     @Test
     void shouldRefuseToConstructDisabledImplementation() {
-        assertThatThrownBy(() -> new TDriveAttachmentStore(TDriveConfiguration.from(new BaseConfiguration()), new LocalPartTDriveInstanceResolver(Optional.of("example.com"))))
+        assertThatThrownBy(() -> new TDriveAttachmentStore(TDriveConfiguration.from(new BaseConfiguration()), username -> Mono.just("alice.example.com")))
             .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("disabled");
     }
 
     @Test
     void shouldParseDefaults() {
         TDriveConfiguration configuration = TDriveConfiguration.from(properties());
-        assertThat(configuration.localPartDomain()).contains("example.com");
         assertThat(configuration.timeout()).isEqualTo(Duration.ofSeconds(10));
         assertThat(configuration.folderName()).isEqualTo("Calendar attachments");
         assertThat(configuration.trustAllSslCerts()).isFalse();
@@ -85,26 +80,21 @@ class TDriveConfigurationTest {
     }
 
     @Test
-    void shouldRejectDomainlessUserWhenLocalPartDomainIsNotConfigured() {
+    void shouldRejectRemovedLocalPartResolverWithMigrationHint() {
         BaseConfiguration properties = properties();
-        properties.clearProperty("twp.drive.local-part.domain");
-        LocalPartTDriveInstanceResolver resolver = new LocalPartTDriveInstanceResolver(TDriveConfiguration.from(properties).localPartDomain());
+        properties.setProperty("twp.drive.instance.resolver", "local-part");
 
-        assertThatThrownBy(() -> resolver.resolve(Username.fromLocalPartWithoutDomain("alice")).block())
-            .isInstanceOfSatisfying(AttachmentStorageException.class,
-                error -> assertThat(error.reason()).isEqualTo(Reason.INVALID_ATTACHMENT));
+        assertThatThrownBy(() -> TDriveConfiguration.from(properties))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("local-part was removed")
+            .hasMessageContaining("cloudery or ldap");
     }
 
     @Test
     void shouldSelectLdapWithoutClouderyLookupCredentials() {
-        BaseConfiguration properties = properties();
-        properties.setProperty("twp.drive.instance.resolver", "ldap");
-        properties.clearProperty("twp.drive.local-part.domain");
-
-        TDriveConfiguration configuration = TDriveConfiguration.from(properties);
+        TDriveConfiguration configuration = TDriveConfiguration.from(properties());
 
         assertThat(configuration.instanceResolver()).isEqualTo(InstanceResolver.LDAP);
-        assertThat(configuration.localPartDomain()).isEmpty();
         assertThat(configuration.clouderyLookup()).isEmpty();
     }
 
@@ -118,7 +108,6 @@ class TDriveConfigurationTest {
         TDriveConfiguration configuration = TDriveConfiguration.from(properties);
 
         assertThat(configuration.instanceResolver()).isEqualTo(InstanceResolver.CLOUDERY);
-        assertThat(configuration.localPartDomain()).isEmpty();
         assertThat(configuration.clouderyLookup()).hasValueSatisfying(lookup -> {
             assertThat(lookup.url()).hasToString("https://broker.example.com/api/v2/instances");
             assertThat(lookup.token()).isEqualTo("lookup-secret");
@@ -180,11 +169,6 @@ class TDriveConfigurationTest {
     static Stream<Arguments> invalidProperties() {
         return Stream.of(
             Arguments.of("twp.drive.instance.resolver", "unknown"),
-            Arguments.of("twp.drive.local-part.domain", "/relative"),
-            Arguments.of("twp.drive.local-part.domain", "ftp://broker.example.com"),
-            Arguments.of("twp.drive.local-part.domain", "https://user:password@broker.example.com"),
-            Arguments.of("twp.drive.local-part.domain", "https://broker.example.com#fragment"),
-            Arguments.of("twp.drive.local-part.domain", "https://broker.example.com?email=someone"),
             Arguments.of("twp.drive.token.url.template", "https://broker.example.com/token"),
             Arguments.of("twp.drive.token.url.template", "https://broker.example.com/{fqdn}?query=yes"),
             Arguments.of("twp.drive.public.url.template", "https://{instanceLabel}-drive.{instanceSuffix}/public"),

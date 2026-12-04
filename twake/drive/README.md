@@ -35,17 +35,18 @@ twp.drive.trust.all.ssl.certs=false
 | `twp.drive.token.url.template` | Required when enabled | None | Token issuer endpoint. Must include `{fqdn}`. |
 | `twp.drive.issuer.token` | Required when enabled | None | Bearer token sent to the issuer. The returned service token authenticates Drive API calls at `https://{fqdn}`. |
 | `twp.drive.public.url.template` | Required when enabled | None | Builds the public link saved in the event. Must include `{sharecode}`. |
-| `twp.drive.instance.resolver` | Optional | `cloudery` | Finds the user's Drive hostname. `ldap` reads `twakeWorkspaceUrl` via the LDAP user repository. `local-part` builds the hostname from the email. |
+| `twp.drive.instance.resolver` | Optional | `cloudery` | Finds the user's Drive hostname. `cloudery` looks the instance up by email, `ldap` reads `twakeWorkspaceUrl` via the LDAP user repository. |
 | `twp.drive.lookup.url` | Required when enabled with `cloudery` | None | Cloudery endpoint for looking up the instance by full email. |
 | `twp.drive.lookup.token` | Required when enabled with `cloudery` | None | Bearer token for the lookup endpoint. Needs permission to list instances. |
-| `twp.drive.local-part.domain` | Optional, `local-part` only | User's email domain | Overrides the email domain when Drive uses a different domain. |
 | `twp.drive.folder.name` | Optional | `Calendar attachments` | Folder for uploaded attachments in the user's Drive. |
 | `twp.drive.timeout` | Optional | `10s` | Timeout per outgoing HTTP request. |
 | `twp.drive.trust.all.ssl.certs` | Optional | `false` | Accepts untrusted TLS certificates when set to `true`. |
 
 With `ldap`, configure the user repository in `usersrepository.xml` and limit writes to
-`twakeWorkspaceUrl` to trusted provisioning or administrators. With `local-part`,
-provision Drive hostnames using the same naming rule and ensure they are unique.
+`twakeWorkspaceUrl` to trusted provisioning or administrators.
+
+The public URL template's `{instanceLabel}` is the hostname before its first dot and
+`{instanceSuffix}` the rest.
 
 Use `{fqdn}` for the full instance hostname. The sample template uses
 `{instanceLabel}-drive.{instanceSuffix}` to turn `alice.staging.example.com`
