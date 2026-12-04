@@ -50,10 +50,10 @@ subscription.
 
 **Request body**
 
-| Field              | Required | Description                                                           |
-|--------------------|----------|-----------------------------------------------------------------------|
-| `right`            | yes      | One of `VIEW`, `ADD_ATTENDEE`                                         |
-| `expirationInDays` | no       | Validity of the token in days, must be positive. When absent, the token never expires. |
+| Field        | Required | Description                                                                                       |
+|--------------|----------|---------------------------------------------------------------------------------------------------|
+| `right`      | yes      | One of `VIEW`, `ADD_ATTENDEE`                                                                     |
+| `expiration` | no       | UTC timestamp (ISO-8601) after which the token is no longer valid, in the future. When absent, the token never expires. |
 
 **Sample request**
 ```
@@ -63,7 +63,7 @@ Content-Type: application/json
 
 {
     "right": "VIEW",
-    "expirationInDays": 7
+    "expiration": "2026-12-09T14:30:00Z"
 }
 ```
 
@@ -74,7 +74,7 @@ Content-Type: application/json
 
 {
     "eventToken": "3f0c2a8e-6b1d-4c57-9e2a-8d4b7f1c0a93",
-    "expiration": "2026-12-02T14:30:00Z"
+    "expiration": "2026-12-09T14:30:00Z"
 }
 ```
 
@@ -82,7 +82,7 @@ Content-Type: application/json
 
 | Status | Cause                                                                                 |
 |--------|---------------------------------------------------------------------------------------|
-| 400    | Missing or invalid body, missing or unknown `right`, non positive `expirationInDays`, invalid path segment |
+| 400    | Missing or invalid body, missing or unknown `right`, `expiration` not a UTC timestamp or not in the future, invalid path segment |
 | 401    | Unauthenticated                                                                       |
 | 403    | `ADD_ATTENDEE` requested by a user not allowed to write the event, or for an event that is not a meeting organized by the owner of the calendar (in a team calendar, by a member allowed to write it), it is private or confidential and the authenticated user is not the owner of the calendar (in a team calendar, not a member of it, or reaching it through a subscription), or the calendar is neither a user calendar nor a team calendar |
 | 404    | Event not found, or not readable by the authenticated user                            |
