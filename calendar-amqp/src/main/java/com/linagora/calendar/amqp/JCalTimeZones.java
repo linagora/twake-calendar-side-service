@@ -38,6 +38,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Streams;
 import com.linagora.calendar.api.CalendarUtil;
 
+import net.fortuna.ical4j.model.Calendar;
 import net.fortuna.ical4j.model.Component;
 import net.fortuna.ical4j.model.Property;
 import net.fortuna.ical4j.model.TimeZone;
@@ -59,6 +60,9 @@ import net.fortuna.ical4j.model.property.DateProperty;
  * refers to it, and the zone is the one ical4j gives that DTSTART: duplicated or skipped definitions are handled as the
  * reindexing handles them. A VTIMEZONE that cannot be written faithfully is left out, its TZID then resolving as an
  * unknown one.
+ *
+ * <p>The zone of such a TZID is an id ical4j allocates, whose rules it serves only while the registry of the parsed ICS
+ * is reachable: the instance keeps that calendar, so its zones stay usable as long as the instance is.
  */
 public class JCalTimeZones {
     private static final Logger LOGGER = LoggerFactory.getLogger(JCalTimeZones.class);
@@ -97,6 +101,8 @@ public class JCalTimeZones {
     private final Set<String> definedTzids;
     private final Map<String, ZoneId> resolved = new HashMap<>();
     private Map<String, ZoneId> definedZones;
+    // Holds the registry serving the rules of the zones in definedZones: see the class javadoc
+    private Calendar zoneDefinitions;
 
     private JCalTimeZones(List<Map.Entry<String, JsonNode>> vtimezones) {
         this.vtimezones = vtimezones;
@@ -158,7 +164,8 @@ public class JCalTimeZones {
         ics.append("END:VCALENDAR").append(CRLF);
         try {
             Map<String, ZoneId> zones = new HashMap<>();
-            for (VEvent probe : CalendarUtil.parseIcs(ics.toString()).<VEvent>getComponents(Component.VEVENT)) {
+            zoneDefinitions = CalendarUtil.parseIcs(ics.toString());
+            for (VEvent probe : zoneDefinitions.<VEvent>getComponents(Component.VEVENT)) {
                 String tzid = probedTzids.get(Integer.parseInt(probe.getUid().orElseThrow().getValue()));
                 probe.getProperty(Property.DTSTART)
                     .map(dtStart -> ((DateProperty<?>) dtStart).getDate())

@@ -19,6 +19,7 @@
 package com.linagora.calendar.amqp;
 
 import java.io.IOException;
+import java.lang.ref.Reference;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -102,7 +103,7 @@ public class EventFieldConverter {
     }
 
     /**
-     * @param timeZones the zones of the calendar holding the event
+     * @param timeZones the zones of the calendar holding the event, which must stay reachable while their zones are in use
      */
     public static EventFields.Builder from(List<EventProperty> eventProperties, JCalTimeZones timeZones) {
         EventFields.Builder builder = EventFields.builder();
@@ -153,7 +154,8 @@ public class EventFieldConverter {
         isRecurrentMaster(eventProperties).ifPresent(builder::isRecurrentMaster);
         firstNonBlankValue(eventProperties, EventProperty.VIDEOCONFERENCE).ifPresent(builder::videoconferenceUrl);
         firstNonBlankValue(eventProperties, EventProperty.BOOKING_LINK).ifPresent(builder::bookingLinkId);
-
+        // The zones of timeZones lose their rules once it is collected: no ZoneId leaves this method, only instants
+        Reference.reachabilityFence(timeZones);
         return builder;
     }
 
