@@ -142,7 +142,7 @@ public class EventFieldConverter {
                 case EventProperty.ATTENDEE_PROPERTY -> {
                     AttendeeProperty attendeeProperty = (AttendeeProperty) property;
                     EventFields.Person person = new EventFields.Person(attendeeProperty.getCn(), attendeeProperty.getMailAddress());
-                    if (Strings.CS.equals("RESOURCE", attendeeProperty.getCutype())) {
+                    if (Strings.CI.equals("RESOURCE", attendeeProperty.getCutype())) {
                         builder.addResource(person);
                     } else {
                         builder.addAttendee(person);

@@ -2430,6 +2430,31 @@ public class EventFieldConverterTest {
         });
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"resource", "Resource", "RESOURCE"})
+    void resourceCutypeShouldBeCaseInsensitiveAsOnReindex(String cutype) {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstamp", {}, "date-time", "2025-01-01T00:00:00Z"],
+                        ["dtstart", {}, "date-time", "2025-04-02T10:00:00Z"],
+                        ["attendee", {"cutype": "%s"}, "cal-address", "mailto:room@example.org"]], []]""".formatted(cutype));
+        EventFields reindexed = reindexed("""
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTAMP:20250101T000000Z
+            DTSTART:20250402T100000Z
+            ATTENDEE;CUTYPE=%s:mailto:room@example.org
+            END:VEVENT
+            """.formatted(cutype));
+
+        assertSoftly(softly -> {
+            softly.assertThat(live.attendees()).isEmpty();
+            softly.assertThat(live.resources()).extracting(person -> person.email().asString())
+                .containsExactly("room@example.org");
+            softly.assertThat(live.hasResources()).isEqualTo(reindexed.hasResources()).isTrue();
+        });
+    }
+
     @Test
     void nonAsciiAddressShouldNotBeTruncated() {
         EventFields live = live("""
