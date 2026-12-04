@@ -49,6 +49,7 @@ import com.linagora.calendar.amqp.EventProperty.SequenceProperty;
 import com.linagora.calendar.storage.CalendarURL;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.event.EventFields;
+import com.linagora.calendar.storage.event.EventParseUtils;
 import com.linagora.calendar.storage.eventsearch.CalendarEvents;
 
 public class EventFieldConverter {
@@ -103,7 +104,9 @@ public class EventFieldConverter {
                 case EventProperty.DTSTAMP_PROPERTY -> builder.dtStamp(((DtStampProperty) property).getDtStamp());
                 case EventProperty.CLASS_PROPERTY -> builder.clazz(property.value);
                 case EventProperty.SUMMARY_PROPERTY -> builder.summary(property.value);
-                case EventProperty.DESCRIPTION_PROPERTY -> builder.description(property.value);
+                case EventProperty.DESCRIPTION_PROPERTY -> builder.description(Optional.ofNullable(property.value)
+                    .flatMap(EventParseUtils::descriptionWithoutFooter)
+                    .orElse(null));
                 case EventProperty.LOCATION_PROPERTY -> builder.location(property.value);
                 case EventProperty.ORGANIZER_PROPERTY -> {
                     OrganizerProperty organizerProperty = (OrganizerProperty) property;

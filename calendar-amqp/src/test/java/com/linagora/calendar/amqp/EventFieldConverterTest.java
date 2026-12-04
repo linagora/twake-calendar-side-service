@@ -2069,4 +2069,37 @@ public class EventFieldConverterTest {
             softly.assertThat(EventFieldConverter.EventPropertyDeserializer.trimAsIcal4j(" \r\u0000 ")).isEmpty();
         });
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-_-_-_-_-_-_-_-",
+        "-::~:~::~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~:~::~:~::-"})
+    void visioFooterOfTheDescriptionShouldNotBeIndexed(String separator) {
+        String description = "Agenda\n" + separator + "\nVisio: https://visio.example.org/abc\n" + separator;
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstart", {}, "date-time", "2025-04-02T10:00:00Z"],
+                        ["description", {}, "text", "%s"]], []]""".formatted(description.replace("\n", "\\n")));
+        EventFields reindexed = reindexed("""
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART:20250402T100000Z
+            DESCRIPTION:%s
+            END:VEVENT
+            """.formatted(description.replace("\n", "\\n")));
+
+        assertSoftly(softly -> {
+            softly.assertThat(live.description()).isEqualTo("Agenda");
+            softly.assertThat(live.description()).isEqualTo(reindexed.description());
+        });
+    }
+
+    @Test
+    void descriptionHoldingOnlyAFooterShouldNotBeIndexed() {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstart", {}, "date-time", "2025-04-02T10:00:00Z"],
+                        ["description", {}, "text", "-_-_-_-_-_-_-_-\\nVisio: https://visio.example.org/abc\\n-_-_-_-_-_-_-_-"]], []]""");
+
+        assertThat(live.description()).isNull();
+    }
 }

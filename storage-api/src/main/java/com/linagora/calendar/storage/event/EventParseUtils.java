@@ -238,7 +238,15 @@ public class EventParseUtils {
     public static Optional<String> getDescription(VEvent vEvent) {
         return Optional.ofNullable(vEvent.getDescription())
             .map(Description::getValue)
-            .map(EventParseUtils::stripEventFooter);
+            .flatMap(EventParseUtils::descriptionWithoutFooter);
+    }
+
+    /**
+     * The description as the user wrote it: without the blocks {@link #wrapInEventFooter} adds, empty when nothing else
+     * is left.
+     */
+    public static Optional<String> descriptionWithoutFooter(String description) {
+        return Optional.ofNullable(stripEventFooter(description));
     }
 
     /**
