@@ -58,22 +58,37 @@ final class ParameterBackslashes {
     private static final Pattern FOLDING = Pattern.compile("\\r?\\n[ \\t]");
 
     /**
-     * Any caret may start a {@code ^'}, and any {@code =} a value starting with {@code =}, that a line folding splits:
-     * the rewrite unfolds the content first.
+     * Whether the parameters of a line hold a backslash, a caret or two consecutive {@code =}. Values are skipped: an
+     * inline attachment ends with base64 padding, a description often holds backslashes. A line folding is unfolded
+     * while scanning, as a {@code ^'} or a {@code ==} it splits is rewritten too.
      */
     static boolean mayNeedRewrite(byte[] icsContent) {
-        int nameSeparators = 0;
-        for (byte b : icsContent) {
-            if (b == BACKSLASH || b == CARET) {
+        boolean inValue = false;
+        boolean inQuotes = false;
+        boolean afterNameSeparator = false;
+        for (int i = 0; i < icsContent.length; i++) {
+            byte b = icsContent[i];
+            if (b == '\n') {
+                if (i + 1 < icsContent.length && (icsContent[i + 1] == ' ' || icsContent[i + 1] == '\t')) {
+                    i++;
+                } else {
+                    inValue = false;
+                    inQuotes = false;
+                    afterNameSeparator = false;
+                }
+                continue;
+            }
+            if (inValue || b == '\r') {
+                continue;
+            }
+            if (b == BACKSLASH || b == CARET || (b == NAME_SEPARATOR && afterNameSeparator)) {
                 return true;
             }
-            if (b == NAME_SEPARATOR) {
-                nameSeparators++;
-                if (nameSeparators > 1) {
-                    return true;
-                }
-            } else if (b != '\r' && b != '\n' && b != ' ' && b != '\t') {
-                nameSeparators = 0;
+            afterNameSeparator = b == NAME_SEPARATOR;
+            if (b == QUOTE) {
+                inQuotes = !inQuotes;
+            } else if (b == VALUE_SEPARATOR && !inQuotes) {
+                inValue = true;
             }
         }
         return false;

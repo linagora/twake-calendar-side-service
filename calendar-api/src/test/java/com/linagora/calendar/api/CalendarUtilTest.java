@@ -1135,6 +1135,21 @@ class CalendarUtilTest {
             .isInstanceOf(FmtType.class);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"ATTACH;VALUE=BINARY;ENCODING=BASE64:aGVsbG8gd29ybGQ=\nX-A:a==b^c",
+        "DESCRIPTION:a\\nb\\, c\nSUMMARY;LANGUAGE=fr:x^y==",
+        "ATTACH;X-A=\"a:b\":c\\d"})
+    void mayNeedRewriteShouldIgnoreValues(String properties) {
+        assertThat(ParameterBackslashes.mayNeedRewrite(icsWithEventProperty(properties).getBytes(StandardCharsets.UTF_8))).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ATTACH;X-A==:v", "ATTACH;X-A=\n =:v", "ATTACH;X-A=\"a:b\";X-B=c\\d:v", "ATTACH;X-A=^n:v",
+        "ATTACH;X-A=a:v\nATTACH;X-B=\\:v", "ATTACH;X-A=\"a\\b\":v"})
+    void mayNeedRewriteShouldDetectParameters(String properties) {
+        assertThat(ParameterBackslashes.mayNeedRewrite(icsWithEventProperty(properties).getBytes(StandardCharsets.UTF_8))).isTrue();
+    }
+
     private static String icsWithEventProperty(String property) {
         return """
             BEGIN:VCALENDAR
