@@ -430,45 +430,101 @@ class EventTokenRoutesTest {
                 .statusCode(HttpStatus.SC_NOT_FOUND);
         }
 
-        @ParameterizedTest
-        @ValueSource(strings = {"VIEW", "ADD_ATTENDEE"})
-        void shouldReturn403WhenMeetingIsOrganizedBySomeoneElse(String right) {
-            // Given a meeting organized by another user, of which the owner holds an attendee copy
-            String attendeeCopyId = "sabredav-" + UUID.randomUUID();
-            davTestHelper.upsertCalendar(owner, eventIcs(attendeeCopyId, "CONFIRMED", """
-                ORGANIZER;CN=Other:mailto:%s
-                ATTENDEE;PARTSTAT=ACCEPTED:mailto:%s
-                """.formatted(otherUser.username().asString(), owner.username().asString())), attendeeCopyId);
+        @Test
+        void shouldReturn403WhenAddingAttendeesToAMeetingOrganizedBySomeoneElse() {
+            // Given the owner invites another user to its meeting, which the DAV server delivers to the calendar of
+            // that user
+            davTestHelper.updateCalendar(owner, eventIcs(eventId, "CONFIRMED", """
+                ORGANIZER;CN=Owner:mailto:%s
+                ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:%s
+                """.formatted(owner.username().asString(), otherUser.username().asString())), eventId);
+            String attendeeCopyId = CALMLY_AWAIT.until(() -> davTestHelper.findFirstEventId(otherUser), Optional::isPresent).get();
 
-            // When the owner asks for a token of it
-            // Then the request is forbidden
-            given(ownerSpecification)
+            // When the attendee asks for a token of its copy allowing to add attendees
+            // Then the request is forbidden: the DAV server would not invite them on behalf of the organizer
+            given(otherUserSpecification)
                 .body("""
-                    { "right": "%s" }
-                    """.formatted(right))
+                    { "right": "ADD_ATTENDEE" }
+                    """)
             .when()
-                .post("/api/events/" + owner.id().value() + "/" + owner.id().value() + "/" + attendeeCopyId + "/eventTokens")
+                .post("/api/events/" + otherUser.id().value() + "/" + otherUser.id().value() + "/" + attendeeCopyId + "/eventTokens")
             .then()
                 .statusCode(HttpStatus.SC_FORBIDDEN);
         }
 
-        @ParameterizedTest
-        @ValueSource(strings = {"VIEW", "ADD_ATTENDEE"})
-        void shouldReturn403WhenEventHasNoOrganizer(String right) {
+        @Test
+        void shouldReturnTheMeetingToTheHolderOfAViewTokenCreatedByAnAttendee() {
+            // Given the owner invites another user to its meeting, which the DAV server delivers to the calendar of
+            // that user
+            davTestHelper.updateCalendar(owner, eventIcs(eventId, "CONFIRMED", """
+                ORGANIZER;CN=Owner:mailto:%s
+                ATTENDEE;PARTSTAT=NEEDS-ACTION:mailto:%s
+                """.formatted(owner.username().asString(), otherUser.username().asString())), eventId);
+            String attendeeCopyId = CALMLY_AWAIT.until(() -> davTestHelper.findFirstEventId(otherUser), Optional::isPresent).get();
+
+            // When the attendee creates a token of its copy allowing to view it
+            String token = given(otherUserSpecification)
+                .body("""
+                    { "right": "VIEW" }
+                    """)
+            .when()
+                .post("/api/events/" + otherUser.id().value() + "/" + otherUser.id().value() + "/" + attendeeCopyId + "/eventTokens")
+            .then()
+                .statusCode(HttpStatus.SC_CREATED)
+                .extract()
+                .jsonPath()
+                .getString("eventToken");
+
+            // Then whoever holds the token reads the meeting
+            assertThatJson(eventJCal(token))
+                .withOptions(Option.IGNORING_ARRAY_ORDER, Option.IGNORING_EXTRA_ARRAY_ITEMS, Option.IGNORING_EXTRA_FIELDS)
+                .inPath("$.eventJSON[2][0][1]")
+                .isEqualTo("""
+                    [
+                      ["uid", {}, "text", "%s"],
+                      ["dtstart", {}, "date-time", "2036-12-01T10:00:00Z"],
+                      ["dtend", {}, "date-time", "2036-12-01T11:00:00Z"],
+                      ["summary", {}, "text", "Team sync"],
+                      ["organizer", {"cn": "Owner"}, "cal-address", "mailto:%s"],
+                      ["attendee", {"partstat": "NEEDS-ACTION"}, "cal-address", "mailto:%s"]
+                    ]
+                    """.formatted(eventId, owner.username().asString(), otherUser.username().asString()));
+        }
+
+        @Test
+        void shouldReturn403WhenAddingAttendeesToAnEventWithoutOrganizer() {
             // Given a personal event without organizer
             String personalEventId = "sabredav-" + UUID.randomUUID();
             davTestHelper.upsertCalendar(owner, eventIcs(personalEventId, "CONFIRMED", ""), personalEventId);
 
-            // When the owner asks for a token of it
+            // When the owner asks for a token of it allowing to add attendees
             // Then the request is forbidden
             given(ownerSpecification)
                 .body("""
-                    { "right": "%s" }
-                    """.formatted(right))
+                    { "right": "ADD_ATTENDEE" }
+                    """)
             .when()
                 .post("/api/events/" + owner.id().value() + "/" + owner.id().value() + "/" + personalEventId + "/eventTokens")
             .then()
                 .statusCode(HttpStatus.SC_FORBIDDEN);
+        }
+
+        @Test
+        void shouldCreateAViewTokenOfAnEventWithoutOrganizer() {
+            // Given a personal event without organizer
+            String personalEventId = "sabredav-" + UUID.randomUUID();
+            davTestHelper.upsertCalendar(owner, eventIcs(personalEventId, "CONFIRMED", ""), personalEventId);
+
+            // When the owner asks for a token of it allowing to view it
+            // Then the token is created
+            given(ownerSpecification)
+                .body("""
+                    { "right": "VIEW" }
+                    """)
+            .when()
+                .post("/api/events/" + owner.id().value() + "/" + owner.id().value() + "/" + personalEventId + "/eventTokens")
+            .then()
+                .statusCode(HttpStatus.SC_CREATED);
         }
 
         @ParameterizedTest
@@ -1516,11 +1572,11 @@ class EventTokenRoutesTest {
             grantTeamCalendar(otherUser, "dav:read-write");
             CalendarURL instance = teamCalendarInstanceOf(otherUser);
 
-            // When another member asks for a token of it
+            // When another member allowed to write it asks for a token of it allowing to add attendees
             // Then the request is forbidden
             given(otherUserSpecification)
                 .body("""
-                    { "right": "VIEW" }
+                    { "right": "ADD_ATTENDEE" }
                     """)
             .when()
                 .post("/api/events/" + instance.base().value() + "/" + instance.calendarId().value() + "/" + teamEventId + "/eventTokens")

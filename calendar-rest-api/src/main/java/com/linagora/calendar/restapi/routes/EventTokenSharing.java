@@ -121,10 +121,10 @@ public class EventTokenSharing {
     }
 
     /**
-     * The creator needs to read the event to share it, and to write it for its token to add attendees. Only a meeting
-     * the DAV server schedules from this calendar can be shared, otherwise it would not invite the attendees added
-     * through the token: in a user calendar, a meeting organized by its owner; in a team calendar, a meeting organized
-     * by a member allowed to write it.
+     * The creator needs to read the event to share it, and to write it for its token to add attendees. A token adding
+     * attendees is only created on a meeting the DAV server schedules from this calendar, otherwise it would not invite
+     * them: in a user calendar, a meeting organized by its owner; in a team calendar, a meeting organized by a member
+     * allowed to write it. Any event the creator reads can be viewed through a token, an attendee copy included.
      *
      * <p>The DAV server hands a private or confidential event reduced to its time slot to whoever may not read it: in
      * a user calendar anyone but its owner, in a team calendar anyone but its members reading it otherwise than
@@ -140,38 +140,39 @@ public class EventTokenSharing {
                     : Mono.empty();
                 case WRITABLE -> Mono.empty();
             })
-            .then(assertShareable(creator, calendarURL, eventHref));
+            .then(assertShareable(creator, calendarURL, eventHref, right));
     }
 
-    private Mono<Void> assertShareable(Username creator, CalendarURL calendarURL, URI eventHref) {
+    private Mono<Void> assertShareable(Username creator, CalendarURL calendarURL, URI eventHref, EventTokenRight right) {
         return calDavClient.fetchCalendarEvent(creator, eventHref)
             .switchIfEmpty(Mono.error(NotFoundException::new))
             .flatMap(event -> mirrorSource(creator, calendarURL)
                 .flatMap(mirrorSource -> calendarOwner(mirrorSource.sourceCalendarURL().orElse(calendarURL))
                     .switchIfEmpty(Mono.error(() -> new ForbiddenException("Only events of a user calendar or of a team calendar can be shared")))
                     .flatMap(owner -> switch (owner) {
-                        case CalendarOwner.User user -> assertShareable(event.calendarData(), creator, user.user());
+                        case CalendarOwner.User user -> assertShareable(event.calendarData(), creator, user.user(), right);
                         case CalendarOwner.Team team -> assertShareable(event.calendarData(), creator, team.members(),
-                            mirrorSource.subscribedSource().isPresent());
+                            mirrorSource.subscribedSource().isPresent(), right);
                     })));
     }
 
-    private static Mono<Void> assertShareable(Calendar calendar, Username creator, OpenPaaSUser owner) {
+    private static Mono<Void> assertShareable(Calendar calendar, Username creator, OpenPaaSUser owner, EventTokenRight right) {
         if (isPrivate(calendar) && !creator.equals(owner.username())) {
             return Mono.error(new ForbiddenException("Only the owner of the calendar can share a private or confidential event"));
         }
-        if (organizer(calendar).filter(owner.username()::equals).isEmpty()) {
-            return Mono.error(notOrganizedByTheOwner());
+        if (right == EventTokenRight.ADD_ATTENDEE && organizer(calendar).filter(owner.username()::equals).isEmpty()) {
+            return Mono.error(new ForbiddenException("Adding attendees requires a meeting organized by the owner of the calendar"));
         }
         return Mono.empty();
     }
 
-    private static Mono<Void> assertShareable(Calendar calendar, Username creator, List<TeamCalendarMember> members, boolean throughSubscription) {
+    private static Mono<Void> assertShareable(Calendar calendar, Username creator, List<TeamCalendarMember> members,
+                                              boolean throughSubscription, EventTokenRight right) {
         if (isPrivate(calendar) && !readsPrivateEventsInFull(members, creator, throughSubscription)) {
             return Mono.error(new ForbiddenException("Only a member of the team calendar can share a private or confidential event, and not through a subscription"));
         }
-        if (organizer(calendar).filter(organizer -> isWriteEnabledMember(members, organizer)).isEmpty()) {
-            return Mono.error(new ForbiddenException("Only a meeting organized by a member allowed to write the team calendar can be shared"));
+        if (right == EventTokenRight.ADD_ATTENDEE && organizer(calendar).filter(organizer -> isWriteEnabledMember(members, organizer)).isEmpty()) {
+            return Mono.error(new ForbiddenException("Adding attendees requires a meeting organized by a member allowed to write the team calendar"));
         }
         return Mono.empty();
     }
@@ -191,10 +192,6 @@ public class EventTokenSharing {
     private static boolean isWriteEnabledMember(List<TeamCalendarMember> members, Username username) {
         return members.stream()
             .anyMatch(member -> member.username().equals(username) && WRITE_ENABLED_TEAM_CALENDAR_ROLES.contains(member.role()));
-    }
-
-    private static ForbiddenException notOrganizedByTheOwner() {
-        return new ForbiddenException("Only a meeting organized by the owner of the calendar can be shared");
     }
 
     /**
