@@ -37,7 +37,7 @@ Expired tokens are never returned nor accepted.
 ### **POST /api/events/{calendarHomeId}/{calendarId}/{eventId}/eventTokens**
 
 Create an event token for an event. `VIEW` requires the authenticated user to be allowed to read the event, and
-`ADD_ATTENDEE` to write it.
+`ADD_ATTENDEE` to write it. It returns the created [event token object](#event-token-object).
 
 `eventId` is the name of the calendar object resource without its `.ics` extension.
 
@@ -74,6 +74,7 @@ Content-Type: application/json
 
 {
     "eventToken": "3f0c2a8e-6b1d-4c57-9e2a-8d4b7f1c0a93",
+    "right": "VIEW",
     "expiration": "2026-12-09T14:30:00Z"
 }
 ```
