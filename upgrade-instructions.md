@@ -20,6 +20,23 @@ or deletion no longer reaches: they can show twice in search results, or stay af
 
 [Reindex the calendar events](/docs/apis/webadmin.md#calendar-event-reindexing).
 
+### Overridden occurrences indexed live get the recurrence id of the reindexing
+
+Date: 04/12/2026
+
+The search document of an overridden occurrence has an id ending with its RECURRENCE-ID. The live indexing (AMQP)
+wrote it in the jCal format (`2025-03-19`, `2025-03-19T10:00:00Z`) and the reindexing in the ICS one (`20250319`,
+`20250319T100000Z`), so an occurrence indexed by both got two documents. Both now write the ICS format.
+
+#### Breaking Change
+
+Occurrences indexed live before the upgrade keep their former document until they are reindexed: one modified
+after the upgrade can show twice in search results.
+
+#### Required Actions
+
+[Reindex the calendar events](/docs/apis/webadmin.md#calendar-event-reindexing).
+
 ### The SMTP relay certificate must match smtp.host
 
 Date: 24/11/2026

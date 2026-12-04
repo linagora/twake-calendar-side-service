@@ -184,6 +184,13 @@ public class EventProperty {
             };
         }
 
+        /**
+         * The {@link LocalDate}, {@link OffsetDateTime} or {@link LocalDateTime} written.
+         */
+        public Temporal getTemporal() {
+            return date;
+        }
+
         public Optional<String> getTzid() {
             return Optional.ofNullable(attributes.get("tzid"))
                 .map(JsonNode::asText);

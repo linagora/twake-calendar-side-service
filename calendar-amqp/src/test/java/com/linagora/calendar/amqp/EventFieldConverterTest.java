@@ -1444,7 +1444,7 @@ public class EventFieldConverterTest {
             .clazz("PUBLIC")
             .summary("Re3")
             .isRecurrentMaster(false)
-            .recurrenceId("2025-05-29T04:00:00Z")
+            .recurrenceId("20250529T040000Z")
             .organizer(EventFields.Person.of("John1 Doe1", "user1@open-paas.org"))
             .addAttendee(EventFields.Person.of("John1 Doe1", "user1@open-paas.org"))
             .dtStamp(Instant.parse("2025-05-14T06:08:28Z"))
@@ -2313,5 +2313,67 @@ public class EventFieldConverterTest {
             """.formatted(icsStart, duration));
 
         assertThat(live.end()).isEqualTo(reindexed.end());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "{} | date | 2025-03-19 | ;VALUE=DATE:20250319 | 20250319",
+        "{} | date-time | 2025-03-19T10:00:00Z | :20250319T100000Z | 20250319T100000Z",
+        "{} | date-time | 2025-03-19T10:00:00 | :20250319T100000 | 20250319T100000",
+        "{\"tzid\": \"Europe/Paris\"} | date-time | 2025-03-19T10:00:00 | ;TZID=Europe/Paris:20250319T100000 | 20250319T100000",
+        "{\"tzid\": \"Europe/Paris\"} | date-time | 2025-03-30T02:30:00 | ;TZID=Europe/Paris:20250330T023000 | 20250330T033000",
+        "{\"tzid\": \"Romance Standard Time\"} | date-time | 2025-03-30T02:30:00 | ;TZID=Romance Standard Time:20250330T023000 | 20250330T033000",
+        "{\"tzid\": \"Not/AZone\"} | date-time | 2025-03-30T02:30:00 | ;TZID=Not/AZone:20250330T023000 | 20250330T023000",
+        "{\"tzid\": \"EST\"} | date-time | 2025-03-09T02:30:00 | ;TZID=EST:20250309T023000 | 20250309T023000"})
+    void recurrenceIdShouldBeTheSameForLiveAndReindex(String parameters, String type, String jcalValue, String icsValue, String expected) {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstamp", {}, "date-time", "2025-01-01T00:00:00Z"],
+                        ["dtstart", %s, "%s", "%s"],
+                        ["recurrence-id", %s, "%s", "%s"]], []]""".formatted(parameters, type, jcalValue, parameters, type, jcalValue));
+        EventFields reindexed = reindexed("""
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTAMP:20250101T000000Z
+            DTSTART%s
+            RECURRENCE-ID%s
+            END:VEVENT
+            """.formatted(icsValue, icsValue));
+
+        assertSoftly(softly -> {
+            softly.assertThat(live.recurrenceId()).contains(expected);
+            softly.assertThat(live.recurrenceId()).isEqualTo(reindexed.recurrenceId());
+        });
+    }
+
+    @Test
+    void recurrenceIdOfACustomZoneShouldBeTheSameForLiveAndReindex() {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstart", {"tzid": "Custom/Zone"}, "date-time", "2025-03-30T02:30:00"],
+                        ["recurrence-id", {"tzid": "Custom/Zone"}, "date-time", "2025-03-30T02:30:00"]], []],
+            """ + CUSTOM_VTIMEZONE_JCAL);
+        EventFields reindexed = reindexed(CUSTOM_VTIMEZONE_ICS + """
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART;TZID=Custom/Zone:20250330T023000
+            RECURRENCE-ID;TZID=Custom/Zone:20250330T023000
+            END:VEVENT
+            """);
+
+        assertThat(live.recurrenceId()).isEqualTo(reindexed.recurrenceId());
+    }
+
+    @Test
+    void unreadableRecurrenceIdShouldStillMakeAnOverride() {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstart", {}, "date", "2025-03-19"],
+                        ["recurrence-id", {}, "date", "not-a-date"]], []]""");
+
+        assertSoftly(softly -> {
+            softly.assertThat(live.recurrenceId()).isEmpty();
+            softly.assertThat(live.isRecurrentMaster()).isFalse();
+        });
     }
 }

@@ -21,6 +21,9 @@ package com.linagora.calendar.amqp;
 import java.io.IOException;
 import java.time.DateTimeException;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -132,7 +135,7 @@ public class EventFieldConverter {
                         builder.addAttendee(person);
                     }
                 }
-                case EventProperty.RECURRENCE_ID_PROPERTY -> builder.recurrenceId(property.value);
+                case EventProperty.RECURRENCE_ID_PROPERTY -> builder.recurrenceId(icsRecurrenceId(property, timeZones).orElse(null));
                 case EventProperty.SEQUENCE_PROPERTY -> builder.sequence(((SequenceProperty) property).getSequence());
                 default -> {
                 }
@@ -144,6 +147,26 @@ public class EventFieldConverter {
         firstNonBlankValue(eventProperties, EventProperty.BOOKING_LINK).ifPresent(builder::bookingLinkId);
 
         return builder;
+    }
+
+    /**
+     * The RECURRENCE-ID as the reindexing reads it ({@link EventParseUtils#getRecurrenceId}): the value ical4j writes,
+     * in the basic format of RFC 5545 ({@code 20250319}, {@code 20250319T100000Z}), not the extended one of jCal. A local
+     * date-time is the one of its zone: one in a DST gap moves past it, as ical4j moves it. It is part of the document
+     * id, so that both paths write the same document. Empty when unreadable, as for the reindexing.
+     */
+    private static Optional<String> icsRecurrenceId(EventProperty property, JCalTimeZones timeZones) {
+        try {
+            DateProperty recurrenceId = new DateProperty(property);
+            return Optional.of(switch (recurrenceId.getTemporal()) {
+                case LocalDate date -> date.format(EventParseUtils.DATE_FORMATTER);
+                case LocalDateTime ignored -> recurrenceId.getDate(timeZones).toLocalDateTime().format(EventParseUtils.DATE_TIME_FORMATTER);
+                default -> recurrenceId.getDate(timeZones).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime().format(EventParseUtils.DATE_TIME_FORMATTER) + "Z";
+            });
+        } catch (RuntimeException e) {
+            LOGGER.info("Ignoring unparsable RECURRENCE-ID: {}", e.getMessage());
+            return Optional.empty();
+        }
     }
 
     /**

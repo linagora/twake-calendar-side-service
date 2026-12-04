@@ -380,3 +380,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (PR fixing the twake-qa fuzzing scenario 34 findings, jCal vs ICS indexing differential), to be confirmed by Benoit Tellier (maintainer).
 - Why: the two paths write the same documents; any difference makes the index change after a reindex, and a difference in the UID or the recurrence id changes the document id, duplicating events in search.
 - Scope: `calendar-amqp` `EventFieldConverter`, `EventProperty`.
+
+## 2026-12-04, [Tech] The recurrence id of a search document is the RECURRENCE-ID ical4j writes
+
+- Decision: completes "Live search indexing computes each field as the reindexing does" (same day): the `recurrenceId` of a search document, part of its id, is the RECURRENCE-ID value ical4j writes from the ICS, in the basic format of RFC 5545 (`20250319`, `20250319T100000Z`, local `20250319T100000` for a TZID, moved past a DST gap as ical4j moves it); the live indexing converts the jCal value to it. Documents indexed live before keep their id until a reindexing, which `upgrade-instructions.md` asks for.
+- Decided by: agent (PR fixing the twake-qa fuzzing scenario 34 findings), to be confirmed by Benoit Tellier (maintainer).
+- Why: the reindexing and the iTIP and alarm code already use the ICS value; the jCal format gave an occurrence indexed by both paths two documents, shown twice by search.
+- Scope: `calendar-amqp` `EventFieldConverter`; search document ids of `storage-opensearch` and `MemoryCalendarSearchService`.
