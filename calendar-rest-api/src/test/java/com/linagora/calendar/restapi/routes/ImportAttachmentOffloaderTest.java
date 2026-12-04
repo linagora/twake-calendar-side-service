@@ -102,4 +102,26 @@ class ImportAttachmentOffloaderTest {
             .isInstanceOf(IllegalArgumentException.class);
         assertThat(uploads).isEmpty();
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"a/b/c", "//x", "/", "E/"})
+    void fmtTypeOtherThanAMediaTypeShouldBeRefusedBeforeAnyUpload(String fmtType) {
+        String ics = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            PRODID:-//test//EN
+            BEGIN:VEVENT
+            UID:fmttype
+            DTSTAMP:20260101T000000Z
+            DTSTART:20260102T090000Z
+            ATTACH;ENCODING=BASE64;VALUE=BINARY;FMTTYPE=%s;X-FILENAME=report.pdf:aGVsbG8=
+            END:VEVENT
+            END:VCALENDAR
+            """.formatted(fmtType).replace("\n", "\r\n");
+        EventToImport event = EventToImport.parse(ics.getBytes(StandardCharsets.UTF_8)).getFirst();
+
+        assertThatThrownBy(() -> offloader.rewrite(event, ALICE).block())
+            .isInstanceOf(IllegalArgumentException.class);
+        assertThat(uploads).isEmpty();
+    }
 }

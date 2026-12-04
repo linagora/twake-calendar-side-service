@@ -43,11 +43,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import net.fortuna.ical4j.model.Calendar;
 import net.fortuna.ical4j.model.Component;
+import net.fortuna.ical4j.model.Parameter;
 import net.fortuna.ical4j.model.Property;
 import net.fortuna.ical4j.model.TimeZone;
 import net.fortuna.ical4j.model.TimeZoneRegistry;
 import net.fortuna.ical4j.model.component.VEvent;
 import net.fortuna.ical4j.model.component.VTimeZone;
+import net.fortuna.ical4j.model.parameter.FmtType;
 import net.fortuna.ical4j.model.parameter.PartStat;
 import net.fortuna.ical4j.model.parameter.XParameter;
 import net.fortuna.ical4j.model.property.Attach;
@@ -1097,6 +1099,40 @@ class CalendarUtilTest {
             softly.assertThat(attach.getValue()).isEqualTo("https://example.org/f");
             softly.assertThat(attach.getParameter("X-FILENAME").get().getValue()).isEqualTo("=");
         });
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+        "FMTTYPE=text/plain | text/plain",
+        "FMTTYPE=\"text/plain\" | text/plain",
+        "FMTTYPE=a/b/c | a/b/c",
+        "FMTTYPE=//x | //x",
+        "FMTTYPE=/ | /",
+        "FMTTYPE=E/ | E/",
+        "FMTTYPE=a/b/ | a/b/",
+        "FMTTYPE=x | x",
+        "FMTTYPE=\"a/b/c\" | a/b/c"})
+    void parseIcsShouldKeepAnFmtTypeAsWritten(String parameters, String expected) {
+        Calendar calendar = CalendarUtil.parseIcs(icsWithEventProperty("ATTACH;" + parameters.strip() + ":https://example.org/f"));
+
+        Calendar readBack = CalendarUtil.parseIcs(calendar.toString());
+
+        assertSoftly(softly -> {
+            softly.assertThat(firstEventProperty(calendar, Property.ATTACH).getParameter(Parameter.FMTTYPE).get().getValue())
+                .isEqualTo(expected.strip());
+            softly.assertThat(firstEventProperty(readBack, Property.ATTACH).getParameter(Parameter.FMTTYPE).get().getValue())
+                .isEqualTo(expected.strip());
+            softly.assertThat(firstEventProperty(CalendarUtil.copyOf(calendar), Property.ATTACH).getParameter(Parameter.FMTTYPE).get().getValue())
+                .isEqualTo(expected.strip());
+        });
+    }
+
+    @Test
+    void parseIcsShouldReadAMediaTypeFmtTypeAsAnFmtType() {
+        Calendar calendar = CalendarUtil.parseIcs(icsWithEventProperty("ATTACH;FMTTYPE=text/plain:https://example.org/f"));
+
+        assertThat(firstEventProperty(calendar, Property.ATTACH).getParameter(Parameter.FMTTYPE).get())
+            .isInstanceOf(FmtType.class);
     }
 
     private static String icsWithEventProperty(String property) {

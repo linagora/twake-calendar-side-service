@@ -415,3 +415,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (PR fixing the twake-qa fuzzing scenario 33 findings), to be confirmed by Benoit Tellier (maintainer).
 - Why: ical4j reads that `=` as a separator and loses the rest of the line: the ATTACH of an offloaded file, or of an imported URI, no longer pointed to the file. `=` is a valid parameter character (RFC 5545 SAFE-CHAR), and fixing the reading also covers events already stored that way.
 - Scope: `calendar-api` `ParameterBackslashes`, hence every ICS the side service reads.
+
+## 2026-12-04, [Tech] An FMTTYPE that is not a `type/subtype` media type is kept as written
+
+- Decision: `CalendarUtil.parseIcs` reads an FMTTYPE parameter whose value is not exactly `type/subtype` (`a/b/c`, `//x`, `/`, `E/`, `x`) as a plain parameter holding the value as written (`LenientFmtType`), instead of ical4j's `FmtType`, which keeps the first two parts of the value. A `type/subtype` value is still an `FmtType`. The import stores such a value as written; the Drive offload refuses it as a MIME type before any upload, as it refused other invalid ones.
+- Decided by: agent (PR fixing the twake-qa fuzzing scenario 33 findings), to be confirmed by Benoit Tellier (maintainer).
+- Why: ical4j rewrote `a/b/c` as `a/b`, so an offloaded file got a content type it did not declare, and `//x` as `/`, which its own parser then fails on: every later read of the stored event failed. Refusing the value instead would have made the events already stored with it unreadable; keeping it changes nothing for sabre, which does not validate FMTTYPE.
+- Scope: `calendar-api` `CalendarUtil`, `LenientFmtType`, hence every ICS the side service reads.

@@ -61,6 +61,7 @@ import net.fortuna.ical4j.data.ContentHandler;
 import net.fortuna.ical4j.data.ContentHandlerContext;
 import net.fortuna.ical4j.data.DefaultComponentFactorySupplier;
 import net.fortuna.ical4j.data.DefaultContentHandler;
+import net.fortuna.ical4j.data.DefaultParameterFactorySupplier;
 import net.fortuna.ical4j.data.DefaultPropertyFactorySupplier;
 import net.fortuna.ical4j.data.ParserException;
 import net.fortuna.ical4j.data.UnfoldingReader;
@@ -70,6 +71,7 @@ import net.fortuna.ical4j.model.ComponentBuilder;
 import net.fortuna.ical4j.model.ComponentContainer;
 import net.fortuna.ical4j.model.ComponentFactory;
 import net.fortuna.ical4j.model.ComponentList;
+import net.fortuna.ical4j.model.ParameterFactory;
 import net.fortuna.ical4j.model.Property;
 import net.fortuna.ical4j.model.PropertyFactory;
 import net.fortuna.ical4j.model.PropertyList;
@@ -103,6 +105,14 @@ public class CalendarUtil {
     private static final List<PropertyFactory<?>> STATELESS_PROPERTY_FACTORIES = Stream.concat(
             Stream.<PropertyFactory<?>>of(new LenientVersion.Factory(), new InMemoryAttach.Factory()),
             new DefaultPropertyFactorySupplier().get().stream())
+        .toList();
+
+    /**
+     * The ical4j parameter factories, FMTTYPE being parsed by {@link LenientFmtType}: factories are looked up in order.
+     */
+    private static final List<ParameterFactory<?>> PARAMETER_FACTORIES = Stream.concat(
+            Stream.<ParameterFactory<?>>of(new LenientFmtType.Factory()),
+            new DefaultParameterFactorySupplier().get().stream())
         .toList();
 
     /**
@@ -399,7 +409,8 @@ public class CalendarUtil {
         ContentHandler contentHandler = new TimeZoneCheckingContentHandler(calendar::set, new CustomizedTimeZoneRegistry(),
             new ContentHandlerContext()
                 .withSuppressInvalidProperties(true)
-                .withPropertyFactorySupplier(CalendarUtil::propertyFactories));
+                .withPropertyFactorySupplier(CalendarUtil::propertyFactories)
+                .withParameterFactorySupplier(() -> PARAMETER_FACTORIES));
         try {
             Reader reader = new UnfoldingReader(new InputStreamReader(new ByteArrayInputStream(withLiteralParameterBackslashes(icsContent)), StandardCharsets.UTF_8));
             CalendarParserFactory.getInstance().get().parse(reader, contentHandler);
