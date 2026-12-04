@@ -37,6 +37,7 @@ import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Splitter;
 import com.google.common.collect.Streams;
 import com.linagora.calendar.amqp.EventProperty.AttendeeProperty;
@@ -225,6 +226,28 @@ public class EventFieldConverter {
             }
         }
 
+        /**
+         * ical4j trims the text of every property of an ICS (as {@link String#trim()}) before unescaping it, so the
+         * reindexing reads {@code SUMMARY:Weekly } as {@code Weekly}. The jCal value is already unescaped: a line
+         * break in it comes from an escaped {@code \n}, which ical4j keeps, and is thus kept too.
+         */
+        @VisibleForTesting
+        static String trimAsIcal4j(String value) {
+            int start = 0;
+            int end = value.length();
+            while (start < end && isTrimmedByIcal4j(value.charAt(start))) {
+                start++;
+            }
+            while (end > start && isTrimmedByIcal4j(value.charAt(end - 1))) {
+                end--;
+            }
+            return value.substring(start, end);
+        }
+
+        private static boolean isTrimmedByIcal4j(char c) {
+            return c <= ' ' && c != '\n';
+        }
+
         @Override
         public EventProperty deserialize(JsonParser p, DeserializationContext ctxt) throws IOException {
             return fromNode(p.getCodec().readTree(p));
@@ -240,7 +263,7 @@ public class EventFieldConverter {
             String name = node.get(0).asText();
             JsonNode param = node.get(1);
             String valueType = node.get(2).asText();
-            String value = Optional.ofNullable(node.get(3)).map(JsonNode::asText).orElse(null);
+            String value = Optional.ofNullable(node.get(3)).map(JsonNode::asText).map(EventPropertyDeserializer::trimAsIcal4j).orElse(null);
 
             EventProperty eventProperty = new EventProperty(name, param, valueType, value);
 

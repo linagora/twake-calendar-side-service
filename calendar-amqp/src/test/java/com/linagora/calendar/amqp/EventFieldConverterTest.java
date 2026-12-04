@@ -2023,4 +2023,50 @@ public class EventFieldConverterTest {
             softly.assertThat(live.bookingLinkId()).isEqualTo(reindexed.bookingLinkId());
         });
     }
+
+    @Test
+    void textValuesShouldBeTrimmedAsTheReindexingDoes() {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1 "],
+                        ["dtstamp", {}, "date-time", "2025-01-01T00:00:00Z"],
+                        ["dtstart", {}, "date", "2025-04-02"],
+                        ["summary", {}, "text", " \\tWeekly \\u0001"],
+                        ["location", {}, "text", "Room 1 "],
+                        ["description", {}, "text", " \\n Agenda \\n "],
+                        ["class", {}, "text", "PUBLIC "],
+                        ["x-openpaas-videoconference", {}, "unknown", " https://visio.example.org/abc "]], []]""");
+        EventFields reindexed = reindexed("""
+            BEGIN:VEVENT
+            UID:event-1\s
+            DTSTAMP:20250101T000000Z
+            DTSTART;VALUE=DATE:20250402
+            SUMMARY:\s\tWeekly \u0001
+            LOCATION:Room 1\s
+            DESCRIPTION:\s\\n Agenda \\n\s
+            CLASS:PUBLIC\s
+            X-OPENPAAS-VIDEOCONFERENCE: https://visio.example.org/abc\s
+            END:VEVENT
+            """);
+
+        assertSoftly(softly -> {
+            softly.assertThat(live.uid()).isEqualTo(new EventUid("event-1"));
+            softly.assertThat(live.summary()).isEqualTo("Weekly");
+            softly.assertThat(live.description()).isEqualTo("\n Agenda \n");
+            softly.assertThat(live.uid()).isEqualTo(reindexed.uid());
+            softly.assertThat(live.summary()).isEqualTo(reindexed.summary());
+            softly.assertThat(live.location()).isEqualTo(reindexed.location());
+            softly.assertThat(live.description()).isEqualTo(reindexed.description());
+            softly.assertThat(live.clazz()).isEqualTo(reindexed.clazz());
+            softly.assertThat(live.videoconferenceUrl()).isEqualTo(reindexed.videoconferenceUrl());
+        });
+    }
+
+    @Test
+    void trimAsIcal4jShouldKeepLineBreaksAndNonAsciiSpaces() {
+        assertSoftly(softly -> {
+            softly.assertThat(EventFieldConverter.EventPropertyDeserializer.trimAsIcal4j("\n x \n\t")).isEqualTo("\n x \n");
+            softly.assertThat(EventFieldConverter.EventPropertyDeserializer.trimAsIcal4j("\u00a0x\u00a0")).isEqualTo("\u00a0x\u00a0");
+            softly.assertThat(EventFieldConverter.EventPropertyDeserializer.trimAsIcal4j(" \r\u0000 ")).isEmpty();
+        });
+    }
 }
