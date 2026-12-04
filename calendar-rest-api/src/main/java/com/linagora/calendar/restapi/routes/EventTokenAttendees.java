@@ -43,23 +43,24 @@ import reactor.core.publisher.Mono;
 
 /**
  * Adds attendees to the event an event token points to, on behalf of the creator of the token: the DAV server checks
- * the creator may still write the event, then invites the new attendees. At most {@link #MAX_ADDED_ATTENDEES}
- * attendees are added through a token.
+ * the creator may still write the event, then invites the new attendees. At most
+ * {@link EventTokenConfiguration#maxAddedAttendees()} attendees are added through a token.
  */
 public class EventTokenAttendees {
-
-    public static final int MAX_ADDED_ATTENDEES = 16;
 
     private static final Logger LOGGER = LoggerFactory.getLogger(EventTokenAttendees.class);
 
     private final EventTokenDAO eventTokenDAO;
     private final CalDavEventRepository calDavEventRepository;
+    private final EventTokenConfiguration configuration;
 
     @Inject
     public EventTokenAttendees(EventTokenDAO eventTokenDAO,
-                               CalDavEventRepository calDavEventRepository) {
+                               CalDavEventRepository calDavEventRepository,
+                               EventTokenConfiguration configuration) {
         this.eventTokenDAO = eventTokenDAO;
         this.calDavEventRepository = calDavEventRepository;
+        this.configuration = configuration;
     }
 
     public Mono<Void> add(EventTokenId id, MailAddress email, Optional<String> displayName) {
@@ -78,9 +79,10 @@ public class EventTokenAttendees {
      * address already attended.
      */
     private Mono<Void> addCountedAttendee(EventToken eventToken, AddAttendeePatch patch) {
-        return eventTokenDAO.incrementAddedAttendeeCount(eventToken.id(), MAX_ADDED_ATTENDEES)
+        int maxAddedAttendees = configuration.maxAddedAttendees();
+        return eventTokenDAO.incrementAddedAttendeeCount(eventToken.id(), maxAddedAttendees)
             .filter(Boolean::booleanValue)
-            .switchIfEmpty(Mono.error(() -> new ForbiddenException("The event token reached its limit of " + MAX_ADDED_ATTENDEES + " added attendees")))
+            .switchIfEmpty(Mono.error(() -> new ForbiddenException("The event token reached its limit of " + maxAddedAttendees + " added attendees")))
             .flatMap(incremented -> addAttendee(eventToken, patch)
                 .onErrorResume(error -> decrementAddedAttendeeCount(eventToken).then(Mono.error(error))))
             .flatMap(added -> added ? Mono.empty() : decrementAddedAttendeeCount(eventToken));
