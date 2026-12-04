@@ -34,11 +34,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.github.fge.lambdas.Throwing;
+import com.linagora.calendar.api.CalendarUtil;
 import com.linagora.calendar.storage.CalendarURL;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.event.EventFields;
 import com.linagora.calendar.storage.eventsearch.CalendarEvents;
 import com.linagora.calendar.storage.eventsearch.EventUid;
+
+import net.fortuna.ical4j.model.Component;
+import net.fortuna.ical4j.model.component.VEvent;
 
 
 public class EventFieldConverterTest {
@@ -1898,5 +1902,70 @@ public class EventFieldConverterTest {
     void invalidDateTimeShouldBeRejected(String value) {
         assertThatThrownBy(() -> dtStart("{}", value))
             .isInstanceOf(CalendarEventDeserializeException.class);
+    }
+
+    private static final CalendarURL REINDEX_URL = new CalendarURL(new OpenPaaSId("6801fcef72cc50005a04e5fb"), new OpenPaaSId("6801fcef72cc50005a04e5fb"));
+
+    /**
+     * The event indexed from the jCal Sabre publishes, as {@link EventIndexerConsumer} does.
+     */
+    private static EventFields live(String calendarComponents) {
+        String json = """
+            {"eventPath": "/calendars/6801fcef72cc50005a04e5fb/6801fcef72cc50005a04e5fb/event.ics",
+             "event": ["vcalendar", [["version", {}, "text", "2.0"]], [%s]]}""".formatted(calendarComponents);
+        return EventFieldConverter.from(CalendarEventMessage.CreatedOrUpdated.deserialize(json.getBytes(StandardCharsets.UTF_8)))
+            .events().iterator().next();
+    }
+
+    /**
+     * The same event indexed from its ICS, as the WebAdmin reindexing does.
+     */
+    private static EventFields reindexed(String vevent) {
+        String ics = ("BEGIN:VCALENDAR\nVERSION:2.0\n" + vevent + "END:VCALENDAR\n").replace("\n", "\r\n");
+        VEvent vEvent = CalendarUtil.parseIcs(ics).<VEvent>getComponent(Component.VEVENT).orElseThrow();
+        return EventFields.fromVEvent(vEvent, REINDEX_URL, "event.ics");
+    }
+
+    @Test
+    void recurrenceIdShouldWinOverRruleWhateverTheOrder() {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstamp", {}, "date-time", "2025-01-01T00:00:00Z"],
+                        ["dtstart", {}, "date", "2025-04-02"],
+                        ["recurrence-id", {}, "date", "2025-04-02"],
+                        ["rrule", {}, "recur", {"freq": "DAILY"}]], []]""");
+        EventFields reindexed = reindexed("""
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTAMP:20250101T000000Z
+            DTSTART;VALUE=DATE:20250402
+            RECURRENCE-ID;VALUE=DATE:20250402
+            RRULE:FREQ=DAILY
+            END:VEVENT
+            """);
+
+        assertSoftly(softly -> {
+            softly.assertThat(live.isRecurrentMaster()).isFalse();
+            softly.assertThat(live.isRecurrentMaster()).isEqualTo(reindexed.isRecurrentMaster());
+        });
+    }
+
+    @Test
+    void rruleWithoutRecurrenceIdShouldBeAMaster() {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstart", {}, "date", "2025-04-02"],
+                        ["rrule", {}, "recur", {"freq": "DAILY"}]], []]""");
+
+        assertThat(live.isRecurrentMaster()).isTrue();
+    }
+
+    @Test
+    void eventWithoutRruleNorRecurrenceIdShouldNotTellWhetherItIsAMaster() {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstart", {}, "date", "2025-04-02"]], []]""");
+
+        assertThat(live.isRecurrentMaster()).isNull();
     }
 }

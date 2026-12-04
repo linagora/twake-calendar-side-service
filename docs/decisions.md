@@ -373,3 +373,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: vttranlina, [issue #1692](https://github.com/linagora/twake-calendar-side-service/issues/1692) and [PR #1693 review](https://github.com/linagora/twake-calendar-side-service/pull/1693#discussion_r4798218075) (no migration section in the README); first-dot split and ignoring the leftover domain property chosen by agent (PR for #1692), to be confirmed by vttranlina
 - Why: the provisioned hostname does not follow the local-part rule (`btellier.ext@abc.com` lives on `btellierextvsorae9c796.twake.app`, not `btellierext.twake.app`) and distinct emails can collide on the same slug, so the guess could send attachments to the wrong instance.
 - Scope: twake/drive `TDriveConfiguration`, `TDriveModule`, `TDriveAttachmentStore`, `TDriveApiClient`, `twake/drive/README.md`, `app/src/main/conf/configuration.properties`.
+
+## 2026-12-04, [Tech] Live search indexing computes each field as the reindexing does
+
+- Decision: `EventFieldConverter`, which indexes the jCal Sabre publishes, gives every field of a search document the value `EventFields.fromVEvent` gives it from the ICS of the same event (the WebAdmin reindexing): the reindexing, which reads the ICS through ical4j and `EventParseUtils` like the rest of the side service, is the reference, and the live converter reuses `EventParseUtils` rules where it can. A RECURRENCE-ID makes an override whatever the order of the properties, even next to an RRULE.
+- Decided by: agent (PR fixing the twake-qa fuzzing scenario 34 findings, jCal vs ICS indexing differential), to be confirmed by Benoit Tellier (maintainer).
+- Why: the two paths write the same documents; any difference makes the index change after a reindex, and a difference in the UID or the recurrence id changes the document id, duplicating events in search.
+- Scope: `calendar-amqp` `EventFieldConverter`, `EventProperty`.

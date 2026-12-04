@@ -116,11 +116,7 @@ public class EventFieldConverter {
                         builder.addAttendee(person);
                     }
                 }
-                case EventProperty.RECURRENCE_ID_PROPERTY -> {
-                    builder.isRecurrentMaster(false);
-                    builder.recurrenceId(property.value);
-                }
-                case EventProperty.RRULE_PROPERTY -> builder.isRecurrentMaster(true);
+                case EventProperty.RECURRENCE_ID_PROPERTY -> builder.recurrenceId(property.value);
                 case EventProperty.SEQUENCE_PROPERTY -> builder.sequence(((SequenceProperty) property).getSequence());
                 case EventProperty.VIDEOCONFERENCE -> builder.videoconferenceUrl(property.value);
                 case EventProperty.BOOKING_LINK -> builder.bookingLinkId(property.value);
@@ -129,8 +125,23 @@ public class EventFieldConverter {
             }
         }
         calculateEndTimeFromDuration(eventProperties).ifPresent(builder::end);
+        isRecurrentMaster(eventProperties).ifPresent(builder::isRecurrentMaster);
 
         return builder;
+    }
+
+    /**
+     * Same as {@link com.linagora.calendar.storage.event.EventParseUtils#isRecurrentMaster}, which the reindexing uses:
+     * a RECURRENCE-ID makes an override whatever the order of the properties, even next to an RRULE.
+     */
+    private static Optional<Boolean> isRecurrentMaster(List<EventProperty> eventProperties) {
+        if (findPropertyByName(eventProperties, EventProperty.RECURRENCE_ID_PROPERTY).isPresent()) {
+            return Optional.of(false);
+        }
+        if (findPropertyByName(eventProperties, EventProperty.RRULE_PROPERTY).isPresent()) {
+            return Optional.of(true);
+        }
+        return Optional.empty();
     }
 
     public static List<List<EventProperty>> extractVEventProperties(JsonNode calendarEvent) {
