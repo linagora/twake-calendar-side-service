@@ -366,10 +366,11 @@ class EventTokenRoutesTest {
                 .body()
                 .asString();
 
-            // Then a token is returned without any expiration
+            // Then a token is returned with its right and without any expiration
             assertThatJson(response).isEqualTo("""
                 {
-                  "eventToken": "${json-unit.any-string}"
+                  "eventToken": "${json-unit.any-string}",
+                  "right": "VIEW"
                 }
                 """);
         }
@@ -379,7 +380,7 @@ class EventTokenRoutesTest {
             // Given the owner asks for a token expiring at a given instant
 
             // When the token is created
-            String expiration = given(ownerSpecification)
+            String response = given(ownerSpecification)
                 .body("""
                     { "right": "ADD_ATTENDEE", "expiration": "2036-12-03T10:30:00Z" }
                     """)
@@ -388,11 +389,17 @@ class EventTokenRoutesTest {
             .then()
                 .statusCode(HttpStatus.SC_CREATED)
                 .extract()
-                .jsonPath()
-                .getString("expiration");
+                .body()
+                .asString();
 
-            // Then it expires at that instant
-            assertThat(expiration).isEqualTo("2036-12-03T10:30:00Z");
+            // Then it is returned with its right, expiring at that instant
+            assertThatJson(response).isEqualTo("""
+                {
+                  "eventToken": "${json-unit.any-string}",
+                  "right": "ADD_ATTENDEE",
+                  "expiration": "2036-12-03T10:30:00Z"
+                }
+                """);
         }
 
         @Test

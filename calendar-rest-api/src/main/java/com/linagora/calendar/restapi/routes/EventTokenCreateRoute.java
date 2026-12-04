@@ -34,7 +34,6 @@ import org.apache.james.jmap.http.Authenticator;
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.metrics.api.MetricFactory;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.google.common.base.Preconditions;
 import com.linagora.calendar.storage.CalendarURL;
@@ -74,15 +73,6 @@ public class EventTokenCreateRoute extends CalendarRoute {
     }
 
     record CreationRequest(EventTokenRight right, Optional<Instant> expiration) {
-    }
-
-    @JsonInclude(JsonInclude.Include.NON_ABSENT)
-    record CreatedEventTokenDTO(@JsonProperty("eventToken") String eventToken,
-                                @JsonProperty("expiration") Optional<String> expiration) {
-
-        static CreatedEventTokenDTO from(EventToken eventToken) {
-            return new CreatedEventTokenDTO(eventToken.id().asString(), eventToken.expiration().map(Instant::toString));
-        }
     }
 
     static final String CALENDAR_HOME_ID_PARAM = "calendarHomeId";
@@ -131,7 +121,7 @@ public class EventTokenCreateRoute extends CalendarRoute {
             .flatMap(eventToken -> eventTokenDAO.insert(eventToken).thenReturn(eventToken))
             .flatMap(eventToken -> response.status(HttpResponseStatus.CREATED)
                 .headers(JSON_HEADER)
-                .sendByteArray(Mono.fromCallable(() -> OBJECT_MAPPER_DEFAULT.writeValueAsBytes(CreatedEventTokenDTO.from(eventToken))))
+                .sendByteArray(Mono.fromCallable(() -> OBJECT_MAPPER_DEFAULT.writeValueAsBytes(EventTokenDTO.from(eventToken))))
                 .then());
     }
 
