@@ -1054,6 +1054,51 @@ class CalendarUtilTest {
             .isEqualTo("\"");
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+        "X-FILENAME== | =",
+        "X-FILENAME==b | =b",
+        "X-FILENAME=== | ==",
+        "X-FILENAME=\"=\" | =",
+        "X-FILENAME=a= | a=",
+        "X-FILENAME==;FMTTYPE=text/plain | =",
+        "FMTTYPE=text/plain;X-FILENAME== | ="})
+    void parseIcsShouldReadAParameterValueStartingWithAnEqualsSign(String parameters, String expected) {
+        Calendar calendar = CalendarUtil.parseIcs(icsWithEventProperty("ATTACH;" + parameters.strip() + ":https://example.org/f"));
+
+        Property attach = firstEventProperty(calendar, Property.ATTACH);
+        assertSoftly(softly -> {
+            softly.assertThat(attach.getValue()).isEqualTo("https://example.org/f");
+            softly.assertThat(attach.getParameter("X-FILENAME").get().getValue()).isEqualTo(expected.strip());
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"=", "==", "=b", "a="})
+    void parseIcsShouldReadBackAParameterValueStartingWithAnEqualsSign(String value) {
+        Calendar written = CalendarUtil.parseIcs(icsWithEventProperty("ATTACH;VALUE=URI:https://example.org/f"));
+        firstEventProperty(written, Property.ATTACH).add(new XParameter("X-FILENAME", value));
+
+        Calendar readBack = CalendarUtil.parseIcs(written.toString());
+
+        Property attach = firstEventProperty(readBack, Property.ATTACH);
+        assertSoftly(softly -> {
+            softly.assertThat(attach.getValue()).isEqualTo("https://example.org/f");
+            softly.assertThat(attach.getParameter("X-FILENAME").get().getValue()).isEqualTo(value);
+        });
+    }
+
+    @Test
+    void parseIcsShouldReadAParameterValueStartingWithAnEqualsSignSplitByALineFolding() {
+        Calendar calendar = CalendarUtil.parseIcs(icsWithEventProperty("ATTACH;X-FILENAME=\n =:https://example.org/f"));
+
+        Property attach = firstEventProperty(calendar, Property.ATTACH);
+        assertSoftly(softly -> {
+            softly.assertThat(attach.getValue()).isEqualTo("https://example.org/f");
+            softly.assertThat(attach.getParameter("X-FILENAME").get().getValue()).isEqualTo("=");
+        });
+    }
+
     private static String icsWithEventProperty(String property) {
         return """
             BEGIN:VCALENDAR

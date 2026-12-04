@@ -68,7 +68,7 @@ class ImportAttachmentOffloaderTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"\"^'\"", "\"^'^'\"", "\"^'report.pdf^'\"", "^'report.pdf^'", "\"a^'b;c.pdf\"", "\"^^report.pdf\"", "report.pdf"})
+    @ValueSource(strings = {"\"^'\"", "\"^'^'\"", "\"^'report.pdf^'\"", "^'report.pdf^'", "\"a^'b;c.pdf\"", "\"^^report.pdf\"", "report.pdf", "\"=\"", "\"=report.pdf\""})
     void writtenBackFilenameShouldBeTheNameOfTheUploadedFile(String filenameParameter) {
         byte[] rewritten = offloader.rewrite(eventWithAttachment(filenameParameter), ALICE).block();
 
@@ -76,6 +76,7 @@ class ImportAttachmentOffloaderTest {
             .<Property>getProperty(Property.ATTACH).orElseThrow();
         assertSoftly(softly -> {
             softly.assertThat(uploads).hasSize(1);
+            softly.assertThat(attach.getValue()).isEqualTo("https://drive.example.org/public?sharecode=1");
             softly.assertThat(attach.getParameter("X-FILENAME").orElseThrow().getValue()).isEqualTo(uploads.getFirst().fileName());
         });
     }

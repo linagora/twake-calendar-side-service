@@ -408,3 +408,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (PR fixing the twake-qa fuzzing scenario 34 findings), to be confirmed by Benoit Tellier (maintainer).
 - Why: the two parsers disagreed on percent-encoded and doubly prefixed addresses since ISSUE-401, so a participant showed in search only before or only after a reindex. The doubled prefix is not a valid `mailto` URI; real clients send percent-encoded ones (ISSUE-401).
 - Scope: `calendar-amqp` `EventProperty`; `storage-api` `EventParseUtils`.
+
+## 2026-12-04, [Tech] An ICS parameter value starting with `=` is read back from the form ical4j writes
+
+- Decision: completes "An ICS parameter value holding a double quote is read back from the form ical4j writes" (same day): `CalendarUtil.parseIcs` also quotes an unquoted parameter value starting with `=`, so `X-FILENAME==:https://…`, which ical4j writes for the name `=`, reads back as the name `=` and the URI. The offload and the import keep such a name rather than refusing it.
+- Decided by: agent (PR fixing the twake-qa fuzzing scenario 33 findings), to be confirmed by Benoit Tellier (maintainer).
+- Why: ical4j reads that `=` as a separator and loses the rest of the line: the ATTACH of an offloaded file, or of an imported URI, no longer pointed to the file. `=` is a valid parameter character (RFC 5545 SAFE-CHAR), and fixing the reading also covers events already stored that way.
+- Scope: `calendar-api` `ParameterBackslashes`, hence every ICS the side service reads.

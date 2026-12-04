@@ -40,11 +40,16 @@ import java.util.stream.Collectors;
  * {@code X-A=^'b^'} reads as {@code b}. ical4j writes a value holding {@code "} that way, so an unquoted value
  * holding {@code ^'} is quoted too: ical4j then reads {@code "^'"} as {@code "}, as it reads it when it wrote it
  * quoted.
+ *
+ * <p>ical4j reads a {@code =} starting an unquoted value as a separator: {@code X-A==:v} reads as an empty X-A and an
+ * invalid value, {@code X-A==b:v} as the value {@code b:v}. ical4j writes the value {@code =} that way, so an unquoted
+ * value starting with {@code =} is quoted as well.
  */
 final class ParameterBackslashes {
     private static final char BACKSLASH = '\\';
     private static final char CARET = '^';
     private static final String ENCODED_QUOTE = "^'";
+    private static final String EMPTY_NAME_SEPARATOR = "==";
     private static final char QUOTE = '"';
     private static final char PARAMETER_SEPARATOR = ';';
     private static final char VALUE_SEPARATOR = ':';
@@ -53,12 +58,22 @@ final class ParameterBackslashes {
     private static final Pattern FOLDING = Pattern.compile("\\r?\\n[ \\t]");
 
     /**
-     * Any caret may start a {@code ^'} that a line folding splits: the rewrite unfolds the content first.
+     * Any caret may start a {@code ^'}, and any {@code =} a value starting with {@code =}, that a line folding splits:
+     * the rewrite unfolds the content first.
      */
     static boolean mayNeedRewrite(byte[] icsContent) {
+        int nameSeparators = 0;
         for (byte b : icsContent) {
             if (b == BACKSLASH || b == CARET) {
                 return true;
+            }
+            if (b == NAME_SEPARATOR) {
+                nameSeparators++;
+                if (nameSeparators > 1) {
+                    return true;
+                }
+            } else if (b != '\r' && b != '\n' && b != ' ' && b != '\t') {
+                nameSeparators = 0;
             }
         }
         return false;
@@ -73,7 +88,8 @@ final class ParameterBackslashes {
 
     private static String rewriteLine(String line) {
         int nameEnd = indexOfAny(line, 0, PARAMETER_SEPARATOR, VALUE_SEPARATOR);
-        if (!hasParameters(line, nameEnd) || (line.indexOf(BACKSLASH) < 0 && !line.contains(ENCODED_QUOTE))) {
+        if (!hasParameters(line, nameEnd)
+            || (line.indexOf(BACKSLASH) < 0 && !line.contains(ENCODED_QUOTE) && !line.contains(EMPTY_NAME_SEPARATOR))) {
             return line;
         }
         return rewriteParameters(line, nameEnd).orElse(line);
@@ -125,7 +141,7 @@ final class ParameterBackslashes {
         if (value.indexOf(QUOTE) >= 0) {
             return Optional.empty();
         }
-        if (value.indexOf(BACKSLASH) >= 0 || value.contains(ENCODED_QUOTE)) {
+        if (value.indexOf(BACKSLASH) >= 0 || value.contains(ENCODED_QUOTE) || value.indexOf(NAME_SEPARATOR) == 0) {
             appendQuoted(value, rewritten);
         } else {
             rewritten.append(value);
