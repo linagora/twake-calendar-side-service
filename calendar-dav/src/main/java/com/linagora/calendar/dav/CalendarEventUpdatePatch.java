@@ -30,6 +30,7 @@ import org.apache.james.core.Username;
 import com.google.common.base.MoreObjects;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
+import com.linagora.calendar.api.IcsText;
 import com.linagora.calendar.storage.event.EventParseUtils;
 
 import net.fortuna.ical4j.model.Content;
@@ -171,7 +172,7 @@ public interface CalendarEventUpdatePatch {
                 .withParameter(CuType.INDIVIDUAL)
                 .withParameter(partStat)
                 .getFluentTarget();
-            displayName.map(Cn::new).ifPresent(attendee::withParameter);
+            displayName.flatMap(IcsText::sanitizeParameter).map(Cn::new).ifPresent(attendee::withParameter);
             return attendee;
         }
     }

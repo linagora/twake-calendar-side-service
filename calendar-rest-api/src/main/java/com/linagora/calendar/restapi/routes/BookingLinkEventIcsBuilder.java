@@ -32,7 +32,6 @@ import jakarta.inject.Inject;
 
 import org.apache.commons.lang3.StringUtils;
 
-import com.google.common.base.CharMatcher;
 import com.google.common.base.Joiner;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
@@ -87,8 +86,6 @@ public class BookingLinkEventIcsBuilder {
     private static final String VISIO_DESCRIPTION_NOTICE = "Please do not edit this section.";
     private static final XProperty X_PROPERTY_PUBLIC = new XProperty("X-PUBLICLY-CREATED", "TRUE").add(Value.BOOLEAN);
     private static final String MAIL_TO_PREFIX = "mailto:";
-    private static final CharMatcher PARAMETER_FORBIDDEN_CHARACTERS = CharMatcher.javaIsoControl().or(CharMatcher.anyOf("\"\\^"));
-    private static final CharMatcher PARAMETER_FORBIDDEN_LEADING_CHARACTERS = CharMatcher.whitespace().or(CharMatcher.is('='));
 
     private final Clock clock;
     private final MeetingConferenceLinkGenerator meetingLinkGenerator;
@@ -339,17 +336,10 @@ public class BookingLinkEventIcsBuilder {
     }
 
     /**
-     * Parameter values are written verbatim, and a quoted value cannot hold a DQUOTE (RFC 5545 3.1).
-     * Backslashes are dropped too: ical4j reads them as escapes inside quoted values, so a trailing one swallows the next line.
-     * Carets are dropped too: ical4j decodes the RFC 6868 form ^^n it writes for ^n into a caret and a line break.
-     * Leading '=' are dropped as well: ical4j reads CN==Bob:mailto:x back as an empty CN and a "Bob:mailto:x" value.
+     * See {@link IcsText#sanitizeParameter}.
      */
     private static Optional<Cn> cn(String name) {
-        return Optional.ofNullable(name)
-            .map(IcsText::withoutUnpairedSurrogates)
-            .map(value -> PARAMETER_FORBIDDEN_CHARACTERS.replaceFrom(value, ' '))
-            .map(PARAMETER_FORBIDDEN_LEADING_CHARACTERS::trimLeadingFrom)
-            .filter(StringUtils::isNotBlank)
+        return IcsText.sanitizeParameter(name)
             .map(Cn::new);
     }
 
