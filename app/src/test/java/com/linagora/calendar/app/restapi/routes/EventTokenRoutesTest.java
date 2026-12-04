@@ -30,8 +30,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -377,14 +375,13 @@ class EventTokenRoutesTest {
         }
 
         @Test
-        void shouldApplyRequestedExpirationInDays() {
-            // Given the owner asks for a token valid for seven days
-            Instant before = Instant.now().truncatedTo(ChronoUnit.SECONDS);
+        void shouldApplyRequestedExpiration() {
+            // Given the owner asks for a token expiring at a given instant
 
             // When the token is created
             String expiration = given(ownerSpecification)
                 .body("""
-                    { "right": "ADD_ATTENDEE", "expirationInDays": 7 }
+                    { "right": "ADD_ATTENDEE", "expiration": "2036-12-03T10:30:00Z" }
                     """)
             .when()
                 .post("/api/events/" + owner.id().value() + "/" + owner.id().value() + "/" + eventId + "/eventTokens")
@@ -394,8 +391,8 @@ class EventTokenRoutesTest {
                 .jsonPath()
                 .getString("expiration");
 
-            // Then it expires seven days after its creation
-            assertThat(Instant.parse(expiration)).isBetween(before.plus(Duration.ofDays(7)), Instant.now().plus(Duration.ofDays(7)));
+            // Then it expires at that instant
+            assertThat(expiration).isEqualTo("2036-12-03T10:30:00Z");
         }
 
         @Test
@@ -571,9 +568,10 @@ class EventTokenRoutesTest {
         @ValueSource(strings = {
             "{}",
             "{ \"right\": \"UNKNOWN\" }",
-            "{ \"right\": \"VIEW\", \"expirationInDays\": 0 }",
-            "{ \"right\": \"VIEW\", \"expirationInDays\": -1 }",
-            "{ \"right\": \"VIEW\", \"expirationInDays\": \"seven\" }",
+            "{ \"right\": \"VIEW\", \"expiration\": \"2020-01-01T00:00:00Z\" }",
+            "{ \"right\": \"VIEW\", \"expiration\": \"2036-12-03\" }",
+            "{ \"right\": \"VIEW\", \"expiration\": \"2036-12-03T10:30:00\" }",
+            "{ \"right\": \"VIEW\", \"expiration\": 7 }",
             "not json"
         })
         void shouldReturn400WhenBodyIsInvalid(String body) {
@@ -678,7 +676,7 @@ class EventTokenRoutesTest {
             // Given two tokens of the event and one of another event of the owner
             String viewToken = createViewToken();
             String addAttendeeToken = createToken("""
-                { "right": "ADD_ATTENDEE", "expirationInDays": 7 }
+                { "right": "ADD_ATTENDEE", "expiration": "2036-12-03T10:30:00Z" }
                 """);
             String otherEventId = "sabredav-" + UUID.randomUUID();
             davTestHelper.upsertCalendar(owner, eventIcs(otherEventId, "CONFIRMED"), otherEventId);
@@ -707,7 +705,7 @@ class EventTokenRoutesTest {
                 .isEqualTo("""
                     [
                       { "eventToken": "%s", "right": "VIEW" },
-                      { "eventToken": "%s", "right": "ADD_ATTENDEE", "expiration": "${json-unit.any-string}" }
+                      { "eventToken": "%s", "right": "ADD_ATTENDEE", "expiration": "2036-12-03T10:30:00Z" }
                     ]
                     """.formatted(viewToken, addAttendeeToken));
         }

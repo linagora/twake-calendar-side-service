@@ -22,8 +22,8 @@ import static com.linagora.calendar.restapi.RestApiConstants.JSON_HEADER;
 import static com.linagora.calendar.restapi.RestApiConstants.OBJECT_MAPPER_DEFAULT;
 
 import java.time.Clock;
-import java.time.Duration;
 import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
@@ -54,17 +54,26 @@ import reactor.netty.http.server.HttpServerResponse;
 public class EventTokenCreateRoute extends CalendarRoute {
 
     public record CreateEventTokenRequestDTO(@JsonProperty("right") String right,
-                                             @JsonProperty("expirationInDays") Optional<Integer> expirationInDays) {
+                                             @JsonProperty("expiration") Optional<String> expiration) {
 
-        CreationRequest toCreationRequest() {
+        CreationRequest toCreationRequest(Instant now) {
             Preconditions.checkArgument(right != null, "'right' is required");
-            Optional<Integer> days = Optional.ofNullable(expirationInDays).flatMap(value -> value);
-            days.ifPresent(value -> Preconditions.checkArgument(value > 0, "'expirationInDays' must be positive"));
-            return new CreationRequest(EventTokenRight.fromString(right), days.map(Duration::ofDays));
+            Optional<Instant> expirationInstant = Optional.ofNullable(expiration).flatMap(value -> value)
+                .map(CreateEventTokenRequestDTO::parseExpiration);
+            expirationInstant.ifPresent(value -> Preconditions.checkArgument(value.isAfter(now), "'expiration' must be in the future"));
+            return new CreationRequest(EventTokenRight.fromString(right), expirationInstant);
+        }
+
+        private static Instant parseExpiration(String value) {
+            try {
+                return Instant.parse(value).truncatedTo(ChronoUnit.SECONDS);
+            } catch (DateTimeParseException e) {
+                throw new IllegalArgumentException("'expiration' must be a UTC timestamp such as 2026-12-03T10:30:00Z", e);
+            }
         }
     }
 
-    record CreationRequest(EventTokenRight right, Optional<Duration> validity) {
+    record CreationRequest(EventTokenRight right, Optional<Instant> expiration) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_ABSENT)
@@ -117,7 +126,7 @@ public class EventTokenCreateRoute extends CalendarRoute {
                     .eventId(eventId)
                     .right(creationRequest.right())
                     .creator(session.getUser())
-                    .expiration(creationRequest.validity().map(validity -> clock.instant().truncatedTo(ChronoUnit.SECONDS).plus(validity)))
+                    .expiration(creationRequest.expiration())
                     .build()))
             .flatMap(eventToken -> eventTokenDAO.insert(eventToken).thenReturn(eventToken))
             .flatMap(eventToken -> response.status(HttpResponseStatus.CREATED)
@@ -142,6 +151,6 @@ public class EventTokenCreateRoute extends CalendarRoute {
             throw new IllegalArgumentException("Invalid request body", e);
         }
         Preconditions.checkArgument(dto != null, "Invalid request body");
-        return dto.toCreationRequest();
+        return dto.toCreationRequest(clock.instant());
     }
 }
