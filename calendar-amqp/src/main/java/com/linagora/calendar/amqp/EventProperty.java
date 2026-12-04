@@ -273,6 +273,17 @@ public class EventProperty {
     }
 
     /**
+     * The address the indexing reads from the jCal value of an ORGANIZER or ATTENDEE, if any.
+     */
+    public static Optional<MailAddress> mailAddressOf(String calAddress) {
+        try {
+            return Optional.of(calAddressToMailAddress.apply(EventFieldConverter.EventPropertyDeserializer.trimAsIcal4j(calAddress)));
+        } catch (CalendarEventDeserializeException e) {
+            return Optional.empty();
+        }
+    }
+
+    /**
      * Whether ical4j reads the cal-address, rather than leaving the property out of the parsed ICS.
      */
     static boolean isReadByIcal4j(String calAddress) {

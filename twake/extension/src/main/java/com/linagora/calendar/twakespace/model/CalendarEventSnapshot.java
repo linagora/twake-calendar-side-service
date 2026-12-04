@@ -35,6 +35,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.google.common.collect.Streams;
 import com.linagora.calendar.amqp.EventFieldConverter;
+import com.linagora.calendar.amqp.EventProperty;
 import com.linagora.calendar.amqp.JCalTimeZones;
 import com.linagora.calendar.storage.CalendarURL;
 import com.linagora.calendar.storage.event.EventFields;
@@ -53,7 +54,6 @@ public record CalendarEventSnapshot(String uid, TeamCalendarId teamCalendarId, S
     public static final String DECLINED = "DECLINED";
     static final String TENTATIVE = "TENTATIVE";
     private static final String NEEDS_ACTION = "NEEDS-ACTION";
-    private static final String MAILTO = "mailto:";
 
     public static CalendarEventSnapshot from(TeamCalendarId teamCalendarId, EventFields event) {
         return new CalendarEventSnapshot(event.uid().value(), teamCalendarId, Objects.requireNonNullElse(event.summary(), ""),
@@ -83,11 +83,12 @@ public record CalendarEventSnapshot(String uid, TeamCalendarId teamCalendarId, S
                     .calendarURL(calendar)
                     .resourceName(resourceName)
                     .build();
+                // Keyed by the address the indexing reads, as the organizer is
                 Map<String, String> answers = properties(event, "attendee")
                     .filter(attendee -> !"RESOURCE".equalsIgnoreCase(attendee.path(1).path("cutype").asText()))
-                    .collect(Collectors.toMap(attendee -> StringUtils.removeStartIgnoreCase(attendee.path(3).asText(), MAILTO),
-                        attendee -> attendee.path(1).path("partstat").asText(NEEDS_ACTION),
-                        (first, second) -> first));
+                    .flatMap(attendee -> EventProperty.mailAddressOf(attendee.path(3).asText()).stream()
+                        .map(address -> Map.entry(address.asString(), attendee.path(1).path("partstat").asText(NEEDS_ACTION))))
+                    .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue, (first, second) -> first));
                 CalendarEventSnapshot snapshot = from(teamCalendarId, fields);
                 return new CalendarEventSnapshot(snapshot.uid, teamCalendarId, snapshot.title, snapshot.start, snapshot.end, snapshot.allDay,
                     snapshot.location, snapshot.videoconference, snapshot.organizer, answers);
