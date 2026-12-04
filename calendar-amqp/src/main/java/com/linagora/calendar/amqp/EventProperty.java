@@ -272,6 +272,18 @@ public class EventProperty {
             "Invalid value type for cal-address property, expected 'cal-address' but got '%s'", valueType);
     }
 
+    /**
+     * Whether ical4j reads the cal-address, rather than leaving the property out of the parsed ICS.
+     */
+    static boolean isReadByIcal4j(String calAddress) {
+        try {
+            new Organizer(calAddress);
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     static final Function<String, MailAddress> calAddressToMailAddress = (String calAddress) -> {
         try {
             // As the reindexing reads it: ical4j makes the text a URI, encoding what a URI cannot hold

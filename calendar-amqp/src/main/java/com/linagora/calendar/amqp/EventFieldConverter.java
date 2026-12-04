@@ -61,6 +61,10 @@ import com.linagora.calendar.storage.eventsearch.CalendarEvents;
 public class EventFieldConverter {
     private static final Logger LOGGER = LoggerFactory.getLogger(EventFieldConverter.class);
     private static final Set<String> MULTI_VALUED_PROPERTIES = Set.of(EventProperty.ATTENDEE_PROPERTY);
+    private static final Set<String> SINGLE_VALUED_PROPERTIES = Set.of(EventProperty.UID_PROPERTY, EventProperty.DTSTART_PROPERTY,
+        EventProperty.DTEND_PROPERTY, EventProperty.DTSTAMP_PROPERTY, EventProperty.CLASS_PROPERTY, EventProperty.SUMMARY_PROPERTY,
+        EventProperty.DESCRIPTION_PROPERTY, EventProperty.LOCATION_PROPERTY, EventProperty.ORGANIZER_PROPERTY,
+        EventProperty.SEQUENCE_PROPERTY, EventProperty.RECURRENCE_ID_PROPERTY);
 
     public static CalendarEvents from(CalendarEventMessage eventMessage) {
         List<String> paths = splitEventPath(eventMessage.eventPath);
@@ -213,13 +217,34 @@ public class EventFieldConverter {
                 && "vevent".equalsIgnoreCase(component.get(0).asText()))
             .map(component -> {
                 ArrayNode veventProps = (ArrayNode) component.get(1);
+                Set<String> readSingleValuedProperties = new HashSet<>();
                 return Streams.stream(veventProps)
                     .filter(node -> shouldExtractEventProperty(node, propertyNames))
+                    .filter(node -> isFirstOccurrence(node, readSingleValuedProperties))
                     .map(EventFieldConverter::deserializeEventProperty)
                     .flatMap(Optional::stream)
                     .collect(Collectors.toList());
             })
             .collect(Collectors.toList());
+    }
+
+    /**
+     * The reindexing reads the first of a repeated property ({@code VEvent#getProperty}): a later one is neither read
+     * nor deserialized, so that being invalid does not fail the event. An ORGANIZER ical4j cannot read is not the first:
+     * the reindexing parses the ICS leaving it out.
+     */
+    private static boolean isFirstOccurrence(JsonNode node, Set<String> readSingleValuedProperties) {
+        if (!node.isArray() || node.isEmpty() || !node.get(0).isTextual()) {
+            return true;
+        }
+        String name = node.get(0).asText();
+        if (!SINGLE_VALUED_PROPERTIES.contains(name)) {
+            return true;
+        }
+        if (EventProperty.ORGANIZER_PROPERTY.equals(name) && !EventProperty.isReadByIcal4j(node.path(3).asText())) {
+            return true;
+        }
+        return readSingleValuedProperties.add(name);
     }
 
     private static boolean shouldExtractEventProperty(JsonNode node, List<String> propertyNames) {

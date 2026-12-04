@@ -2481,4 +2481,38 @@ public class EventFieldConverterTest {
                 .isEqualTo(reindexed.resources().stream().map(person -> person.email().asString()).toList());
         });
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"mailto:bad address", "mailto:a|b@example.org", "urn:uuid:1234"})
+    void firstOrganizerShouldWinEvenWhenInvalid(String firstOrganizer) {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstamp", {}, "date-time", "2025-01-01T00:00:00Z"],
+                        ["dtstart", {}, "date-time", "2025-04-02T10:00:00Z"],
+                        ["organizer", {}, "cal-address", "%s"],
+                        ["organizer", {}, "cal-address", "mailto:b@example.org"]], []]""".formatted(firstOrganizer));
+        EventFields reindexed = reindexed("""
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTAMP:20250101T000000Z
+            DTSTART:20250402T100000Z
+            ORGANIZER:%s
+            ORGANIZER:mailto:b@example.org
+            END:VEVENT
+            """.formatted(firstOrganizer));
+
+        assertThat(Optional.ofNullable(live.organizer()).map(person -> person.email().asString()))
+            .isEqualTo(Optional.ofNullable(reindexed.organizer()).map(person -> person.email().asString()));
+    }
+
+    @Test
+    void invalidRepeatedDtStartShouldNotFailTheEvent() {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstamp", {}, "date-time", "2025-01-01T00:00:00Z"],
+                        ["dtstart", {}, "date-time", "2025-04-02T10:00:00Z"],
+                        ["dtstart", {}, "date-time", "garbage"]], []]""");
+
+        assertThat(live.start()).isEqualTo(Instant.parse("2025-04-02T10:00:00Z"));
+    }
 }
