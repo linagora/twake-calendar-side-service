@@ -359,3 +359,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent fixing the twake-calendar-integration-tests failure of [PR #457](https://github.com/linagora/twake-calendar-integration-tests/pull/457), to be confirmed by Benoit Tellier (maintainer).
 - Why: since ISSUE-1536 the dates are read in the zone ical4j parses, which for an embedded VTIMEZONE has a generated id (`ical4j~<uuid>`) that the mail templates cannot use; the TZID is what esn-sabre sent before.
 - Scope: `calendar-amqp` `CalendarDiffCalculator`.
+
+## 2026-12-04, [Tech] Calendar attachment offloading is tested through a reusable cozy-stack extension
+
+- Decision: `DockerCozyStackExtension` in the Drive module's test-JAR manages the cozy-stack image pinned in tmail-backend PR #3221, CouchDB 3.5.2 and a token broker returning CLI-issued tokens, creates and destroys a fresh instance per test, and is reused by Calendar attachment import tests written as Given/When/Then scenarios against real storage and public permissions.
+- Decided by: Tung Tran, Codex chat, 2026-12-04, requesting Benoit's cozy-stack setup and a reusable extension following the existing test fixtures.
+- Why: mocked Drive responses cannot establish that uploaded files and public links work with cozy-stack; a shared fixture avoids duplicated setup and isolates test data.
+- Scope: twake/drive test fixtures and calendar-rest-api attachment import tests.
