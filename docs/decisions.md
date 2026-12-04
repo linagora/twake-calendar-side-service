@@ -422,3 +422,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (PR fixing the twake-qa fuzzing scenario 33 findings), to be confirmed by Benoit Tellier (maintainer).
 - Why: ical4j rewrote `a/b/c` as `a/b`, so an offloaded file got a content type it did not declare, and `//x` as `/`, which its own parser then fails on: every later read of the stored event failed. Refusing the value instead would have made the events already stored with it unreadable; keeping it changes nothing for sabre, which does not validate FMTTYPE.
 - Scope: `calendar-api` `CalendarUtil`, `LenientFmtType`, hence every ICS the side service reads.
+
+## 2026-12-04, [Tech] A TZID defined by several VTIMEZONEs resolves to the first one
+
+- Decision: when a calendar defines a custom TZID several times, `CalendarUtil.CustomizedTimeZoneRegistry` registers the first definition it accepts and skips the later ones, so every read of the ICS (reindexing, iTIP, alarms, import) and the live indexing (`JCalTimeZones`, which parses the VTIMEZONEs through it) resolve the TZID to that first definition.
+- Decided by: agent (PR fixing the twake-qa fuzzing scenario 34 findings), to be confirmed by Benoit Tellier (maintainer).
+- Why: ical4j keeps every definition under a random internal id and resolves the TZID to whichever its `HashMap` iterates first: the same ICS gave a date one offset or another from one parse to the next, and the live indexing and the reindexing could disagree. The first definition is consistent with the first of a repeated property winning.
+- Scope: `calendar-api` `CalendarUtil.CustomizedTimeZoneRegistry`; `calendar-amqp` `JCalTimeZones`.

@@ -2262,7 +2262,7 @@ public class EventFieldConverterTest {
     }
 
     @Test
-    void laterDefinitionOfATzidShouldWinAsForTheReindexing() {
+    void firstDefinitionOfATzidShouldWinAsForTheReindexing() {
         String otherDefinitionJcal = CUSTOM_VTIMEZONE_JCAL.replace("+02:00", "+05:00").replace("+01:00", "+04:00");
         String otherDefinitionIcs = CUSTOM_VTIMEZONE_ICS.replace("+0200", "+0500").replace("+0100", "+0400");
         EventFields live = live(CUSTOM_VTIMEZONE_JCAL + ",\n" + otherDefinitionJcal + """
@@ -2276,7 +2276,10 @@ public class EventFieldConverterTest {
             END:VEVENT
             """);
 
-        assertThat(live.start()).isEqualTo(reindexed.start());
+        assertSoftly(softly -> {
+            softly.assertThat(live.start()).isEqualTo(reindexed.start());
+            softly.assertThat(live.start()).isEqualTo(Instant.parse("2025-03-30T22:00:00Z"));
+        });
     }
 
     @Test

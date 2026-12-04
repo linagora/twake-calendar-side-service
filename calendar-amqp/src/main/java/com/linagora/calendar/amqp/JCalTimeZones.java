@@ -90,7 +90,7 @@ public class JCalTimeZones {
             return none();
         }
         // In the order of the calendar, duplicates included: the reindexing registers them in that order, each one
-        // spending the budget of CustomizedTimeZoneRegistry, and a later definition of a TZID replacing an earlier one
+        // spending the budget of CustomizedTimeZoneRegistry, and the first definition of a TZID winning over a later one
         List<Map.Entry<String, JsonNode>> vtimezones = Streams.stream(components)
             .filter(component -> VTIMEZONE.equalsIgnoreCase(component.path(0).asText()))
             .flatMap(component -> tzid(component).stream().map(tzid -> Map.entry(tzid, component)))

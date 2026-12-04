@@ -35,6 +35,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -1148,6 +1149,40 @@ class CalendarUtilTest {
         "ATTACH;X-A=a:v\nATTACH;X-B=\\:v", "ATTACH;X-A=\"a\\b\":v"})
     void mayNeedRewriteShouldDetectParameters(String properties) {
         assertThat(ParameterBackslashes.mayNeedRewrite(icsWithEventProperty(properties).getBytes(StandardCharsets.UTF_8))).isTrue();
+    }
+
+    @RepeatedTest(20)
+    void parseIcsShouldResolveATzidDefinedTwiceToItsFirstDefinition() {
+        String ics = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VTIMEZONE
+            TZID:Custom/Zone
+            BEGIN:STANDARD
+            DTSTART:19700101T000000
+            TZOFFSETFROM:+0200
+            TZOFFSETTO:+0200
+            END:STANDARD
+            END:VTIMEZONE
+            BEGIN:VTIMEZONE
+            TZID:Custom/Zone
+            BEGIN:STANDARD
+            DTSTART:19700101T000000
+            TZOFFSETFROM:+0500
+            TZOFFSETTO:+0500
+            END:STANDARD
+            END:VTIMEZONE
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART;TZID=Custom/Zone:20250701T100000
+            END:VEVENT
+            END:VCALENDAR
+            """.replace("\n", "\r\n");
+
+        VEvent vEvent = (VEvent) CalendarUtil.parseIcs(ics).getComponent(Component.VEVENT).get();
+
+        assertThat(((ZonedDateTime) vEvent.getDateTimeStart().getDate()).toInstant())
+            .isEqualTo(Instant.parse("2025-07-01T08:00:00Z"));
     }
 
     private static String icsWithEventProperty(String property) {
