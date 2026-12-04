@@ -45,16 +45,6 @@ twp.drive.trust.all.ssl.certs=false
 With `ldap`, configure the user repository in `usersrepository.xml` and limit writes to
 `twakeWorkspaceUrl` to trusted provisioning or administrators.
 
-### Migrating from `local-part`
-
-The `local-part` resolver, which guessed the Drive hostname from the email local part,
-and `twp.drive.local-part.domain` are removed: the provisioned hostname does not always
-follow that rule (`btellier.ext@abc.com` lives on `btellierextvsorae9c796.twake.app`, not
-`btellierext.twake.app`), so attachments could be sent to the wrong instance.
-`twp.drive.instance.resolver=local-part` now fails at startup. Switch to `cloudery`
-(set `twp.drive.lookup.url` and `twp.drive.lookup.token`) or to `ldap` (fill
-`twakeWorkspaceUrl`), and remove `twp.drive.local-part.domain`, which is ignored.
-
 The public URL template's `{instanceLabel}` is the hostname before its first dot and
 `{instanceSuffix}` the rest.
 
