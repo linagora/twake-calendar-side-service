@@ -97,6 +97,7 @@ import com.linagora.calendar.restapi.routes.DownloadCalendarRoute;
 import com.linagora.calendar.restapi.routes.EntityRoute;
 import com.linagora.calendar.restapi.routes.EventParticipationRoute;
 import com.linagora.calendar.restapi.routes.EventTokenAddAttendeeRoute;
+import com.linagora.calendar.restapi.routes.EventTokenConfiguration;
 import com.linagora.calendar.restapi.routes.EventTokenCreateRoute;
 import com.linagora.calendar.restapi.routes.EventTokenDeleteRoute;
 import com.linagora.calendar.restapi.routes.EventTokenEventGetRoute;
@@ -267,6 +268,16 @@ public class RestApiModule extends AbstractModule {
     @Singleton
     RestApiConfiguration provideConf(PropertiesProvider propertiesProvider) throws ConfigurationException, FileNotFoundException {
         return RestApiConfiguration.parseConfiguration(propertiesProvider);
+    }
+
+    @Provides
+    @Singleton
+    EventTokenConfiguration provideEventTokenConfiguration(PropertiesProvider propertiesProvider) throws ConfigurationException {
+        try {
+            return EventTokenConfiguration.parse(propertiesProvider.getConfiguration("configuration"));
+        } catch (FileNotFoundException e) {
+            return EventTokenConfiguration.DEFAULT;
+        }
     }
 
     @ProvidesIntoSet
