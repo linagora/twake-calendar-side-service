@@ -25,6 +25,7 @@ import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.Set;
 
 import jakarta.mail.internet.AddressException;
@@ -1667,7 +1668,7 @@ public class EventFieldConverterTest {
                             ["dtend", {"tzid": "Asia/Saigon"}, "date-time", "2025-04-19T11:30:00"],
                             ["summary", {}, "text", "Malformed attendee event"],
                             ["organizer", {"cn": "John1 Doe1"}, "cal-address", "mailto:user1@open-paas.org"],
-                            ["attendee", {"cutype": "INDIVIDUAL", "cn": "Radia OUBRAHAM"}, "cal-address", "mailto:Radia%20OUBRAHAM%20%3Croubraham@example.ltd%3E"],
+                            ["attendee", {"cutype": "INDIVIDUAL", "cn": "Radia OUBRAHAM"}, "cal-address", "urn:uuid:radia-oubraham"],
                             ["dtstamp", {}, "date-time", "2025-04-18T07:47:48Z"]
                         ],
                         []
@@ -2442,6 +2443,42 @@ public class EventFieldConverterTest {
                 .containsOnly("émile@sub.domain.example.com");
             softly.assertThat(live.resources()).extracting(person -> person.email().asString())
                 .containsOnly("émile@sub.domain.example.com");
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"mailto:x%40example.org", "mailto:mailto:x@example.org", "MAILTO:x@example.org", "x@example.org",
+        "mailto:%C3%A9mile%40example.org", "mailto:émile@sub.domain.example.com", "mailto:x%20y@example.org",
+        "mailto:\\\"x y\\\"@example.org", "mailto:x@example.org?subject=a", "mailto:Bob <x@example.org>", "mailto:",
+        "urn:uuid:1234", "mailto:x+tag@example.org", "mailto:x@[127.0.0.1]", "mailto:x%zz@example.org", "mailto:x@example.org#f",
+        "mailto:%3Cx@example.org%3E", "mailto:Bob%20%3Cx@example.org%3E", "mailto:x@%C3%A9xample.org", "mailto:a@b@example.org",
+        "mailto:x%2540example.org", "mailto://x@example.org", "mailto:x@example.org,y@example.org"})
+    void liveIndexingShouldReadACalAddressAsTheReindexingDoes(String calAddress) {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstamp", {}, "date-time", "2025-01-01T00:00:00Z"],
+                        ["dtstart", {}, "date-time", "2025-04-02T10:00:00Z"],
+                        ["organizer", {}, "cal-address", "%1$s"],
+                        ["attendee", {"cutype": "INDIVIDUAL"}, "cal-address", "%1$s"],
+                        ["attendee", {"cutype": "RESOURCE"}, "cal-address", "%1$s"]], []]""".formatted(calAddress));
+        EventFields reindexed = reindexed("""
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTAMP:20250101T000000Z
+            DTSTART:20250402T100000Z
+            ORGANIZER:%1$s
+            ATTENDEE;CUTYPE=INDIVIDUAL:%1$s
+            ATTENDEE;CUTYPE=RESOURCE:%1$s
+            END:VEVENT
+            """.formatted(calAddress.replace("\\\"", "\"")));
+
+        assertSoftly(softly -> {
+            softly.assertThat(Optional.ofNullable(live.organizer()).map(person -> person.email().asString()))
+                .isEqualTo(Optional.ofNullable(reindexed.organizer()).map(person -> person.email().asString()));
+            softly.assertThat(live.attendees()).extracting(person -> person.email().asString())
+                .isEqualTo(reindexed.attendees().stream().map(person -> person.email().asString()).toList());
+            softly.assertThat(live.resources()).extracting(person -> person.email().asString())
+                .isEqualTo(reindexed.resources().stream().map(person -> person.email().asString()).toList());
         });
     }
 }

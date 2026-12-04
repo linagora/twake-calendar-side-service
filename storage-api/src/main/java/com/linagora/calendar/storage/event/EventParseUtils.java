@@ -473,13 +473,26 @@ public class EventParseUtils {
     }
 
     private static MailAddress getEmail(Property property) throws MalformedURLException, AddressException {
+        return getEmail(property.getValue());
+    }
+
+    /**
+     * The address of a cal-address, from the value ical4j gives the ORGANIZER or ATTENDEE property: the live indexing
+     * reads it here too, so that both index the same participants.
+     */
+    public static MailAddress getEmail(String calAddress) throws MalformedURLException, AddressException {
         try {
-            String email = Strings.CI.removeStart(property.getValue(), "mailto:");
+            String email = Strings.CI.removeStart(calAddress, "mailto:");
             return new MailAddress(email);
         } catch (AddressException e) {
             // Try to decode URL-encoded email
-            String decoded = URLDecoder.decode(URI.create(property.getValue()).toURL().getPath(), StandardCharsets.UTF_8);
-            return new MailAddress(LenientAddressParser.DEFAULT.parseAddress(decoded).toString());
+            String decoded = URLDecoder.decode(URI.create(calAddress).toURL().getPath(), StandardCharsets.UTF_8);
+            try {
+                // LenientAddressParser truncates an address holding non-ASCII characters
+                return new MailAddress(decoded);
+            } catch (AddressException notAnAddress) {
+                return new MailAddress(LenientAddressParser.DEFAULT.parseAddress(decoded).toString());
+            }
         }
     }
 

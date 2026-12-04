@@ -34,20 +34,18 @@ import java.time.temporal.TemporalAmount;
 import java.util.Optional;
 import java.util.function.Function;
 
-import jakarta.mail.internet.AddressException;
-
 import org.apache.commons.lang3.Strings;
 import org.apache.james.core.MailAddress;
-import org.apache.james.mime4j.dom.address.Mailbox;
-import org.apache.james.mime4j.field.address.LenientAddressParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.base.Preconditions;
+import com.linagora.calendar.storage.event.EventParseUtils;
 import com.linagora.calendar.storage.eventsearch.EventUid;
 
 import net.fortuna.ical4j.model.property.Duration;
+import net.fortuna.ical4j.model.property.Organizer;
 
 public class EventProperty {
     private static final Logger LOGGER = LoggerFactory.getLogger(EventProperty.class);
@@ -275,25 +273,13 @@ public class EventProperty {
     }
 
     static final Function<String, MailAddress> calAddressToMailAddress = (String calAddress) -> {
-        String address = Strings.CI.remove(calAddress, "mailto:");
         try {
-            // As the reindexing does: LenientAddressParser truncates an address holding non-ASCII characters
-            return new MailAddress(address);
-        } catch (AddressException e) {
-            return parseLeniently(calAddress, address);
+            // As the reindexing reads it: ical4j makes the text a URI, encoding what a URI cannot hold
+            return EventParseUtils.getEmail(new Organizer(calAddress).getValue());
+        } catch (Exception e) {
+            throw new CalendarEventDeserializeException("Unable to parse mail address from calendar address: " + calAddress, e);
         }
     };
-
-    private static MailAddress parseLeniently(String calAddress, String address) {
-        try {
-            return switch (LenientAddressParser.DEFAULT.parseAddress(address)) {
-                case Mailbox mailbox -> new MailAddress(mailbox.getAddress());
-                case null, default -> throw new CalendarEventDeserializeException("Unable to parse mail address from calendar address: " + calAddress);
-            };
-        } catch (AddressException e) {
-            throw new CalendarEventDeserializeException("Unable to parse mail address from calendar address", e);
-        }
-    }
 
     static final Function<JsonNode, String> extractCN = (JsonNode attributes) -> {
         if (attributes.has("cn")) {

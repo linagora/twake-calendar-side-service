@@ -401,3 +401,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (PR fixing the twake-qa fuzzing scenario 33 findings), to be confirmed by Benoit Tellier (maintainer).
 - Why: a name `"` failed after its upload, leaving an orphan file in the user's Drive, and a name `"x"` was written back as `x`. Keeping the quote rather than refusing it keeps the import rules aligned with `POST /api/attachments`, which accepts it; the parse fix of the same day reads the `^'` ical4j writes for it.
 - Scope: `calendar-rest-api` `ImportAttachmentOffloader`.
+
+## 2026-12-04, [Tech] A cal-address is read by one parser, the reindexing's, also for live indexing
+
+- Decision: completes "Live search indexing computes each field as the reindexing does" (same day): the live indexing reads an ORGANIZER or ATTENDEE as the reindexing does, through `EventParseUtils#getEmail` applied to the value ical4j gives the property (`new Organizer(text).getValue()`, which URI-encodes what a URI cannot hold). A percent-encoded address (`mailto:x%40example.org`, `mailto:Name%20%3Cx@example.org%3E`) is thus decoded on both paths, and a doubled prefix (`mailto:mailto:x@example.org`) is dropped on both. The percent-decoded fallback tries `MailAddress` before mime4j's `LenientAddressParser`, which truncates an address holding non-ASCII characters.
+- Decided by: agent (PR fixing the twake-qa fuzzing scenario 34 findings), to be confirmed by Benoit Tellier (maintainer).
+- Why: the two parsers disagreed on percent-encoded and doubly prefixed addresses since ISSUE-401, so a participant showed in search only before or only after a reindex. The doubled prefix is not a valid `mailto` URI; real clients send percent-encoded ones (ISSUE-401).
+- Scope: `calendar-amqp` `EventProperty`; `storage-api` `EventParseUtils`.
