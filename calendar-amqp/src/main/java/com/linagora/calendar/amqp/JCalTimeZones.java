@@ -22,6 +22,7 @@ import java.time.DateTimeException;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -150,11 +151,17 @@ public class JCalTimeZones {
      * The zone ical4j gives a DTSTART of each TZID the VTIMEZONEs define and ical4j does not know globally.
      */
     private Map<String, ZoneId> parseDefinedZones() {
-        List<String> probedTzids = definedTzids.stream()
+        StringBuilder ics = new StringBuilder("BEGIN:VCALENDAR" + CRLF + "VERSION:2.0" + CRLF + "PRODID:-//Linagora//jCal time zones//EN" + CRLF);
+        Set<String> writtenTzids = new HashSet<>();
+        vtimezones.forEach(vtimezone -> writeVTimeZone(vtimezone.getKey(), vtimezone.getValue())
+            .ifPresent(written -> {
+                ics.append(written);
+                writtenTzids.add(vtimezone.getKey());
+            }));
+        // Only those written: the TZID of a VTIMEZONE left out may not be writable, and would fail the whole parse
+        List<String> probedTzids = writtenTzids.stream()
             .filter(tzid -> globalZone(tzid).isEmpty())
             .toList();
-        StringBuilder ics = new StringBuilder("BEGIN:VCALENDAR" + CRLF + "VERSION:2.0" + CRLF + "PRODID:-//Linagora//jCal time zones//EN" + CRLF);
-        vtimezones.forEach(vtimezone -> writeVTimeZone(vtimezone.getKey(), vtimezone.getValue()).ifPresent(ics::append));
         for (int i = 0; i < probedTzids.size(); i++) {
             ics.append("BEGIN:VEVENT").append(CRLF)
                 .append("UID:").append(i).append(CRLF)

@@ -57,4 +57,18 @@ class JCalTimeZonesTest {
             .isEqualTo(Instant.parse("2025-07-01T08:00:00Z"));
         Reference.reachabilityFence(timeZones);
     }
+
+    @Test
+    void aVTimezoneLeftOutShouldNotDiscardTheOthers() throws Exception {
+        JsonNode vcalendar = new ObjectMapper().readTree(CUSTOM_PARIS.replace("""
+            ["vcalendar",[],[""", """
+            ["vcalendar",[],[["vtimezone",[["tzid",{},"text","Custom\\rX"]],[
+              ["standard",[["dtstart",{},"date-time","1970-01-01T00:00:00"],
+                           ["tzoffsetfrom",{},"utc-offset","+05:00"],["tzoffsetto",{},"utc-offset","+05:00"]],[]]]],"""));
+        JCalTimeZones timeZones = JCalTimeZones.of(vcalendar);
+
+        assertThat(ZonedDateTime.of(LocalDateTime.parse("2025-07-01T10:00:00"), timeZones.zoneOf("Custom/Paris")).toInstant())
+            .isEqualTo(Instant.parse("2025-07-01T08:00:00Z"));
+        Reference.reachabilityFence(timeZones);
+    }
 }
