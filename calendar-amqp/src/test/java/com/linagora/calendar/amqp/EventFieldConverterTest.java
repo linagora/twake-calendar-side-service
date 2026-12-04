@@ -31,6 +31,7 @@ import jakarta.mail.internet.AddressException;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.github.fge.lambdas.Throwing;
@@ -2126,5 +2127,154 @@ public class EventFieldConverterTest {
             softly.assertThat(live.end()).isEqualTo(Instant.parse("2025-04-02T11:00:00Z"));
             softly.assertThat(live.end()).isEqualTo(reindexed.end());
         });
+    }
+
+    private static final String CUSTOM_VTIMEZONE_JCAL = """
+        ["vtimezone", [["tzid", {}, "text", "Custom/Zone"]], [
+            ["standard", [["dtstart", {}, "date-time", "1970-10-25T03:00:00"], ["tzoffsetfrom", {}, "utc-offset", "+02:00"],
+                          ["tzoffsetto", {}, "utc-offset", "+01:00"], ["rrule", {}, "recur", {"freq": "YEARLY", "bymonth": 10, "byday": "-1SU"}]], []],
+            ["daylight", [["dtstart", {}, "date-time", "1970-03-29T02:00:00"], ["tzoffsetfrom", {}, "utc-offset", "+01:00"],
+                          ["tzoffsetto", {}, "utc-offset", "+02:00"], ["rrule", {}, "recur", {"freq": "YEARLY", "bymonth": [3], "byday": ["-1SU"]}]], []]]]""";
+
+    private static final String CUSTOM_VTIMEZONE_ICS = """
+        BEGIN:VTIMEZONE
+        TZID:Custom/Zone
+        BEGIN:STANDARD
+        DTSTART:19701025T030000
+        TZOFFSETFROM:+0200
+        TZOFFSETTO:+0100
+        RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU
+        END:STANDARD
+        BEGIN:DAYLIGHT
+        DTSTART:19700329T020000
+        TZOFFSETFROM:+0100
+        TZOFFSETTO:+0200
+        RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU
+        END:DAYLIGHT
+        END:VTIMEZONE
+        """;
+
+    @Test
+    void liveIndexingShouldUseTheVTimezoneOfTheEvent() {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstart", {"tzid": "Custom/Zone"}, "date-time", "2025-03-31T00:00:00"],
+                        ["dtend", {"tzid": "Custom/Zone"}, "date-time", "2025-11-03T00:00:00"]], []],
+            """ + CUSTOM_VTIMEZONE_JCAL);
+        EventFields reindexed = reindexed(CUSTOM_VTIMEZONE_ICS + """
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART;TZID=Custom/Zone:20250331T000000
+            DTEND;TZID=Custom/Zone:20251103T000000
+            END:VEVENT
+            """);
+
+        assertSoftly(softly -> {
+            softly.assertThat(live.start()).isEqualTo(Instant.parse("2025-03-30T22:00:00Z"));
+            softly.assertThat(live.end()).isEqualTo(Instant.parse("2025-11-02T23:00:00Z"));
+            softly.assertThat(live.start()).isEqualTo(reindexed.start());
+            softly.assertThat(live.end()).isEqualTo(reindexed.end());
+        });
+    }
+
+    @Test
+    void vtimezoneShouldBeFoundWhateverItsPlaceInTheCalendar() {
+        EventFields live = live(CUSTOM_VTIMEZONE_JCAL + """
+            ,
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstart", {"tzid": "Custom/Zone"}, "date-time", "2025-03-31T00:00:00"]], []]""");
+
+        assertThat(live.start()).isEqualTo(Instant.parse("2025-03-30T22:00:00Z"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "Romance Standard Time | 2025-11-02T00:30:00 | Romance Standard Time:20251102T003000",
+        "India Standard Time | 2022-03-22T17:05:00 | India Standard Time:20220322T170500",
+        "UTC+01:00 | 2022-03-22T02:30:00 | \"UTC+01:00\":20220322T023000",
+        "EST | 2025-03-30T02:30:00 | EST:20250330T023000",
+        "europe/paris | 2025-03-30T02:30:00 | europe/paris:20250330T023000",
+        "Not/AZone | 2025-03-30T02:30:00 | Not/AZone:20250330T023000",
+        "Africa/Casablanca | 2066-03-27T15:45:00 | Africa/Casablanca:20660327T154500",
+        "Europe/Paris | 2025-03-30T02:30:00 | Europe/Paris:20250330T023000",
+        "Europe/Paris | 2025-10-26T02:30:00 | Europe/Paris:20251026T023000"})
+    void tzidWithoutVTimezoneShouldBeResolvedAsTheReindexingDoes(String tzid, String jcalValue, String icsValue) {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstart", {"tzid": "%s"}, "date-time", "%s"]], []]""".formatted(tzid, jcalValue));
+        EventFields reindexed = reindexed("""
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART;TZID=%s
+            END:VEVENT
+            """.formatted(icsValue));
+
+        assertThat(live.start()).isEqualTo(reindexed.start());
+    }
+
+    @Test
+    void windowsZoneNameShouldBeResolved() {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstart", {"tzid": "Romance Standard Time"}, "date-time", "2025-11-02T00:30:00"]], []]""");
+
+        assertThat(live.start()).isEqualTo(Instant.parse("2025-11-01T23:30:00Z"));
+    }
+
+    @Test
+    void vtimezoneOfAGloballyKnownTzidShouldNotOverrideIt() {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstart", {"tzid": "Europe/Paris"}, "date-time", "2025-03-31T00:00:00"]], []],
+            """ + CUSTOM_VTIMEZONE_JCAL.replace("Custom/Zone", "Europe/Paris").replace("+02:00", "+05:00"));
+
+        assertThat(live.start()).isEqualTo(Instant.parse("2025-03-30T22:00:00Z"));
+    }
+
+    @Test
+    void unreadableVTimezoneShouldBeHandledAsAnUnknownTzid() {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstart", {"tzid": "Custom/Zone"}, "date-time", "2025-03-31T00:00:00"]], []],
+            """ + CUSTOM_VTIMEZONE_JCAL.replace("\"freq\": \"YEARLY\"", "\"freq\": \"YEARLY;BYHOUR=1\""));
+
+        assertThat(live.start()).isEqualTo(Instant.parse("2025-03-31T00:00:00Z"));
+    }
+
+    @Test
+    void vtimezoneOfSubDailyRulesShouldBeHandledAsAnUnknownTzid() {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstart", {"tzid": "Custom/Zone"}, "date-time", "2025-03-31T00:00:00"]], []],
+            """ + CUSTOM_VTIMEZONE_JCAL.replace("\"freq\": \"YEARLY\"", "\"freq\": \"MINUTELY\""));
+        EventFields reindexed = reindexed(CUSTOM_VTIMEZONE_ICS.replace("FREQ=YEARLY", "FREQ=MINUTELY") + """
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART;TZID=Custom/Zone:20250331T000000
+            END:VEVENT
+            """);
+
+        assertSoftly(softly -> {
+            softly.assertThat(live.start()).isEqualTo(Instant.parse("2025-03-31T00:00:00Z"));
+            softly.assertThat(live.start()).isEqualTo(reindexed.start());
+        });
+    }
+
+    @Test
+    void laterDefinitionOfATzidShouldWinAsForTheReindexing() {
+        String otherDefinitionJcal = CUSTOM_VTIMEZONE_JCAL.replace("+02:00", "+05:00").replace("+01:00", "+04:00");
+        String otherDefinitionIcs = CUSTOM_VTIMEZONE_ICS.replace("+0200", "+0500").replace("+0100", "+0400");
+        EventFields live = live(CUSTOM_VTIMEZONE_JCAL + ",\n" + otherDefinitionJcal + """
+            ,
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstart", {"tzid": "Custom/Zone"}, "date-time", "2025-03-31T00:00:00"]], []]""");
+        EventFields reindexed = reindexed(CUSTOM_VTIMEZONE_ICS + otherDefinitionIcs + """
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART;TZID=Custom/Zone:20250331T000000
+            END:VEVENT
+            """);
+
+        assertThat(live.start()).isEqualTo(reindexed.start());
     }
 }

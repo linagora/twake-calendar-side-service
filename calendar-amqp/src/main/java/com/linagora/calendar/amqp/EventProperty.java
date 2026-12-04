@@ -24,13 +24,12 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.chrono.IsoChronology;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.ResolverStyle;
+import java.time.temporal.Temporal;
 import java.time.temporal.TemporalAmount;
 import java.util.Optional;
 import java.util.function.Function;
@@ -48,7 +47,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.base.Preconditions;
 import com.linagora.calendar.storage.eventsearch.EventUid;
 
-import net.fortuna.ical4j.model.TimeZone;
 import net.fortuna.ical4j.model.property.Duration;
 
 public class EventProperty {
@@ -150,7 +148,6 @@ public class EventProperty {
     }
 
     public static class DateProperty extends EventProperty {
-        private static final ZoneId UTC = ZoneId.of("UTC");
         /**
          * A jCal date-time with or without an offset: parsing it once avoids throwing, for every zoned date-time,
          * the exception of an offset parse before falling back to a local one. An offset wins over the tzid.
@@ -165,35 +162,44 @@ public class EventProperty {
             .withResolverStyle(ResolverStyle.STRICT)
             .withChronology(IsoChronology.INSTANCE);
 
-        private final Instant date;
+        /**
+         * A {@link LocalDate}, an {@link OffsetDateTime}, or a {@link LocalDateTime} read in the zone of the tzid.
+         */
+        private final Temporal date;
 
         public DateProperty(EventProperty base) {
             super(base.name, base.attributes, base.valueType, base.value);
             date = parseDate();
         }
 
-        private Instant parseDate() {
+        private Temporal parseDate() {
             return switch (valueType) {
-                case "date" -> LocalDate.from(DateTimeFormatter.ISO_LOCAL_DATE.parse(value)).atStartOfDay()
-                    .toInstant(ZoneOffset.UTC);
+                case "date" -> LocalDate.from(DateTimeFormatter.ISO_LOCAL_DATE.parse(value));
                 case "date-time" -> switch (DATE_TIME_OPTIONAL_OFFSET.parseBest(value, OffsetDateTime::from, LocalDateTime::from)) {
-                    case OffsetDateTime offsetDateTime -> offsetDateTime.toInstant();
-                    case LocalDateTime localDateTime -> ZonedDateTime.of(localDateTime, tzidZone()).toInstant();
+                    case OffsetDateTime offsetDateTime -> offsetDateTime;
+                    case LocalDateTime localDateTime -> localDateTime;
                     default -> throw new CalendarEventDeserializeException("Invalid date-time: " + value);
                 };
                 default -> throw new CalendarEventDeserializeException("Invalid date format: " + valueType);
             };
         }
 
-        private ZoneId tzidZone() {
+        public Optional<String> getTzid() {
             return Optional.ofNullable(attributes.get("tzid"))
-                .map(JsonNode::asText)
-                .map(text -> TimeZone.getTimeZone(text).toZoneId())
-                .orElse(UTC);
+                .map(JsonNode::asText);
         }
 
-        public Instant getDate() {
-            return date;
+        /**
+         * The date as the reindexing reads it from the ICS: a date at the start of its day in UTC, a date-time with an
+         * offset at that offset, a local date-time in the zone of its tzid, UTC without tzid.
+         */
+        public ZonedDateTime getDate(JCalTimeZones timeZones) {
+            return switch (date) {
+                case LocalDate localDate -> localDate.atStartOfDay(UTC);
+                case OffsetDateTime offsetDateTime -> offsetDateTime.toZonedDateTime();
+                case LocalDateTime localDateTime -> ZonedDateTime.of(localDateTime, getTzid().map(timeZones::zoneOf).orElse(UTC));
+                default -> throw new IllegalStateException("Unexpected date " + date);
+            };
         }
     }
 

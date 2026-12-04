@@ -60,8 +60,9 @@ public class EventFieldConverter {
         CalendarURL calendarURL = extractCalendarURL(paths, eventMessage.eventPath);
         String resourceName = paths.get(3);
 
+        JCalTimeZones timeZones = JCalTimeZones.of(eventMessage.calendarEvent);
         return CalendarEvents.of(extractVEventProperties(eventMessage.calendarEvent).stream()
-            .map(listEventProperties -> from(listEventProperties)
+            .map(listEventProperties -> from(listEventProperties, timeZones)
                 .calendarURL(calendarURL)
                 .resourceName(resourceName)
                 .build())
@@ -87,7 +88,17 @@ public class EventFieldConverter {
         return new CalendarURL(new OpenPaaSId(paths.get(1)), new OpenPaaSId(paths.get(2)));
     }
 
+    /**
+     * Reads the TZIDs of the dates as if no VTIMEZONE defined them: prefer {@link #from(List, JCalTimeZones)}.
+     */
     public static EventFields.Builder from(List<EventProperty> eventProperties) {
+        return from(eventProperties, JCalTimeZones.none());
+    }
+
+    /**
+     * @param timeZones the zones of the calendar holding the event
+     */
+    public static EventFields.Builder from(List<EventProperty> eventProperties, JCalTimeZones timeZones) {
         EventFields.Builder builder = EventFields.builder();
 
         for (EventProperty property : eventProperties) {
@@ -98,9 +109,9 @@ public class EventFieldConverter {
                     if (Strings.CS.equals("date", dateProperty.valueType)) {
                         builder.allDay(true);
                     }
-                    builder.start(dateProperty.getDate());
+                    builder.start(dateProperty.getDate(timeZones).toInstant());
                 }
-                case EventProperty.DTEND_PROPERTY -> builder.end(((DateProperty) property).getDate());
+                case EventProperty.DTEND_PROPERTY -> builder.end(((DateProperty) property).getDate(timeZones).toInstant());
                 case EventProperty.DTSTAMP_PROPERTY -> builder.dtStamp(((DtStampProperty) property).getDtStamp());
                 case EventProperty.CLASS_PROPERTY -> builder.clazz(property.value);
                 case EventProperty.SUMMARY_PROPERTY -> builder.summary(property.value);
@@ -127,7 +138,7 @@ public class EventFieldConverter {
                 }
             }
         }
-        calculateEndTimeFromDuration(eventProperties).ifPresent(builder::end);
+        calculateEndTimeFromDuration(eventProperties, timeZones).ifPresent(builder::end);
         isRecurrentMaster(eventProperties).ifPresent(builder::isRecurrentMaster);
         firstNonBlankValue(eventProperties, EventProperty.VIDEOCONFERENCE).ifPresent(builder::videoconferenceUrl);
         firstNonBlankValue(eventProperties, EventProperty.BOOKING_LINK).ifPresent(builder::bookingLinkId);
@@ -278,21 +289,21 @@ public class EventFieldConverter {
      * As {@link EventParseUtils#getEndTime}, which the reindexing uses: DURATION only tells the end of an event without
      * DTEND. RFC 5545 forbids both in one VEVENT, but the CalDAV server stores such an event.
      */
-    private static Optional<Instant> calculateEndTimeFromDuration(List<EventProperty> eventProperties) {
+    private static Optional<Instant> calculateEndTimeFromDuration(List<EventProperty> eventProperties, JCalTimeZones timeZones) {
         if (findPropertyByName(eventProperties, EventProperty.DTEND_PROPERTY).isPresent()) {
             return Optional.empty();
         }
         return findPropertyByName(eventProperties, EventProperty.DTSTART_PROPERTY)
             .flatMap(dtStartProperty -> findPropertyByName(eventProperties, EventProperty.DURATION_PROPERTY)
-                .flatMap(durationProperty -> endTime((DateProperty) dtStartProperty, (EventProperty.DurationProperty) durationProperty)));
+                .flatMap(durationProperty -> endTime((DateProperty) dtStartProperty, (EventProperty.DurationProperty) durationProperty, timeZones)));
     }
 
     /**
      * An end out of the Instant range tells nothing useful: the event stays searchable without it.
      */
-    private static Optional<Instant> endTime(DateProperty start, EventProperty.DurationProperty duration) {
+    private static Optional<Instant> endTime(DateProperty start, EventProperty.DurationProperty duration, JCalTimeZones timeZones) {
         try {
-            return Optional.of(start.getDate().plus(duration.getDuration()));
+            return Optional.of(start.getDate(timeZones).toInstant().plus(duration.getDuration()));
         } catch (DateTimeException | ArithmeticException e) {
             LOGGER.warn("Ignoring the end of an event whose duration is out of range: {}", duration.value, e);
             return Optional.empty();

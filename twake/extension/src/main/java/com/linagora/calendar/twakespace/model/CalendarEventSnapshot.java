@@ -35,6 +35,7 @@ import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.google.common.collect.Streams;
 import com.linagora.calendar.amqp.EventFieldConverter;
+import com.linagora.calendar.amqp.JCalTimeZones;
 import com.linagora.calendar.storage.CalendarURL;
 import com.linagora.calendar.storage.event.EventFields;
 import com.linagora.calendar.storage.model.TeamCalendarId;
@@ -78,7 +79,7 @@ public record CalendarEventSnapshot(String uid, TeamCalendarId teamCalendarId, S
                 ArrayNode calendarOfEvent = JsonNodeFactory.instance.arrayNode().add("vcalendar");
                 calendarOfEvent.addArray();
                 calendarOfEvent.addArray().add(event);
-                EventFields fields = EventFieldConverter.from(EventFieldConverter.extractVEventProperties(calendarOfEvent).getFirst())
+                EventFields fields = EventFieldConverter.from(EventFieldConverter.extractVEventProperties(calendarOfEvent).getFirst(), JCalTimeZones.of(jCal))
                     .calendarURL(calendar)
                     .resourceName(resourceName)
                     .build();
