@@ -2277,4 +2277,41 @@ public class EventFieldConverterTest {
 
         assertThat(live.start()).isEqualTo(reindexed.start());
     }
+
+    @Test
+    void durationInDaysShouldBeNominalAcrossDstChange() {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstamp", {}, "date-time", "2025-01-01T00:00:00Z"],
+                        ["dtstart", {"tzid": "Europe/Paris"}, "date-time", "2025-03-29T10:00:00"],
+                        ["duration", {}, "duration", "P1D"]], []]""");
+
+        assertThat(live.end()).isEqualTo(Instant.parse("2025-03-30T08:00:00Z"));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+        "{\"tzid\": \"Australia/Lord_Howe\"} | date-time | 2025-03-30T00:00:00 | P2W | ;TZID=Australia/Lord_Howe:20250330T000000",
+        "{\"tzid\": \"Europe/Paris\"} | date-time | 2025-03-29T10:00:00 | P1DT1H | ;TZID=Europe/Paris:20250329T100000",
+        "{\"tzid\": \"Europe/Paris\"} | date-time | 2025-03-29T10:00:00 | PT24H | ;TZID=Europe/Paris:20250329T100000",
+        "{\"tzid\": \"Europe/Paris\"} | date-time | 2025-10-27T10:00:00 | -P2D | ;TZID=Europe/Paris:20251027T100000",
+        "{\"tzid\": \"Romance Standard Time\"} | date-time | 2025-03-29T10:00:00 | P1D | ;TZID=Romance Standard Time:20250329T100000",
+        "{} | date-time | 2025-03-29T10:00:00Z | P1D | :20250329T100000Z",
+        "{} | date-time | 2025-03-29T10:00:00 | P1D | :20250329T100000",
+        "{} | date | 2025-03-29 | P1D | ;VALUE=DATE:20250329"})
+    void durationEndShouldBeTheOneOfTheReindexing(String parameters, String type, String jcalValue, String duration, String icsStart) {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstart", %s, "%s", "%s"],
+                        ["duration", {}, "duration", "%s"]], []]""".formatted(parameters, type, jcalValue, duration));
+        EventFields reindexed = reindexed("""
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART%s
+            DURATION:%s
+            END:VEVENT
+            """.formatted(icsStart, duration));
+
+        assertThat(live.end()).isEqualTo(reindexed.end());
+    }
 }

@@ -299,11 +299,14 @@ public class EventFieldConverter {
     }
 
     /**
-     * An end out of the Instant range tells nothing useful: the event stays searchable without it.
+     * The duration is added in the zone of DTSTART, as the reindexing does: a day or a week is nominal (RFC 5545
+     * section 3.3.6), and lasts 23 or 25 hours across a DST change.
+     *
+     * <p>An end out of the Instant range tells nothing useful: the event stays searchable without it.
      */
     private static Optional<Instant> endTime(DateProperty start, EventProperty.DurationProperty duration, JCalTimeZones timeZones) {
         try {
-            return Optional.of(start.getDate(timeZones).toInstant().plus(duration.getDuration()));
+            return Optional.of(start.getDate(timeZones).plus(duration.getDuration()).toInstant());
         } catch (DateTimeException | ArithmeticException e) {
             LOGGER.warn("Ignoring the end of an event whose duration is out of range: {}", duration.value, e);
             return Optional.empty();
