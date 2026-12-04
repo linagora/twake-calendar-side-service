@@ -34,9 +34,17 @@ import java.util.stream.Collectors;
  * <p>Each parameter value carrying a backslash is thus rewritten as a quoted value whose backslashes are doubled,
  * which ical4j reads back as the original value. Lines whose parameters do not follow the RFC 5545 grammar (a quote
  * inside an unquoted value, a list of values...) are left untouched.
+ *
+ * <p>ical4j also decodes the RFC 6868 escapes of a value before removing its quotes, and removes them from an unquoted
+ * value as well: {@code X-A=^'} (a lone {@code "}) fails the parse with a {@link StringIndexOutOfBoundsException}, and
+ * {@code X-A=^'b^'} reads as {@code b}. ical4j writes a value holding {@code "} that way, so an unquoted value
+ * holding {@code ^'} is quoted too: ical4j then reads {@code "^'"} as {@code "}, as it reads it when it wrote it
+ * quoted.
  */
 final class ParameterBackslashes {
     private static final char BACKSLASH = '\\';
+    private static final char CARET = '^';
+    private static final String ENCODED_QUOTE = "^'";
     private static final char QUOTE = '"';
     private static final char PARAMETER_SEPARATOR = ';';
     private static final char VALUE_SEPARATOR = ':';
@@ -44,9 +52,12 @@ final class ParameterBackslashes {
     private static final String LINE_SEPARATOR = "\n";
     private static final Pattern FOLDING = Pattern.compile("\\r?\\n[ \\t]");
 
+    /**
+     * Any caret may start a {@code ^'} that a line folding splits: the rewrite unfolds the content first.
+     */
     static boolean mayNeedRewrite(byte[] icsContent) {
         for (byte b : icsContent) {
-            if (b == BACKSLASH) {
+            if (b == BACKSLASH || b == CARET) {
                 return true;
             }
         }
@@ -62,7 +73,7 @@ final class ParameterBackslashes {
 
     private static String rewriteLine(String line) {
         int nameEnd = indexOfAny(line, 0, PARAMETER_SEPARATOR, VALUE_SEPARATOR);
-        if (!hasParameters(line, nameEnd) || line.indexOf(BACKSLASH) < 0) {
+        if (!hasParameters(line, nameEnd) || (line.indexOf(BACKSLASH) < 0 && !line.contains(ENCODED_QUOTE))) {
             return line;
         }
         return rewriteParameters(line, nameEnd).orElse(line);
@@ -114,7 +125,7 @@ final class ParameterBackslashes {
         if (value.indexOf(QUOTE) >= 0) {
             return Optional.empty();
         }
-        if (value.indexOf(BACKSLASH) >= 0) {
+        if (value.indexOf(BACKSLASH) >= 0 || value.contains(ENCODED_QUOTE)) {
             appendQuoted(value, rewritten);
         } else {
             rewritten.append(value);

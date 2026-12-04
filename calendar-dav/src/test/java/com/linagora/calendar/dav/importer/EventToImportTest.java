@@ -24,6 +24,13 @@ import java.nio.charset.StandardCharsets;
 
 import org.junit.jupiter.api.Test;
 
+import com.linagora.calendar.api.CalendarUtil;
+
+import net.fortuna.ical4j.model.Calendar;
+import net.fortuna.ical4j.model.Component;
+import net.fortuna.ical4j.model.Property;
+import net.fortuna.ical4j.model.component.VEvent;
+
 
 class EventToImportTest {
     @Test
@@ -87,5 +94,28 @@ class EventToImportTest {
             .allSatisfy(event -> assertThat(new String(event.ics(), StandardCharsets.UTF_8))
                 .contains("UID:" + event.uid())
                 .containsOnlyOnce("BEGIN:VEVENT"));
+    }
+
+    @Test
+    void importedIcsShouldParseBackAParameterHoldingALoneQuote() {
+        String ics = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            PRODID:-//test//EN
+            BEGIN:VEVENT
+            UID:lone-quote
+            DTSTAMP:20260101T000000Z
+            DTSTART:20260102T090000Z
+            ATTACH;VALUE=URI;X-EXTRA="^'":CID:part1@example.org
+            END:VEVENT
+            END:VCALENDAR
+            """.replace("\n", "\r\n");
+        EventToImport event = EventToImport.parse(ics.getBytes(StandardCharsets.UTF_8)).getFirst();
+
+        Calendar readBack = CalendarUtil.parseIcs(event.ics());
+
+        assertThat(readBack.<VEvent>getComponent(Component.VEVENT).orElseThrow().getProperty(Property.ATTACH).orElseThrow()
+            .getParameter("X-EXTRA").orElseThrow().getValue())
+            .isEqualTo("\"");
     }
 }

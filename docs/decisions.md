@@ -387,3 +387,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (PR fixing the twake-qa fuzzing scenario 34 findings), to be confirmed by Benoit Tellier (maintainer).
 - Why: the reindexing and the iTIP and alarm code already use the ICS value; the jCal format gave an occurrence indexed by both paths two documents, shown twice by search.
 - Scope: `calendar-amqp` `EventFieldConverter`; search document ids of `storage-opensearch` and `MemoryCalendarSearchService`.
+
+## 2026-12-04, [Tech] An ICS parameter value holding a double quote is read back from the form ical4j writes
+
+- Decision: before ical4j parses an ICS, `CalendarUtil.parseIcs` quotes an unquoted parameter value holding the RFC 6868 escape `^'` (as it already quotes one holding a backslash), so `X-A=^'`, which ical4j writes for the value `"`, reads back as `"` instead of failing the parse. An import keeps such a value rather than refusing it.
+- Decided by: agent (PR fixing the twake-qa fuzzing scenario 33 findings), to be confirmed by Benoit Tellier (maintainer).
+- Why: ical4j removes the quotes of a value after decoding its RFC 6868 escapes, also from an unquoted value: the ICS an import wrote, and every later parse of the stored event, failed with a `StringIndexOutOfBoundsException`. Fixing the reading also covers events already stored that way. ical4j still misreads a literal `^'` written as `^^'`; not addressed.
+- Scope: `calendar-api` `ParameterBackslashes`, hence every ICS the side service reads.

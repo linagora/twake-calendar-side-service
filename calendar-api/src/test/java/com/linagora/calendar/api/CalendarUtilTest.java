@@ -38,6 +38,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import net.fortuna.ical4j.model.Calendar;
@@ -48,6 +49,7 @@ import net.fortuna.ical4j.model.TimeZoneRegistry;
 import net.fortuna.ical4j.model.component.VEvent;
 import net.fortuna.ical4j.model.component.VTimeZone;
 import net.fortuna.ical4j.model.parameter.PartStat;
+import net.fortuna.ical4j.model.parameter.XParameter;
 import net.fortuna.ical4j.model.property.Attach;
 import net.fortuna.ical4j.model.property.XProperty;
 import net.fortuna.ical4j.model.property.immutable.ImmutableMethod;
@@ -1015,6 +1017,41 @@ class CalendarUtilTest {
 
         assertThat(firstEventProperty(calendar, Property.ATTENDEE).getParameter("PARTSTAT").get().getValue())
             .isEqualTo("NEEDS-ACTION");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+        "X-EXTRA=^'  | \"",
+        "X-EXTRA=\"^'\" | \"",
+        "X-EXTRA=^'b^' | \"b\"",
+        "X-EXTRA=\"^'b^'\" | \"b\"",
+        "X-EXTRA=a^'b | a\"b",
+        "VALUE=URI;X-EXTRA=^';FMTTYPE=text/plain | \""})
+    void parseIcsShouldReadAnRfc6868EncodedQuoteOfAParameterValue(String parameters, String expected) {
+        Calendar calendar = CalendarUtil.parseIcs(icsWithEventProperty("ATTACH;" + parameters.strip() + ":CID:part1@example.org"));
+
+        assertThat(firstEventProperty(calendar, Property.ATTACH).getParameter("X-EXTRA").get().getValue())
+            .isEqualTo(expected.strip());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"", "\"\"", "\"b\"", "a\"b", "a\"b;c"})
+    void parseIcsShouldReadBackAParameterValueHoldingAQuote(String value) {
+        Calendar written = CalendarUtil.parseIcs(icsWithEventProperty("ATTACH;VALUE=URI:CID:part1@example.org"));
+        firstEventProperty(written, Property.ATTACH).add(new XParameter("X-EXTRA", "\"" + value + "\""));
+
+        Calendar readBack = CalendarUtil.parseIcs(written.toString());
+
+        assertThat(firstEventProperty(readBack, Property.ATTACH).getParameter("X-EXTRA").get().getValue())
+            .isEqualTo(value);
+    }
+
+    @Test
+    void parseIcsShouldReadAnRfc6868EncodedQuoteSplitByALineFolding() {
+        Calendar calendar = CalendarUtil.parseIcs(icsWithEventProperty("ATTACH;VALUE=URI;X-EXTRA=^\n ':CID:part1@example.org"));
+
+        assertThat(firstEventProperty(calendar, Property.ATTACH).getParameter("X-EXTRA").get().getValue())
+            .isEqualTo("\"");
     }
 
     private static String icsWithEventProperty(String property) {
