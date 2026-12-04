@@ -135,7 +135,7 @@ class LdapTDriveInstanceResolverTest {
     }
 
     private AttachmentStore client() {
-        TDriveConfiguration configuration = new TDriveConfiguration(true, Optional.empty(),
+        TDriveConfiguration configuration = new TDriveConfiguration(true,
             drive.baseUrl() + "/instances/{fqdn}/token", "public-token",
             "Calendar attachments", "https://{instanceLabel}-drive.{instanceSuffix}/public?sharecode={sharecode}#/", Duration.ofSeconds(3), false,
             Optional.empty(), InstanceResolver.LDAP);

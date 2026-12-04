@@ -366,3 +366,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Tung Tran, Codex chat, 2026-12-04, requesting Benoit's cozy-stack setup and a reusable extension following the existing test fixtures.
 - Why: mocked Drive responses cannot establish that uploaded files and public links work with cozy-stack; a shared fixture avoids duplicated setup and isolates test data.
 - Scope: twake/drive test fixtures and calendar-rest-api attachment import tests.
+
+## 2026-12-04, [Architecture] The Drive instance is never guessed from the email: the `local-part` resolver is removed
+
+- Decision: `LocalPartTDriveInstanceResolver`, `twp.drive.instance.resolver=local-part` and `twp.drive.local-part.domain` are removed; only the resolvers reading the real mapping remain (`cloudery`, the default, and `ldap`). `twp.drive.instance.resolver=local-part` fails at startup with a message pointing to `cloudery` or `ldap` instead of falling back to another resolver; `twp.drive.local-part.domain` is ignored. A resolved hostname must be a valid multi-label hostname, and the public URL `{instanceLabel}` / `{instanceSuffix}` split it on its first dot. The migration is documented in `twake/drive/README.md`.
+- Decided by: vttranlina, [issue #1692](https://github.com/linagora/twake-calendar-side-service/issues/1692); first-dot split and ignoring the leftover domain property chosen by agent (PR for #1692), to be confirmed by vttranlina
+- Why: the provisioned hostname does not follow the local-part rule (`btellier.ext@abc.com` lives on `btellierextvsorae9c796.twake.app`, not `btellierext.twake.app`) and distinct emails can collide on the same slug, so the guess could send attachments to the wrong instance.
+- Scope: twake/drive `TDriveConfiguration`, `TDriveModule`, `TDriveAttachmentStore`, `TDriveApiClient`, `twake/drive/README.md`, `app/src/main/conf/configuration.properties`.

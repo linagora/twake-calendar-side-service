@@ -42,7 +42,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linagora.calendar.saas.drive.configuration.TDriveConfiguration;
 import com.linagora.calendar.saas.drive.configuration.TDriveConfiguration.InstanceResolver;
-import com.linagora.calendar.saas.drive.tdrive.LocalPartTDriveInstanceResolver;
 import com.linagora.calendar.saas.drive.tdrive.TDriveAttachmentStore;
 
 import reactor.core.publisher.Mono;
@@ -57,6 +56,7 @@ import reactor.netty.http.server.HttpServer;
  */
 public class DockerCozyStackExtension implements BeforeAllCallback, BeforeEachCallback, AfterEachCallback, AfterAllCallback {
     public static final Username ALICE = Username.of("alice@cozy.localhost");
+    private static final String ALICE_INSTANCE = "alice.cozy.localhost";
     private static final Duration TIMEOUT = Duration.ofSeconds(30);
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
@@ -143,16 +143,16 @@ public class DockerCozyStackExtension implements BeforeAllCallback, BeforeEachCa
     }
 
     public TDriveConfiguration configuration() {
-        return new TDriveConfiguration(true, Optional.of("cozy.localhost"),
+        return new TDriveConfiguration(true,
             "http://127.0.0.1:" + broker.port() + "/instances/{fqdn}/token", "issuer-secret",
             "Calendar attachments", "https://alice-drive.cozy.localhost/public?sharecode={sharecode}#/",
-            TIMEOUT, false, Optional.empty(), InstanceResolver.LOCAL_PART);
+            TIMEOUT, false, Optional.empty(), InstanceResolver.LDAP);
     }
 
     public TDriveAttachmentStore attachmentStore() {
-        TDriveConfiguration configuration = configuration();
-        return new TDriveAttachmentStore(configuration,
-            new LocalPartTDriveInstanceResolver(configuration.localPartDomain()), ignored -> endpoint);
+        // Stands for the cloudery or LDAP lookup, which would map Alice to her instance.
+        return new TDriveAttachmentStore(configuration(),
+            username -> Mono.just(ALICE_INSTANCE), ignored -> endpoint);
     }
 
     private String cli(String... arguments) throws Exception {

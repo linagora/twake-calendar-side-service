@@ -62,7 +62,6 @@ import com.linagora.calendar.saas.drive.configuration.ClouderyLookup;
 import com.linagora.calendar.saas.drive.configuration.TDriveConfiguration;
 import com.linagora.calendar.saas.drive.configuration.TDriveConfiguration.InstanceResolver;
 import com.linagora.calendar.saas.drive.configuration.TDriveModule;
-import com.linagora.calendar.saas.drive.tdrive.LocalPartTDriveInstanceResolver;
 import com.linagora.calendar.saas.drive.tdrive.TDriveAttachmentStore;
 import com.linagora.calendar.saas.drive.tdrive.TDriveInstanceResolver;
 
@@ -138,11 +137,12 @@ class TDriveAttachmentStoreTest implements AttachmentStoreContract {
 
     @Override
     public AttachmentStore client() {
-        return localPartClient(configuration(Duration.ofSeconds(3)));
+        return fixtureClient(configuration(Duration.ofSeconds(3)));
     }
 
-    private TDriveAttachmentStore localPartClient(TDriveConfiguration configuration) {
-        return store(configuration, new LocalPartTDriveInstanceResolver(configuration.localPartDomain()));
+    // Test fixture: maps alice@... to alice.example.com, as an authoritative resolver would.
+    private TDriveAttachmentStore fixtureClient(TDriveConfiguration configuration) {
+        return store(configuration, username -> Mono.fromSupplier(() -> username.getLocalPart() + ".example.com"));
     }
 
     private AttachmentStore clouderyClient() {
@@ -164,12 +164,12 @@ class TDriveAttachmentStoreTest implements AttachmentStoreContract {
     }
 
     private TDriveConfiguration configuration(URI brokerUrl, Duration timeout, TlsMode tls, Optional<ClouderyLookup> lookup) {
-        return new TDriveConfiguration(true, lookup.isPresent() ? Optional.empty() : Optional.of("example.com"),
+        return new TDriveConfiguration(true,
             brokerUrl + "/api/public/instances/{fqdn}/token",
             PARTNER_TOKEN,
             "Calendar attachments",
             "https://{instanceLabel}-drive.{instanceSuffix}/public?sharecode={sharecode}#/",
-            timeout, tls == TlsMode.TRUST_SELF_SIGNED, lookup, lookup.isPresent() ? InstanceResolver.CLOUDERY : InstanceResolver.LOCAL_PART);
+            timeout, tls == TlsMode.TRUST_SELF_SIGNED, lookup, lookup.isPresent() ? InstanceResolver.CLOUDERY : InstanceResolver.LDAP);
     }
 
     private TDriveConfiguration configuration(Duration timeout) {
@@ -283,20 +283,8 @@ class TDriveAttachmentStoreTest implements AttachmentStoreContract {
         assertThat(requestCount()).isEqualTo(1);
     }
 
-    static Stream<Username> normalizableUsernames() {
-        return Stream.of("ALICE@OTHER.COM", "alice", "A.L_I+C!E-@other.com").map(Username::of);
-    }
-
-    @ParameterizedTest
-    @MethodSource("normalizableUsernames")
-    void shouldUseLocalPartAndConfiguredDomainWithoutLookup(Username username) {
-        assertThat(client().upload(ATTACHMENT, username).block().value()).isEqualTo(expectedUri());
-        assertThat(broker.getAllServeEvents()).hasSize(1);
-        broker.verify(postRequestedFor(urlPathEqualTo(TOKEN_PATH)));
-    }
-
     @Test
-    void shouldNormalizeSlugWithCustomInstanceDomain() {
+    void shouldSplitPublicUrlLabelOnFirstDotOfMultiLevelInstanceDomain() {
         String fqdn = "alicesmith-2.stg.example.org";
         String tokenPath = "/api/public/instances/" + fqdn + "/token";
         broker.stubFor(post(urlPathEqualTo(tokenPath))
@@ -307,14 +295,14 @@ class TDriveAttachmentStoreTest implements AttachmentStoreContract {
             .willReturn(aResponse().withStatus(201).withBody(FILE_JSON)));
         drive.stubFor(post(urlPathEqualTo("/" + fqdn + "/permissions"))
             .willReturn(aResponse().withBody(PERMISSION_JSON)));
-        TDriveConfiguration configuration = new TDriveConfiguration(true, Optional.of("Stg.Example.Org"),
+        TDriveConfiguration configuration = new TDriveConfiguration(true,
             broker.getRuntimeInfo().getHttpBaseUrl() + "/api/public/instances/{fqdn}/token",
             PARTNER_TOKEN,
             "Calendar attachments",
             "https://{instanceLabel}-drive.{instanceSuffix}/public?sharecode={sharecode}#/",
-            Duration.ofSeconds(3), false, Optional.empty(), InstanceResolver.LOCAL_PART);
+            Duration.ofSeconds(3), false, Optional.empty(), InstanceResolver.LDAP);
 
-        AttachmentUri uri = localPartClient(configuration)
+        AttachmentUri uri = store(configuration, username -> Mono.just(fqdn))
             .upload(ATTACHMENT, Username.of("Alice.Smith-2@company.com"))
             .block();
 
@@ -322,18 +310,6 @@ class TDriveAttachmentStoreTest implements AttachmentStoreContract {
             .isEqualTo(URI.create("https://alicesmith-2-drive.stg.example.org/public?sharecode=a%2Bb%2Fc%3F%26%3D%23#/"));
         broker.verify(postRequestedFor(urlPathEqualTo(tokenPath)));
         assertThat(requestCount()).isEqualTo(4);
-    }
-
-    static Stream<Username> usernamesWithoutValidHostname() {
-        return Stream.of("___", "_-_-", "é", "a".repeat(64)).map(Username::fromLocalPartWithoutDomain);
-    }
-
-    @ParameterizedTest
-    @MethodSource("usernamesWithoutValidHostname")
-    void shouldRejectLocalPartThatCannotFormHostname(Username username) {
-        assertThatThrownBy(() -> client().upload(ATTACHMENT, username).block())
-            .isInstanceOfSatisfying(AttachmentStorageException.class, error -> assertThat(error.reason()).isEqualTo(Reason.INVALID_ATTACHMENT));
-        assertThat(requestCount()).isZero();
     }
 
     @Test
@@ -535,7 +511,7 @@ class TDriveAttachmentStoreTest implements AttachmentStoreContract {
             .willReturn(aResponse().withFixedDelay(1000).withBody("""
                 {"token": "slow-token"}
                 """)));
-        AttachmentStore timedClient = localPartClient(configuration(Duration.ofMillis(100)));
+        AttachmentStore timedClient = fixtureClient(configuration(Duration.ofMillis(100)));
 
         assertThatThrownBy(() -> timedClient.upload(ATTACHMENT, USER).block(Duration.ofSeconds(3)))
             .isInstanceOfSatisfying(AttachmentStorageException.class, error -> assertThat(error.reason()).isEqualTo(Reason.TIMEOUT));
@@ -544,7 +520,7 @@ class TDriveAttachmentStoreTest implements AttachmentStoreContract {
 
     @Test
     void shouldRejectSelfSignedCertificatesByDefault() {
-        var secureClient = localPartClient(configuration(URI.create(broker.getRuntimeInfo().getHttpsBaseUrl()), Duration.ofSeconds(3), TlsMode.VERIFY_CERTIFICATE));
+        var secureClient = fixtureClient(configuration(URI.create(broker.getRuntimeInfo().getHttpsBaseUrl()), Duration.ofSeconds(3), TlsMode.VERIFY_CERTIFICATE));
 
         assertThatThrownBy(() -> secureClient.upload(ATTACHMENT, USER).block(Duration.ofSeconds(5)))
             .isInstanceOf(AttachmentStorageException.class);
@@ -553,7 +529,7 @@ class TDriveAttachmentStoreTest implements AttachmentStoreContract {
 
     @Test
     void shouldSupportExplicitInsecureTlsForDevelopment() {
-        var insecureClient = localPartClient(configuration(URI.create(broker.getRuntimeInfo().getHttpsBaseUrl()), Duration.ofSeconds(3), TlsMode.TRUST_SELF_SIGNED));
+        var insecureClient = fixtureClient(configuration(URI.create(broker.getRuntimeInfo().getHttpsBaseUrl()), Duration.ofSeconds(3), TlsMode.TRUST_SELF_SIGNED));
 
         assertThat(insecureClient.upload(ATTACHMENT, USER).block(Duration.ofSeconds(5)).value()).isEqualTo(expectedUri());
     }
