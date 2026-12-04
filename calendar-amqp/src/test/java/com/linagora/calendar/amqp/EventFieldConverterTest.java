@@ -1968,4 +1968,59 @@ public class EventFieldConverterTest {
 
         assertThat(live.isRecurrentMaster()).isNull();
     }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "  "})
+    void blankOpenPaasPropertiesShouldNotBeIndexed(String blank) {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstart", {}, "date-time", "2025-04-02T10:00:00Z"],
+                        ["x-openpaas-videoconference", {}, "unknown", "%s"],
+                        ["x-openpaas-booking-link", {}, "text", "%s"]], []]""".formatted(blank, blank));
+        EventFields reindexed = reindexed("""
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART:20250402T100000Z
+            X-OPENPAAS-VIDEOCONFERENCE:%s
+            X-OPENPAAS-BOOKING-LINK:%s
+            END:VEVENT
+            """.formatted(blank, blank));
+
+        assertSoftly(softly -> {
+            softly.assertThat(live.videoconferenceUrl()).isNull();
+            softly.assertThat(live.bookingLinkId()).isNull();
+            softly.assertThat(reindexed.videoconferenceUrl()).isNull();
+            softly.assertThat(reindexed.bookingLinkId()).isNull();
+        });
+    }
+
+    @Test
+    void firstNonBlankOpenPaasPropertiesShouldBeIndexed() {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstart", {}, "date-time", "2025-04-02T10:00:00Z"],
+                        ["x-openpaas-videoconference", {}, "unknown", " "],
+                        ["x-openpaas-videoconference", {}, "unknown", "https://visio.example.org/first"],
+                        ["x-openpaas-videoconference", {}, "unknown", "https://visio.example.org/second"],
+                        ["x-openpaas-booking-link", {}, "text", "first"],
+                        ["x-openpaas-booking-link", {}, "text", "second"]], []]""");
+        EventFields reindexed = reindexed("""
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART:20250402T100000Z
+            X-OPENPAAS-VIDEOCONFERENCE:\s
+            X-OPENPAAS-VIDEOCONFERENCE:https://visio.example.org/first
+            X-OPENPAAS-VIDEOCONFERENCE:https://visio.example.org/second
+            X-OPENPAAS-BOOKING-LINK:first
+            X-OPENPAAS-BOOKING-LINK:second
+            END:VEVENT
+            """);
+
+        assertSoftly(softly -> {
+            softly.assertThat(live.videoconferenceUrl()).isEqualTo("https://visio.example.org/first");
+            softly.assertThat(live.bookingLinkId()).isEqualTo("first");
+            softly.assertThat(live.videoconferenceUrl()).isEqualTo(reindexed.videoconferenceUrl());
+            softly.assertThat(live.bookingLinkId()).isEqualTo(reindexed.bookingLinkId());
+        });
+    }
 }

@@ -27,6 +27,7 @@ import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -118,14 +119,14 @@ public class EventFieldConverter {
                 }
                 case EventProperty.RECURRENCE_ID_PROPERTY -> builder.recurrenceId(property.value);
                 case EventProperty.SEQUENCE_PROPERTY -> builder.sequence(((SequenceProperty) property).getSequence());
-                case EventProperty.VIDEOCONFERENCE -> builder.videoconferenceUrl(property.value);
-                case EventProperty.BOOKING_LINK -> builder.bookingLinkId(property.value);
                 default -> {
                 }
             }
         }
         calculateEndTimeFromDuration(eventProperties).ifPresent(builder::end);
         isRecurrentMaster(eventProperties).ifPresent(builder::isRecurrentMaster);
+        firstNonBlankValue(eventProperties, EventProperty.VIDEOCONFERENCE).ifPresent(builder::videoconferenceUrl);
+        firstNonBlankValue(eventProperties, EventProperty.BOOKING_LINK).ifPresent(builder::bookingLinkId);
 
         return builder;
     }
@@ -263,6 +264,18 @@ public class EventFieldConverter {
             LOGGER.warn("Ignoring the end of an event whose duration is out of range: {}", duration.value, e);
             return Optional.empty();
         }
+    }
+
+    /**
+     * Same as {@link com.linagora.calendar.storage.event.EventParseUtils#getPropertyValueIgnoreCase}, which the
+     * reindexing uses: a blank value is no value.
+     */
+    private static Optional<String> firstNonBlankValue(List<EventProperty> eventProperties, String name) {
+        return eventProperties.stream()
+            .filter(property -> name.equals(property.name))
+            .map(property -> property.value)
+            .filter(StringUtils::isNotBlank)
+            .findFirst();
     }
 
     private static Optional<EventProperty> findPropertyByName(List<EventProperty> properties, String name) {
