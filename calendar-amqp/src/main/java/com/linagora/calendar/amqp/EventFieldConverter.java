@@ -24,9 +24,11 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -57,6 +59,7 @@ import com.linagora.calendar.storage.eventsearch.CalendarEvents;
 
 public class EventFieldConverter {
     private static final Logger LOGGER = LoggerFactory.getLogger(EventFieldConverter.class);
+    private static final Set<String> MULTI_VALUED_PROPERTIES = Set.of(EventProperty.ATTENDEE_PROPERTY);
 
     public static CalendarEvents from(CalendarEventMessage eventMessage) {
         List<String> paths = splitEventPath(eventMessage.eventPath);
@@ -103,8 +106,13 @@ public class EventFieldConverter {
      */
     public static EventFields.Builder from(List<EventProperty> eventProperties, JCalTimeZones timeZones) {
         EventFields.Builder builder = EventFields.builder();
+        Set<String> readProperties = new HashSet<>();
 
         for (EventProperty property : eventProperties) {
+            if (!MULTI_VALUED_PROPERTIES.contains(property.name) && !readProperties.add(property.name)) {
+                // The reindexing reads the first of a repeated property (VEvent#getProperty), as RFC 5545 allows one
+                continue;
+            }
             switch (property.name) {
                 case EventProperty.UID_PROPERTY -> builder.uid(((EventUidProperty) property).getEventUid());
                 case EventProperty.DTSTART_PROPERTY -> {

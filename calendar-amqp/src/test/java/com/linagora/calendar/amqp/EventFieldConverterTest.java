@@ -2376,4 +2376,53 @@ public class EventFieldConverterTest {
             softly.assertThat(live.isRecurrentMaster()).isFalse();
         });
     }
+
+    @Test
+    void firstOfARepeatedPropertyShouldBeIndexedAsForTheReindexing() {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["uid", {}, "text", "event-2"],
+                        ["dtstart", {}, "date-time", "2025-03-19T10:00:00Z"],
+                        ["dtstart", {}, "date-time", "2025-03-20T10:00:00Z"],
+                        ["dtend", {}, "date-time", "2025-03-19T11:00:00Z"],
+                        ["dtend", {}, "date-time", "2025-03-20T11:00:00Z"],
+                        ["recurrence-id", {}, "date-time", "2025-03-19T10:00:00Z"],
+                        ["recurrence-id", {}, "date-time", "2025-03-20T10:00:00Z"],
+                        ["summary", {}, "text", "first"],
+                        ["summary", {}, "text", "second"],
+                        ["sequence", {}, "integer", 1],
+                        ["sequence", {}, "integer", 2],
+                        ["attendee", {}, "cal-address", "mailto:bob@example.org"],
+                        ["attendee", {}, "cal-address", "mailto:alice@example.org"]], []]""");
+        EventFields reindexed = reindexed("""
+            BEGIN:VEVENT
+            UID:event-1
+            UID:event-2
+            DTSTART:20250319T100000Z
+            DTSTART:20250320T100000Z
+            DTEND:20250319T110000Z
+            DTEND:20250320T110000Z
+            RECURRENCE-ID:20250319T100000Z
+            RECURRENCE-ID:20250320T100000Z
+            SUMMARY:first
+            SUMMARY:second
+            SEQUENCE:1
+            SEQUENCE:2
+            ATTENDEE:mailto:bob@example.org
+            ATTENDEE:mailto:alice@example.org
+            END:VEVENT
+            """);
+
+        assertSoftly(softly -> {
+            softly.assertThat(live.uid()).isEqualTo(reindexed.uid());
+            softly.assertThat(live.start()).isEqualTo(reindexed.start());
+            softly.assertThat(live.end()).isEqualTo(reindexed.end());
+            softly.assertThat(live.recurrenceId()).contains("20250319T100000Z").isEqualTo(reindexed.recurrenceId());
+            softly.assertThat(live.summary()).isEqualTo(reindexed.summary());
+            softly.assertThat(live.sequence()).isEqualTo(reindexed.sequence());
+            softly.assertThat(live.attendees()).extracting(EventFields.Person::email)
+                .containsExactlyElementsOf(reindexed.attendees().stream().map(EventFields.Person::email).toList())
+                .hasSize(2);
+        });
+    }
 }
