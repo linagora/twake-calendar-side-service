@@ -2425,4 +2425,23 @@ public class EventFieldConverterTest {
                 .hasSize(2);
         });
     }
+
+    @Test
+    void nonAsciiAddressShouldNotBeTruncated() {
+        EventFields live = live("""
+            ["vevent", [["uid", {}, "text", "event-1"],
+                        ["dtstamp", {}, "date-time", "2025-01-01T00:00:00Z"],
+                        ["dtstart", {}, "date-time", "2025-04-02T10:00:00Z"],
+                        ["organizer", {}, "cal-address", "mailto:émile@sub.domain.example.com"],
+                        ["attendee", {"cutype": "INDIVIDUAL"}, "cal-address", "mailto:émile@sub.domain.example.com"],
+                        ["attendee", {"cutype": "RESOURCE", "cn": "C"}, "cal-address", "mailto:émile@sub.domain.example.com"]], []]""");
+
+        assertSoftly(softly -> {
+            softly.assertThat(live.organizer().email().asString()).isEqualTo("émile@sub.domain.example.com");
+            softly.assertThat(live.attendees()).extracting(person -> person.email().asString())
+                .containsOnly("émile@sub.domain.example.com");
+            softly.assertThat(live.resources()).extracting(person -> person.email().asString())
+                .containsOnly("émile@sub.domain.example.com");
+        });
+    }
 }
