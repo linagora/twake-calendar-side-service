@@ -114,6 +114,28 @@ class CalendarEventSnapshotTest {
     }
 
     @Test
+    void fromJCalShouldKeyTheAttendeeAnswersByTheAddressTheOrganizerIsReadAs() throws Exception {
+        JsonNode jCal = new ObjectMapper().readTree("""
+            ["vcalendar", [], [
+              ["vevent", [
+                ["uid", {}, "text", "uid-1"],
+                ["dtstart", {}, "date-time", "2026-10-10T09:00:00Z"],
+                ["organizer", {}, "cal-address", "mailto:alice%40space.tld"],
+                ["attendee", {"partstat": "ACCEPTED"}, "cal-address", "mailto:alice%40space.tld"],
+                ["attendee", {"partstat": "DECLINED"}, "cal-address", " mailto:bob@space.tld "],
+                ["attendee", {"partstat": "ACCEPTED"}, "cal-address", "urn:uuid:carol"]
+              ], []]
+            ]]""");
+
+        assertThat(CalendarEventSnapshot.fromJCal(CALENDAR, "uid-1.ics", jCal))
+            .hasValueSatisfying(snapshot -> {
+                assertThat(snapshot.organizer()).contains("alice@space.tld");
+                assertThat(snapshot.attendees()).isEqualTo(Map.of("alice@space.tld", "ACCEPTED", "bob@space.tld", "DECLINED"));
+                assertThat(snapshot.rsvp()).isEqualTo(new CalendarEventSnapshot.Rsvp(0, 1, 0, 0));
+            });
+    }
+
+    @Test
     void fromJCalShouldBeEmptyWithoutAnEvent() throws Exception {
         assertThat(CalendarEventSnapshot.fromJCal(CALENDAR, "uid-1.ics",
             new ObjectMapper().readTree("[\"vcalendar\", [], []]"))).isEmpty();

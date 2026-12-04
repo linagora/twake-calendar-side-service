@@ -553,6 +553,27 @@ class EventParseUtilsTest {
     }
 
     @Test
+    void getOrganizerShouldNotTruncateAnEncodedNonAsciiAddress() throws AddressException {
+        String ics = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART:20250911T100000Z
+            DTEND:20250911T120000Z
+            SUMMARY:Meeting with encoded organizer
+            ORGANIZER;CN=Test Organizer:mailto:%C3%A9mile%40sub.domain.example.com
+            END:VEVENT
+            END:VCALENDAR
+            """;
+
+        Calendar calendar = CalendarUtil.parseIcs(ics);
+        VEvent event = (VEvent) calendar.getComponent(Component.VEVENT).get();
+
+        assertThat(EventParseUtils.getOrganizer(event)).contains(new EventFields.Person("Test Organizer", new MailAddress("émile@sub.domain.example.com")));
+    }
+
+    @Test
     void getOrganizerShouldIgnoreInvalidRelativePersonValue() {
         String ics = """
             BEGIN:VCALENDAR

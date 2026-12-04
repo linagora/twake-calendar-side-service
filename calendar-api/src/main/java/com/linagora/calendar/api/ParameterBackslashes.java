@@ -34,9 +34,22 @@ import java.util.stream.Collectors;
  * <p>Each parameter value carrying a backslash is thus rewritten as a quoted value whose backslashes are doubled,
  * which ical4j reads back as the original value. Lines whose parameters do not follow the RFC 5545 grammar (a quote
  * inside an unquoted value, a list of values...) are left untouched.
+ *
+ * <p>ical4j also decodes the RFC 6868 escapes of a value before removing its quotes, and removes them from an unquoted
+ * value as well: {@code X-A=^'} (a lone {@code "}) fails the parse with a {@link StringIndexOutOfBoundsException}, and
+ * {@code X-A=^'b^'} reads as {@code b}. ical4j writes a value holding {@code "} that way, so an unquoted value
+ * holding {@code ^'} is quoted too: ical4j then reads {@code "^'"} as {@code "}, as it reads it when it wrote it
+ * quoted.
+ *
+ * <p>ical4j reads a {@code =} starting an unquoted value as a separator: {@code X-A==:v} reads as an empty X-A and an
+ * invalid value, {@code X-A==b:v} as the value {@code b:v}. ical4j writes the value {@code =} that way, so an unquoted
+ * value starting with {@code =} is quoted as well.
  */
 final class ParameterBackslashes {
     private static final char BACKSLASH = '\\';
+    private static final char CARET = '^';
+    private static final String ENCODED_QUOTE = "^'";
+    private static final String EMPTY_NAME_SEPARATOR = "==";
     private static final char QUOTE = '"';
     private static final char PARAMETER_SEPARATOR = ';';
     private static final char VALUE_SEPARATOR = ':';
@@ -44,10 +57,38 @@ final class ParameterBackslashes {
     private static final String LINE_SEPARATOR = "\n";
     private static final Pattern FOLDING = Pattern.compile("\\r?\\n[ \\t]");
 
+    /**
+     * Whether the parameters of a line hold a backslash, a caret or two consecutive {@code =}. Values are skipped: an
+     * inline attachment ends with base64 padding, a description often holds backslashes. A line folding is unfolded
+     * while scanning, as a {@code ^'} or a {@code ==} it splits is rewritten too.
+     */
     static boolean mayNeedRewrite(byte[] icsContent) {
-        for (byte b : icsContent) {
-            if (b == BACKSLASH) {
+        boolean inValue = false;
+        boolean inQuotes = false;
+        boolean afterNameSeparator = false;
+        for (int i = 0; i < icsContent.length; i++) {
+            byte b = icsContent[i];
+            if (b == '\n') {
+                if (i + 1 < icsContent.length && (icsContent[i + 1] == ' ' || icsContent[i + 1] == '\t')) {
+                    i++;
+                } else {
+                    inValue = false;
+                    inQuotes = false;
+                    afterNameSeparator = false;
+                }
+                continue;
+            }
+            if (inValue || b == '\r') {
+                continue;
+            }
+            if (b == BACKSLASH || b == CARET || (b == NAME_SEPARATOR && afterNameSeparator)) {
                 return true;
+            }
+            afterNameSeparator = b == NAME_SEPARATOR;
+            if (b == QUOTE) {
+                inQuotes = !inQuotes;
+            } else if (b == VALUE_SEPARATOR && !inQuotes) {
+                inValue = true;
             }
         }
         return false;
@@ -62,7 +103,8 @@ final class ParameterBackslashes {
 
     private static String rewriteLine(String line) {
         int nameEnd = indexOfAny(line, 0, PARAMETER_SEPARATOR, VALUE_SEPARATOR);
-        if (!hasParameters(line, nameEnd) || line.indexOf(BACKSLASH) < 0) {
+        if (!hasParameters(line, nameEnd)
+            || (line.indexOf(BACKSLASH) < 0 && !line.contains(ENCODED_QUOTE) && !line.contains(EMPTY_NAME_SEPARATOR))) {
             return line;
         }
         return rewriteParameters(line, nameEnd).orElse(line);
@@ -114,7 +156,7 @@ final class ParameterBackslashes {
         if (value.indexOf(QUOTE) >= 0) {
             return Optional.empty();
         }
-        if (value.indexOf(BACKSLASH) >= 0) {
+        if (value.indexOf(BACKSLASH) >= 0 || value.contains(ENCODED_QUOTE) || value.indexOf(NAME_SEPARATOR) == 0) {
             appendQuoted(value, rewritten);
         } else {
             rewritten.append(value);

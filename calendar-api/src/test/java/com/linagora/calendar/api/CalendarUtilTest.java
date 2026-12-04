@@ -35,19 +35,24 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
+import org.junit.jupiter.api.RepeatedTest;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import net.fortuna.ical4j.model.Calendar;
 import net.fortuna.ical4j.model.Component;
+import net.fortuna.ical4j.model.Parameter;
 import net.fortuna.ical4j.model.Property;
 import net.fortuna.ical4j.model.TimeZone;
 import net.fortuna.ical4j.model.TimeZoneRegistry;
 import net.fortuna.ical4j.model.component.VEvent;
 import net.fortuna.ical4j.model.component.VTimeZone;
+import net.fortuna.ical4j.model.parameter.FmtType;
 import net.fortuna.ical4j.model.parameter.PartStat;
+import net.fortuna.ical4j.model.parameter.XParameter;
 import net.fortuna.ical4j.model.property.Attach;
 import net.fortuna.ical4j.model.property.XProperty;
 import net.fortuna.ical4j.model.property.immutable.ImmutableMethod;
@@ -1015,6 +1020,201 @@ class CalendarUtilTest {
 
         assertThat(firstEventProperty(calendar, Property.ATTENDEE).getParameter("PARTSTAT").get().getValue())
             .isEqualTo("NEEDS-ACTION");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+        "X-EXTRA=^'  | \"",
+        "X-EXTRA=\"^'\" | \"",
+        "X-EXTRA=^'b^' | \"b\"",
+        "X-EXTRA=\"^'b^'\" | \"b\"",
+        "X-EXTRA=a^'b | a\"b",
+        "VALUE=URI;X-EXTRA=^';FMTTYPE=text/plain | \""})
+    void parseIcsShouldReadAnRfc6868EncodedQuoteOfAParameterValue(String parameters, String expected) {
+        Calendar calendar = CalendarUtil.parseIcs(icsWithEventProperty("ATTACH;" + parameters.strip() + ":CID:part1@example.org"));
+
+        assertThat(firstEventProperty(calendar, Property.ATTACH).getParameter("X-EXTRA").get().getValue())
+            .isEqualTo(expected.strip());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"", "\"\"", "\"b\"", "a\"b", "a\"b;c"})
+    void parseIcsShouldReadBackAParameterValueHoldingAQuote(String value) {
+        Calendar written = CalendarUtil.parseIcs(icsWithEventProperty("ATTACH;VALUE=URI:CID:part1@example.org"));
+        firstEventProperty(written, Property.ATTACH).add(new XParameter("X-EXTRA", "\"" + value + "\""));
+
+        Calendar readBack = CalendarUtil.parseIcs(written.toString());
+
+        assertThat(firstEventProperty(readBack, Property.ATTACH).getParameter("X-EXTRA").get().getValue())
+            .isEqualTo(value);
+    }
+
+    @Test
+    void parseIcsShouldReadAnRfc6868EncodedQuoteSplitByALineFolding() {
+        Calendar calendar = CalendarUtil.parseIcs(icsWithEventProperty("ATTACH;VALUE=URI;X-EXTRA=^\n ':CID:part1@example.org"));
+
+        assertThat(firstEventProperty(calendar, Property.ATTACH).getParameter("X-EXTRA").get().getValue())
+            .isEqualTo("\"");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+        "X-FILENAME== | =",
+        "X-FILENAME==b | =b",
+        "X-FILENAME=== | ==",
+        "X-FILENAME=\"=\" | =",
+        "X-FILENAME=a= | a=",
+        "X-FILENAME==;FMTTYPE=text/plain | =",
+        "FMTTYPE=text/plain;X-FILENAME== | ="})
+    void parseIcsShouldReadAParameterValueStartingWithAnEqualsSign(String parameters, String expected) {
+        Calendar calendar = CalendarUtil.parseIcs(icsWithEventProperty("ATTACH;" + parameters.strip() + ":https://example.org/f"));
+
+        Property attach = firstEventProperty(calendar, Property.ATTACH);
+        assertSoftly(softly -> {
+            softly.assertThat(attach.getValue()).isEqualTo("https://example.org/f");
+            softly.assertThat(attach.getParameter("X-FILENAME").get().getValue()).isEqualTo(expected.strip());
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"=", "==", "=b", "a="})
+    void parseIcsShouldReadBackAParameterValueStartingWithAnEqualsSign(String value) {
+        Calendar written = CalendarUtil.parseIcs(icsWithEventProperty("ATTACH;VALUE=URI:https://example.org/f"));
+        firstEventProperty(written, Property.ATTACH).add(new XParameter("X-FILENAME", value));
+
+        Calendar readBack = CalendarUtil.parseIcs(written.toString());
+
+        Property attach = firstEventProperty(readBack, Property.ATTACH);
+        assertSoftly(softly -> {
+            softly.assertThat(attach.getValue()).isEqualTo("https://example.org/f");
+            softly.assertThat(attach.getParameter("X-FILENAME").get().getValue()).isEqualTo(value);
+        });
+    }
+
+    @Test
+    void parseIcsShouldReadAParameterValueStartingWithAnEqualsSignSplitByALineFolding() {
+        Calendar calendar = CalendarUtil.parseIcs(icsWithEventProperty("ATTACH;X-FILENAME=\n =:https://example.org/f"));
+
+        Property attach = firstEventProperty(calendar, Property.ATTACH);
+        assertSoftly(softly -> {
+            softly.assertThat(attach.getValue()).isEqualTo("https://example.org/f");
+            softly.assertThat(attach.getParameter("X-FILENAME").get().getValue()).isEqualTo("=");
+        });
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', quoteCharacter = '`', value = {
+        "FMTTYPE=text/plain | text/plain",
+        "FMTTYPE=\"text/plain\" | text/plain",
+        "FMTTYPE=a/b/c | a/b/c",
+        "FMTTYPE=//x | //x",
+        "FMTTYPE=/ | /",
+        "FMTTYPE=E/ | E/",
+        "FMTTYPE=a/b/ | a/b/",
+        "FMTTYPE=x | x",
+        "FMTTYPE=\"a;b\" | a;b",
+        "FMTTYPE=\"e^'x\" | e\"x",
+        "FMTTYPE=\"^'a^'\" | \"a\"",
+        "FMTTYPE=^' | \"",
+        "FMTTYPE=\"a/b/c\" | a/b/c"})
+    void parseIcsShouldKeepAnFmtTypeAsWritten(String parameters, String expected) {
+        Calendar calendar = CalendarUtil.parseIcs(icsWithEventProperty("ATTACH;" + parameters.strip() + ":https://example.org/f"));
+
+        Calendar readBack = CalendarUtil.parseIcs(calendar.toString());
+
+        assertSoftly(softly -> {
+            softly.assertThat(firstEventProperty(calendar, Property.ATTACH).getParameter(Parameter.FMTTYPE).get().getValue())
+                .isEqualTo(expected.strip());
+            softly.assertThat(firstEventProperty(readBack, Property.ATTACH).getParameter(Parameter.FMTTYPE).get().getValue())
+                .isEqualTo(expected.strip());
+            softly.assertThat(firstEventProperty(CalendarUtil.copyOf(calendar), Property.ATTACH).getParameter(Parameter.FMTTYPE).get().getValue())
+                .isEqualTo(expected.strip());
+        });
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "FMTTYPE=\";\"",
+        "FMTTYPE=\"2;5\"",
+        "FMTTYPE=\"a:b\"",
+        "FMTTYPE=\"a,b\"",
+        "FMTTYPE=\"e^'x\"",
+        "FMTTYPE=\"^'\"",
+        "FMTTYPE=^'",
+        "FMTTYPE=\"^'a^'\"",
+        "FMTTYPE=\"^'a/b^'\"",
+        "FMTTYPE=\"x;X-FILENAME=other.exe\"",
+        "FMTTYPE=\"x;ENCODING=BASE64\""})
+    void parseIcsShouldReadBackANonMediaTypeFmtTypeItWrites(String parameter) {
+        Calendar calendar = CalendarUtil.parseIcs(icsWithEventProperty("ATTACH;VALUE=URI;" + parameter + ":https://example.org/f"));
+        Property attach = firstEventProperty(calendar, Property.ATTACH);
+
+        Calendar readBack = CalendarUtil.parseIcs(calendar.toString());
+        Property readBackAttach = firstEventProperty(readBack, Property.ATTACH);
+
+        assertSoftly(softly -> {
+            softly.assertThat(readBackAttach.getValue()).isEqualTo("https://example.org/f");
+            softly.assertThat(readBackAttach.getParameter(Parameter.FMTTYPE).map(Parameter::getValue))
+                .isEqualTo(attach.getParameter(Parameter.FMTTYPE).map(Parameter::getValue));
+            softly.assertThat(readBackAttach.getParameterList().getAll()).hasSize(attach.getParameterList().getAll().size());
+        });
+    }
+
+    @Test
+    void parseIcsShouldReadAMediaTypeFmtTypeAsAnFmtType() {
+        Calendar calendar = CalendarUtil.parseIcs(icsWithEventProperty("ATTACH;FMTTYPE=text/plain:https://example.org/f"));
+
+        assertThat(firstEventProperty(calendar, Property.ATTACH).getParameter(Parameter.FMTTYPE).get())
+            .isInstanceOf(FmtType.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ATTACH;VALUE=BINARY;ENCODING=BASE64:aGVsbG8gd29ybGQ=\nX-A:a==b^c",
+        "DESCRIPTION:a\\nb\\, c\nSUMMARY;LANGUAGE=fr:x^y==",
+        "ATTACH;X-A=\"a:b\":c\\d"})
+    void mayNeedRewriteShouldIgnoreValues(String properties) {
+        assertThat(ParameterBackslashes.mayNeedRewrite(icsWithEventProperty(properties).getBytes(StandardCharsets.UTF_8))).isFalse();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"ATTACH;X-A==:v", "ATTACH;X-A=\n =:v", "ATTACH;X-A=\"a:b\";X-B=c\\d:v", "ATTACH;X-A=^n:v",
+        "ATTACH;X-A=a:v\nATTACH;X-B=\\:v", "ATTACH;X-A=\"a\\b\":v"})
+    void mayNeedRewriteShouldDetectParameters(String properties) {
+        assertThat(ParameterBackslashes.mayNeedRewrite(icsWithEventProperty(properties).getBytes(StandardCharsets.UTF_8))).isTrue();
+    }
+
+    @RepeatedTest(20)
+    void parseIcsShouldResolveATzidDefinedTwiceToItsFirstDefinition() {
+        String ics = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VTIMEZONE
+            TZID:Custom/Zone
+            BEGIN:STANDARD
+            DTSTART:19700101T000000
+            TZOFFSETFROM:+0200
+            TZOFFSETTO:+0200
+            END:STANDARD
+            END:VTIMEZONE
+            BEGIN:VTIMEZONE
+            TZID:Custom/Zone
+            BEGIN:STANDARD
+            DTSTART:19700101T000000
+            TZOFFSETFROM:+0500
+            TZOFFSETTO:+0500
+            END:STANDARD
+            END:VTIMEZONE
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART;TZID=Custom/Zone:20250701T100000
+            END:VEVENT
+            END:VCALENDAR
+            """.replace("\n", "\r\n");
+
+        VEvent vEvent = (VEvent) CalendarUtil.parseIcs(ics).getComponent(Component.VEVENT).get();
+
+        assertThat(((ZonedDateTime) vEvent.getDateTimeStart().getDate()).toInstant())
+            .isEqualTo(Instant.parse("2025-07-01T08:00:00Z"));
     }
 
     private static String icsWithEventProperty(String property) {

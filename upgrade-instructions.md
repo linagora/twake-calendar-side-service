@@ -4,6 +4,39 @@ This document describes breaking changes and migration steps required when upgra
 
 ## 2.4.3 (upcoming)
 
+### Events whose UID ends or starts with a space are indexed live under the trimmed UID
+
+Date: 04/12/2026
+
+The live indexing (AMQP) kept the spaces around a UID while the reindexing, like the rest of the side service, reads
+the UID trimmed by ical4j: the same event got two search documents. Both now use the trimmed UID.
+
+#### Breaking Change
+
+Events with such a UID indexed live before the upgrade keep a document under the former UID, which their next update
+or deletion no longer reaches: they can show twice in search results, or stay after their deletion.
+
+#### Required Actions
+
+[Reindex the calendar events](/docs/apis/webadmin.md#calendar-event-reindexing).
+
+### Overridden occurrences indexed live get the recurrence id of the reindexing
+
+Date: 04/12/2026
+
+The search document of an overridden occurrence has an id ending with its RECURRENCE-ID. The live indexing (AMQP)
+wrote it in the jCal format (`2025-03-19`, `2025-03-19T10:00:00Z`) and the reindexing in the ICS one (`20250319`,
+`20250319T100000Z`), so an occurrence indexed by both got two documents. Both now write the ICS format.
+
+#### Breaking Change
+
+Occurrences indexed live before the upgrade keep their former document until they are reindexed: one modified
+after the upgrade can show twice in search results.
+
+#### Required Actions
+
+[Reindex the calendar events](/docs/apis/webadmin.md#calendar-event-reindexing).
+
 ### The SMTP relay certificate must match smtp.host
 
 Date: 24/11/2026
