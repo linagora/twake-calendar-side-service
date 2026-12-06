@@ -387,3 +387,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (branch security/dependency-review-20261205), to be confirmed by Benoit Tellier (maintainer), on the twake-qa deep dependency review of reactor-netty-http (SEV-1), 2026-12-05.
 - Why: the server meters are tagged with the raw request path, before routing and authentication, so an anonymous client requesting random paths created meters that are never evicted until the heap ran out.
 - Scope: `CalendarRestApiServer`. The same mismatch lives in James' `JMAPServer`.
+
+## 2026-12-06, [Tech] Contact vCards are bounded before jscontact-tools converts them, and JSPROP cannot shadow JSContact members
+
+- Decision: `VCardToJSContact.convert` refuses (`CardException`) a vCard with more than 1,000 properties or more than 100 name components (summed over its N properties, the given name counted per comma); the contact event is then not published, and a collected contact is not read. `CommonContactEventConverter` removes, before converting, every `JSPROP` whose `JSPTR` does not end with a vendor-prefixed name (containing `:`, RFC 9553 §1.8.1): `JSPTR=uid`, `@type`, `name/full`... are dropped, `JSPTR="example.com:color"` is kept.
+- Decided by: agent (branch security/dependency-review-20261205), to be confirmed by Benoit Tellier (maintainer), on the twake-qa deep dependency review of jscontact-tools 2.1.0 (SEV-1 and SEV-2), 2026-12-05.
+- Why: jscontact-tools 2.1.0 converts in quadratic time in the name components and in the grouped and extension properties, so one card of a few hundred KB stored over CardDAV held a common contact worker for minutes; and it turns any JSPROP into an extension serialized after the declared members, so `JSPTR=uid` replaced the payload `uid`, `@type` and `name.full` published to `twake:contacts:common`. No legitimate contact comes close to these bounds; only vendor extensions are legitimate JSPROP names a member cannot have.
+- Scope: `twake/extension` `VCardToJSContact` (common contact events, collected contacts), `CommonContactEventConverter`.

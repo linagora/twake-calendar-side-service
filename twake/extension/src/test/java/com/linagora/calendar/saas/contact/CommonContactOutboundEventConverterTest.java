@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -461,4 +462,88 @@ class CommonContactOutboundEventConverterTest {
             .isInstanceOf(CommonContactEventConversionException.class);
     }
 
+    @Test
+    void shouldNotLetJSPropShadowTheUid() {
+        CommonContactOutboundEvent.ContactChangedEvent event = convert("""
+            BEGIN:VCARD
+            VERSION:4.0
+            UID:contact-uid
+            FN:Alice
+            JSPROP;JSPTR=uid:"other-uid"
+            JSPROP;JSPTR=@type:"Group"
+            JSPROP;JSPTR=name/full:"Mallory"
+            END:VCARD
+            """);
+
+        assertThatJson(event.payload())
+            .isObject()
+            .containsEntry("uid", "contact-uid")
+            .containsEntry("@type", "Card");
+        assertThatJson(event.payload()).node("name.full").isEqualTo("Alice");
+    }
+
+    @Test
+    void shouldKeepVendorJSPropExtensions() {
+        CommonContactOutboundEvent.ContactChangedEvent event = convert("""
+            BEGIN:VCARD
+            VERSION:4.0
+            UID:contact-uid
+            FN:Alice
+            JSPROP;JSPTR="example.com:color":"blue"
+            END:VCARD
+            """);
+
+        assertThatJson(event.payload()).isObject().containsEntry("example.com:color", "blue");
+    }
+
+    @Test
+    void shouldRefuseVCardWithTooManyNameComponents() {
+        String additionalNames = String.join(",", Collections.nCopies(VCardToJSContact.MAX_NAME_COMPONENTS, "a"));
+
+        assertThatThrownBy(() -> convert("""
+            BEGIN:VCARD
+            VERSION:4.0
+            UID:contact-uid
+            FN:Alice
+            N:Doe;Alice;%s;;
+            END:VCARD
+            """.formatted(additionalNames)))
+            .isInstanceOf(CommonContactEventConversionException.class)
+            .rootCause()
+            .hasMessageContaining("name components");
+    }
+
+    @Test
+    void shouldConvertVCardWithSeveralNameComponents() {
+        CommonContactOutboundEvent.ContactChangedEvent event = convert("""
+            BEGIN:VCARD
+            VERSION:4.0
+            UID:contact-uid
+            FN:Alice
+            N:Doe,Smith;Alice;Jane,Ann;Dr.;Jr.
+            END:VCARD
+            """);
+
+        assertThatJson(event.payload()).node("name.components").isArray().hasSize(7);
+    }
+
+    @Test
+    void shouldRefuseVCardWithTooManyProperties() {
+        String emails = "EMAIL:alice@example.com\n".repeat(VCardToJSContact.MAX_PROPERTIES);
+
+        assertThatThrownBy(() -> convert("""
+            BEGIN:VCARD
+            VERSION:4.0
+            UID:contact-uid
+            FN:Alice
+            %sEND:VCARD
+            """.formatted(emails)))
+            .isInstanceOf(CommonContactEventConversionException.class)
+            .rootCause()
+            .hasMessageContaining("properties");
+    }
+
+    private CommonContactOutboundEvent.ContactChangedEvent convert(String vCard) {
+        return testee.convert(Action.ADD, new CommonContactOutboundEvent.Audience.Unknown(), CONTACT_PATH, vCard, SYNC_TOKEN, ETAG);
+    }
 }
