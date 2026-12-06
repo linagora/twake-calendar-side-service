@@ -33,7 +33,6 @@ import static reactor.netty.Metrics.URI;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import jakarta.annotation.PreDestroy;
@@ -118,7 +117,7 @@ public class CalendarRestApiServer implements Startable  {
                     return response.status(INTERNAL_SERVER_ERROR).send();
                 }))
             .wiretap(wireTapEnabled())
-            .metrics(REACTOR_NETTY_METRICS_ENABLE, Function.identity())
+            .metrics(REACTOR_NETTY_METRICS_ENABLE, new RouteTemplateUriTag(routes))
             .bindNow());
 
         if (REACTOR_NETTY_METRICS_ENABLE) {
@@ -156,7 +155,7 @@ public class CalendarRestApiServer implements Startable  {
     }
 
     private void configureReactorNettyMetrics() {
-        // The server meters are tagged with the raw request path: without a cap, every distinct path makes new meters
+        // The server meters are tagged with route templates (RouteTemplateUriTag): the cap is a backstop should a template ever not bound them
         Metrics.globalRegistry
             .config()
             .meterFilter(MeterFilter.maximumAllowableTags(HTTP_SERVER_PREFIX, URI, REACTOR_NETTY_METRICS_MAX_URI_TAGS, MeterFilter.deny()))

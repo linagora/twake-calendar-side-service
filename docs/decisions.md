@@ -381,12 +381,12 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: `receive().aggregate()` keeps every chunk with no limit, so any account holder could exhaust the JVM memory of the whole service with one multi-GB body; reactor-netty's client collects the whole body of a GET, HEAD or DELETE before sending it, so the streaming proxy buffered those. 1 MiB is far above any legitimate request of these routes (the import body only names an uploaded file) while one request can no longer threaten the heap.
 - Scope: `calendar-rest-api` routes listed above, `BoundedRequestBody`, `CalendarRestApiServer`, `DavProxy`; `twake/common-contacts-api` `CommonContactsSearchRoute`, `CommonContactsApiServer`.
 
-## 2026-12-06, [Tech] Reactor-netty server meters are capped like client meters
+## 2026-12-06, [Tech] Reactor-netty server meters are tagged with the route template, and capped like client meters
 
-- Decision: when `james.jmap.reactor.netty.metrics.enabled` is set, `CalendarRestApiServer` registers `maximumAllowableTags` (100 `uri` values, then deny) for the `reactor.netty.http.server` prefix too, not only for the client one.
-- Decided by: agent (branch security/dependency-review-20261205), to be confirmed by Benoit Tellier (maintainer), on the twake-qa deep dependency review of reactor-netty-http (SEV-1), 2026-12-05.
-- Why: the server meters are tagged with the raw request path, before routing and authentication, so an anonymous client requesting random paths created meters that are never evicted until the heap ran out.
-- Scope: `CalendarRestApiServer`. The same mismatch lives in James' `JMAPServer`.
+- Decision: when `james.jmap.reactor.netty.metrics.enabled` is set, the `uri` tag of the reactor-netty server meters is the template of the route serving the path (`RouteTemplateUriTag`: the path of an `Endpoint` equal to it first, else the first template matching it, such as `/api/booking-links/{bookingLinkPublicId}`), `/dav/*` for the DAV proxy and `UNKNOWN` otherwise, instead of the raw path. As defence in depth, `CalendarRestApiServer` also registers `maximumAllowableTags` (100 `uri` values, then deny) for the `reactor.netty.http.server` prefix, not only for the client one.
+- Decided by: Benoit Tellier (maintainer), review of PR #1708 (route templates, cap kept as defence in depth), on the twake-qa deep dependency review of reactor-netty-http (SEV-1), 2026-12-05.
+- Why: the server meters were tagged with the raw request path, before routing and authentication, so an anonymous client requesting random paths created meters that are never evicted until the heap ran out; per raw path they were also of no use. The route template bounds them by construction and groups them per endpoint (the method and status are separate tags); the cap stays should a template ever not bound them. The James timers named after each route class are unchanged.
+- Scope: `CalendarRestApiServer`, `RouteTemplateUriTag`. The same mismatch lives in James' `JMAPServer`.
 
 ## 2026-12-06, [Tech] Contact vCards are bounded before jscontact-tools converts them, and JSPROP cannot shadow JSContact members
 
