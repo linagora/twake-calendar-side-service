@@ -27,6 +27,7 @@ import static io.netty.handler.codec.http.HttpResponseStatus.REQUEST_ENTITY_TOO_
 import static io.netty.handler.codec.http.HttpResponseStatus.SERVICE_UNAVAILABLE;
 import static io.netty.handler.codec.http.HttpResponseStatus.UNAUTHORIZED;
 import static reactor.netty.Metrics.HTTP_CLIENT_PREFIX;
+import static reactor.netty.Metrics.HTTP_SERVER_PREFIX;
 import static reactor.netty.Metrics.URI;
 
 import java.util.List;
@@ -155,8 +156,10 @@ public class CalendarRestApiServer implements Startable  {
     }
 
     private void configureReactorNettyMetrics() {
+        // The server meters are tagged with the raw request path: without a cap, every distinct path makes new meters
         Metrics.globalRegistry
             .config()
+            .meterFilter(MeterFilter.maximumAllowableTags(HTTP_SERVER_PREFIX, URI, REACTOR_NETTY_METRICS_MAX_URI_TAGS, MeterFilter.deny()))
             .meterFilter(MeterFilter.maximumAllowableTags(HTTP_CLIENT_PREFIX, URI, REACTOR_NETTY_METRICS_MAX_URI_TAGS, MeterFilter.deny()));
     }
 

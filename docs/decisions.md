@@ -380,3 +380,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (branch security/dependency-review-20261205), to be confirmed by Benoit Tellier (maintainer), on the twake-qa deep dependency reviews of jackson-databind (SEV-1) and reactor-netty-http (SEV-2), 2026-12-05.
 - Why: `receive().aggregate()` keeps every chunk with no limit, so any account holder could exhaust the JVM memory of the whole service with one multi-GB body; reactor-netty's client collects the whole body of a GET, HEAD or DELETE before sending it, so the streaming proxy buffered those. 1 MiB is far above any legitimate request of these routes (the import body only names an uploaded file) while one request can no longer threaten the heap.
 - Scope: `calendar-rest-api` routes listed above, `BoundedRequestBody`, `CalendarRestApiServer`, `DavProxy`; `twake/common-contacts-api` `CommonContactsSearchRoute`, `CommonContactsApiServer`.
+
+## 2026-12-06, [Tech] Reactor-netty server meters are capped like client meters
+
+- Decision: when `james.jmap.reactor.netty.metrics.enabled` is set, `CalendarRestApiServer` registers `maximumAllowableTags` (100 `uri` values, then deny) for the `reactor.netty.http.server` prefix too, not only for the client one.
+- Decided by: agent (branch security/dependency-review-20261205), to be confirmed by Benoit Tellier (maintainer), on the twake-qa deep dependency review of reactor-netty-http (SEV-1), 2026-12-05.
+- Why: the server meters are tagged with the raw request path, before routing and authentication, so an anonymous client requesting random paths created meters that are never evicted until the heap ran out.
+- Scope: `CalendarRestApiServer`. The same mismatch lives in James' `JMAPServer`.
