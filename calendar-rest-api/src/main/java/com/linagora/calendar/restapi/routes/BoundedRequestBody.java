@@ -29,6 +29,11 @@ import reactor.netty.http.server.HttpServerRequest;
  * Reads a request body into memory, refusing it as soon as it exceeds a maximum size.
  */
 public record BoundedRequestBody(long maxBytes) {
+    /**
+     * Limit of the JSON bodies of the authenticated routes: far above any legitimate request, far below what would put
+     * the JVM memory at risk.
+     */
+    public static final BoundedRequestBody AUTHENTICATED_JSON = new BoundedRequestBody(1024 * 1024);
 
     public static class PayloadTooLargeException extends RuntimeException {
         public PayloadTooLargeException(long maxBytes) {
@@ -47,6 +52,13 @@ public record BoundedRequestBody(long maxBytes) {
                 .reduceWith(ByteArrayOutputStream::new, this::append)
                 .map(ByteArrayOutputStream::toByteArray);
         });
+    }
+
+    /**
+     * Same as {@link #read(HttpServerRequest)}, but completes empty when the body is empty.
+     */
+    public Mono<byte[]> readNonEmpty(HttpServerRequest request) {
+        return read(request).filter(body -> body.length > 0);
     }
 
     private ByteArrayOutputStream append(ByteArrayOutputStream body, byte[] chunk) {

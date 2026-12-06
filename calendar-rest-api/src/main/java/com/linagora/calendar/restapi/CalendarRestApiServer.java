@@ -23,6 +23,7 @@ import static io.netty.handler.codec.http.HttpResponseStatus.FORBIDDEN;
 import static io.netty.handler.codec.http.HttpResponseStatus.GATEWAY_TIMEOUT;
 import static io.netty.handler.codec.http.HttpResponseStatus.INTERNAL_SERVER_ERROR;
 import static io.netty.handler.codec.http.HttpResponseStatus.NOT_FOUND;
+import static io.netty.handler.codec.http.HttpResponseStatus.REQUEST_ENTITY_TOO_LARGE;
 import static io.netty.handler.codec.http.HttpResponseStatus.SERVICE_UNAVAILABLE;
 import static io.netty.handler.codec.http.HttpResponseStatus.UNAUTHORIZED;
 import static reactor.netty.Metrics.HTTP_CLIENT_PREFIX;
@@ -44,6 +45,9 @@ import org.apache.james.lifecycle.api.Startable;
 import org.apache.james.util.Port;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import com.linagora.calendar.restapi.routes.BoundedRequestBody.PayloadTooLargeException;
+import com.linagora.calendar.restapi.routes.ErrorResponseHandler;
 
 import io.micrometer.core.instrument.Metrics;
 import io.micrometer.core.instrument.config.MeterFilter;
@@ -86,6 +90,10 @@ public class CalendarRestApiServer implements Startable  {
                             .header("Content-Type", "application/json; charset=utf-8")
                             .sendByteArray(Mono.fromCallable(() -> ErrorResponse.of(illegalArgumentException).serializeAsBytes()))
                             .then();
+                    }
+                    if (e instanceof PayloadTooLargeException payloadTooLargeException) {
+                        LOGGER.info("Request body too large {} {}", request.method(), request.uri());
+                        return ErrorResponseHandler.handle(response, REQUEST_ENTITY_TOO_LARGE, payloadTooLargeException);
                     }
                     if (e instanceof UnauthorizedException) {
                         LOGGER.info("Wrong authentication", e);

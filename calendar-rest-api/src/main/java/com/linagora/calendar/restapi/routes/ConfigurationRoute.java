@@ -85,7 +85,7 @@ public class ConfigurationRoute extends CalendarRoute {
 
     @Override
     Mono<Void> handleRequest(HttpServerRequest request, HttpServerResponse response, MailboxSession session) {
-        return request.receive().aggregate().asByteArray()
+        return BoundedRequestBody.AUTHENTICATED_JSON.readNonEmpty(request)
             .map(Throwing.function(OBJECT_MAPPER::readTree))
             .map(node -> {
                 Preconditions.checkArgument(node instanceof ArrayNode,"Expecting a JSON array");

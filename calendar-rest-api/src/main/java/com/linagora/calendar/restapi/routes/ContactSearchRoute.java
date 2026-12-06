@@ -21,6 +21,7 @@ package com.linagora.calendar.restapi.routes;
 import static org.apache.http.HttpStatus.SC_FORBIDDEN;
 import static org.apache.http.HttpStatus.SC_NOT_FOUND;
 
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -96,7 +97,8 @@ public class ContactSearchRoute extends CalendarRoute {
                 QueryStringDecoder parameters = new QueryStringDecoder(request.uri());
                 int limit = parameter(parameters, LIMIT_PARAM, DEFAULT_LIMIT, 1);
                 int offset = parameter(parameters, OFFSET_PARAM, DEFAULT_OFFSET, 0);
-                return request.receive().aggregate().asString()
+                return BoundedRequestBody.AUTHENTICATED_JSON.readNonEmpty(request)
+                    .map(body -> new String(body, StandardCharsets.UTF_8))
                     .switchIfEmpty(Mono.error(new IllegalArgumentException("Request body must be an object")))
                     .flatMap(payload -> Mono.fromCallable(() -> OBJECT_MAPPER.readValue(payload, Body.class))
                         .onErrorMap(JsonProcessingException.class, error -> new IllegalArgumentException("Invalid request body", error)))

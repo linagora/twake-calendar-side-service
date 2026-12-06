@@ -166,7 +166,7 @@ public class PeopleSearchRoute extends CalendarRoute {
 
     @Override
     Mono<Void> handleRequest(HttpServerRequest req, HttpServerResponse res, MailboxSession session) {
-        return req.receive().aggregate().asByteArray()
+        return BoundedRequestBody.AUTHENTICATED_JSON.readNonEmpty(req)
             .flatMap(PeopleSearchRoute::parseRequest)
             .switchIfEmpty(Mono.error(() -> new IllegalArgumentException(INVALID_BODY_PREFIX + "a JSON body is required")))
             .map(validateRequest())

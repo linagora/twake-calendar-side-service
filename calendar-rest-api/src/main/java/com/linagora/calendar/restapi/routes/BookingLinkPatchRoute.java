@@ -130,7 +130,7 @@ public class BookingLinkPatchRoute extends CalendarRoute {
     Mono<Void> handleRequest(HttpServerRequest request, HttpServerResponse response, MailboxSession session) {
         BookingLinkPublicId publicId = new BookingLinkPublicId(UUID.fromString(request.param(PUBLIC_ID_PARAM)));
 
-        return request.receive().aggregate().asByteArray()
+        return BoundedRequestBody.AUTHENTICATED_JSON.readNonEmpty(request)
             .switchIfEmpty(Mono.error(new IllegalArgumentException("Request body must not be empty")))
             .flatMap(body -> settingsResolver.resolveOrDefault(session.getUser())
                 .map(resolvedSettings -> parsePatchRequest(body, resolvedSettings.zoneId())))

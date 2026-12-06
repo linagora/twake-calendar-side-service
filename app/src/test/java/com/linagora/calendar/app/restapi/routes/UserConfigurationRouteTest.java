@@ -25,6 +25,7 @@ import static io.restassured.http.ContentType.JSON;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.apache.james.backends.rabbitmq.RabbitMQExtension.IsolationPolicy.WEAK;
 import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
+import static org.hamcrest.Matchers.equalTo;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
@@ -626,6 +627,44 @@ class UserConfigurationRouteTest {
             .patch("/api/configurations?scope=user")
         .then()
             .statusCode(HttpStatus.SC_NO_CONTENT);
+    }
+
+    @Test
+    void patchShouldReturn413WhenBodyExceedsMaxSize() {
+        given()
+            .body(oversizedLanguageBody())
+        .when()
+            .patch("/api/configurations")
+        .then()
+            .statusCode(HttpStatus.SC_REQUEST_TOO_LONG)
+            .body("error.type", equalTo("PayloadTooLarge"))
+            .body("error.details", equalTo("Request body must not exceed 1048576 bytes"));
+    }
+
+    @Test
+    void putShouldReturn413WhenBodyExceedsMaxSize() {
+        given()
+            .body(oversizedLanguageBody())
+        .when()
+            .put("/api/configurations?scope=user")
+        .then()
+            .statusCode(HttpStatus.SC_REQUEST_TOO_LONG);
+    }
+
+    private String oversizedLanguageBody() {
+        return """
+            [
+              {
+                "name": "core",
+                "configurations": [
+                  {
+                    "name": "language",
+                    "value": "%s"
+                  }
+                ]
+              }
+            ]
+            """.formatted("x".repeat(1024 * 1024));
     }
 
     @ParameterizedTest
