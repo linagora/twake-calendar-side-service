@@ -88,6 +88,9 @@ public class EventAlarmHandler {
     }
 
     public Mono<Void> handleCreateOrUpdate(CalendarAlarmMessageDTO alarmMessageDTO) {
+        if (!alarmMessageDTO.hasVEvent()) {
+            return skipWithoutVEvent(alarmMessageDTO);
+        }
         return openPaaSUserDAO.retrieve(alarmMessageDTO.extractCalendarURL().base())
             .filterWhen(openPaaSUser -> isUserAlarmEnabled(openPaaSUser.username()))
             .flatMap(openPaaSUser -> processCreateOrUpdate(openPaaSUser.username(), alarmMessageDTO));
@@ -168,8 +171,20 @@ public class EventAlarmHandler {
     }
 
     public Mono<Void> handleDelete(CalendarAlarmMessageDTO alarmMessageDTO) {
+        if (!alarmMessageDTO.hasVEvent()) {
+            return skipWithoutVEvent(alarmMessageDTO);
+        }
         return openPaaSUserDAO.retrieve(alarmMessageDTO.extractCalendarURL().base())
             .flatMap(openPaaSUser -> doDeleteAlarmEvent(openPaaSUser.username(), alarmMessageDTO));
+    }
+
+    /**
+     * Only VEVENT alarms are scheduled ({@link AlarmInstantFactory}): a calendar object without VEVENT (e.g. a VTODO)
+     * never has an alarm record, and has no event UID to look one up by.
+     */
+    private static Mono<Void> skipWithoutVEvent(CalendarAlarmMessageDTO alarmMessageDTO) {
+        LOGGER.debug("Skipping alarm processing of '{}': no VEVENT", alarmMessageDTO.eventPath());
+        return Mono.empty();
     }
 
     /**

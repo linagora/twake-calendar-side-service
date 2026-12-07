@@ -40,12 +40,14 @@ import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.collect.ImmutableList;
+import com.linagora.calendar.restapi.DomainNotProvisionedException;
 import com.linagora.calendar.restapi.RestApiConfiguration;
 import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
 import com.linagora.calendar.storage.TokenInfoResolver;
 import com.linagora.calendar.storage.UserNameResolver;
 import com.linagora.calendar.storage.UserNameResolver.UserNames;
+import com.linagora.calendar.storage.exception.DomainNotFoundException;
 import com.linagora.calendar.storage.exception.UserConflictException;
 import com.linagora.calendar.storage.model.Aud;
 import com.linagora.calendar.storage.model.Sid;
@@ -137,8 +139,17 @@ public class OidcEndpointsInfoResolver implements TokenInfoResolver {
 
         return userDAO.retrieve(username)
             .switchIfEmpty(createUserPublisher)
-            .doOnError(error -> LOGGER.error("Failed to provisioning user: {}", username.asString(), error))
+            .onErrorMap(DomainNotFoundException.class, error -> new DomainNotProvisionedException(username.getDomainPart().orElseThrow(), error))
+            .doOnError(error -> logProvisioningFailure(username, error))
             .thenReturn(username);
+    }
+
+    private void logProvisioningFailure(Username username, Throwable error) {
+        if (error instanceof DomainNotProvisionedException) {
+            LOGGER.warn("Cannot provision user {}: {}", username.asString(), error.getMessage());
+            return;
+        }
+        LOGGER.error("Failed to provision user: {}", username.asString(), error);
     }
 
     private Optional<UserNames> parseFirstnameAndSurnameFromToken(UserinfoResponse userinfoResponse) {

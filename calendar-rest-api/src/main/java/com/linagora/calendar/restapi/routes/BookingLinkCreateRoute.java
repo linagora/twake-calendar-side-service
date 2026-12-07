@@ -161,7 +161,7 @@ public class BookingLinkCreateRoute extends CalendarRoute {
 
     @Override
     Mono<Void> handleRequest(HttpServerRequest request, HttpServerResponse response, MailboxSession session) {
-        return request.receive().aggregate().asByteArray()
+        return BoundedRequestBody.AUTHENTICATED_JSON.readNonEmpty(request)
             .switchIfEmpty(Mono.error(new IllegalArgumentException("Request body must not be empty")))
             .map(this::parseRequest)
             .flatMap(dto -> settingsResolver.resolveOrDefault(session.getUser())

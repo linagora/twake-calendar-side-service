@@ -36,6 +36,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableSet;
+import com.linagora.calendar.restapi.routes.BoundedRequestBody;
 import com.linagora.calendar.restapi.routes.PeopleSearchRoute.ObjectType;
 import com.linagora.calendar.restapi.routes.PeopleSearchRoute.ResponseDTO;
 import com.linagora.calendar.restapi.routes.people.search.PeopleSearchService;
@@ -147,7 +148,7 @@ public class CommonContactsSearchRoute {
     }
 
     private Mono<Void> doHandle(HttpServerRequest request, HttpServerResponse response) {
-        return request.receive().aggregate().asByteArray()
+        return BoundedRequestBody.AUTHENTICATED_JSON.readNonEmpty(request)
             .switchIfEmpty(Mono.error(() -> new IllegalArgumentException("Missing request body")))
             .map(this::parseRequest)
             .map(SearchRequestDTO::validate)

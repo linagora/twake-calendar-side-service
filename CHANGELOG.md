@@ -28,6 +28,8 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 
 ### Fixes
 
+ - ISSUE-1711 OIDC: a user whose domain is not provisioned in Calendar gets `403` with error type `DomainNotProvisioned` instead of a generic `500`
+ - ISSUE-1713 OIDC: `POST /ws/ticket` and `DELETE /ws/ticket/{ticket}` also answer `403` `DomainNotProvisioned` for a user whose domain is not provisioned in Calendar, instead of a generic `500`
  - ISSUE-1646 Keep LDAP and SaaS domain-members contacts synchronized regardless of user search mode, with access controlled by ACLs
  - ISSUE-1646 Control domain-members access through ACLs when user search mode changes, preserving existing contacts
  - ISSUE-1074 `POST /api/import` now shares its parsing with the webadmin import: imported events keep the calendar level properties and time zones they rely on, and re-importing the same vCard file updates the contacts rather than duplicating them.

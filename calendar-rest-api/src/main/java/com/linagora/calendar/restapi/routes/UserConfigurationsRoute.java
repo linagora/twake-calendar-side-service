@@ -18,7 +18,6 @@
 
 package com.linagora.calendar.restapi.routes;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -113,11 +112,10 @@ public class UserConfigurationsRoute extends CalendarRoute {
             throw new IllegalArgumentException("Invalid scope parameter, expected 'user', got: " + scopeValue);
         }
 
-        return request.receive().aggregate().asByteArray()
+        return BoundedRequestBody.AUTHENTICATED_JSON.readNonEmpty(request)
             .switchIfEmpty(Mono.error(new IllegalArgumentException("Invalid request body")))
             .flatMap(bodyAsBytes -> Mono.fromCallable(() -> serializeBodyRequest().apply(bodyAsBytes))
-                .doOnError(e -> LOGGER.error("Failed to deserialize body request. User: {}, \n{}", session.getUser().asString(),
-                    new String(bodyAsBytes, StandardCharsets.UTF_8))))
+                .doOnError(e -> LOGGER.error("Failed to deserialize body request of {} bytes. User: {}", bodyAsBytes.length, session.getUser().asString())))
             .map(toConfigurationEntries())
             .flatMap(configurationEntries -> userConfigurationDAO.persistConfiguration(configurationEntries, session))
             .then(response.status(204).send());
@@ -144,7 +142,7 @@ public class UserConfigurationsRoute extends CalendarRoute {
                     body, new TypeReference<>() {
                     }));
             } catch (Exception e) {
-                LOGGER.warn("Failed to deserialize body: {}", body);
+                LOGGER.warn("Failed to deserialize body of {} bytes", body.length);
                 throw new IllegalArgumentException("Invalid request body", e);
             }
         };

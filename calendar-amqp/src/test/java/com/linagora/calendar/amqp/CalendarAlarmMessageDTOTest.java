@@ -20,6 +20,8 @@ package com.linagora.calendar.amqp;
 
 import static org.assertj.core.api.AssertionsForClassTypes.assertThat;
 
+import java.util.Optional;
+
 import org.junit.jupiter.api.Test;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -67,5 +69,50 @@ public class CalendarAlarmMessageDTOTest {
             """;
         JsonNode node = mapper.readTree(json);
         assertThat(CalendarAlarmMessageDTO.hasVALARMComponent(node)).isTrue();
+    }
+
+    @Test
+    void hasVEventShouldBeTrueWhenCalendarContainsAVEvent() throws Exception {
+        String json = """
+            ["vcalendar", [],
+              [["vevent",
+                [["uid", {}, "text", "abc"]],
+                []
+              ]]
+            ]
+            """;
+        assertThat(message(json).hasVEvent()).isTrue();
+    }
+
+    @Test
+    void hasVEventShouldBeFalseWhenCalendarOnlyContainsAVTodo() throws Exception {
+        String json = """
+            ["vcalendar", [],
+              [["vtodo",
+                [["uid", {}, "text", "9b20b7cb-0549-49c7-9ea9-24abf6f39f96"],
+                 ["status", {}, "text", "COMPLETED"]],
+                []
+              ]]
+            ]
+            """;
+        assertThat(message(json).hasVEvent()).isFalse();
+    }
+
+    @Test
+    void hasVEventShouldBeTrueWhenAVEventPropertyIsUnparseable() throws Exception {
+        String json = """
+            ["vcalendar", [],
+              [["vevent",
+                [["uid", {}, "text", "abc"],
+                 ["dtstart", {}, "date-time", "not-a-date"]],
+                []
+              ]]
+            ]
+            """;
+        assertThat(message(json).hasVEvent()).isTrue();
+    }
+
+    private CalendarAlarmMessageDTO message(String json) throws Exception {
+        return new CalendarAlarmMessageDTO("/calendars/abc/abc/event.ics", mapper.readTree(json), Optional.empty(), false);
     }
 }
