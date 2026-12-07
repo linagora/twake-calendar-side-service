@@ -408,3 +408,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: vttranlina, [issue #1709](https://github.com/linagora/twake-calendar-side-service/issues/1709); skipping at the message level (create, update and delete alike) chosen by agent (PR for #1709), to be confirmed by vttranlina
 - Why: only VEVENT alarms are scheduled (`AlarmInstantFactory`), so such an object has no alarm record; its update looked one up by a VEVENT UID it does not have and logged a misleading error, and its delete failed the message.
 - Scope: calendar-amqp `EventAlarmHandler`, `CalendarAlarmMessageDTO`. Same rule as the indexer (`EventIndexerConsumer`).
+
+## 2026-12-07, [Product] The WebSocket ticket routes answer 403 `DomainNotProvisioned` too
+
+- Decision: extends the 2026-12-07 decision "An OIDC user of a domain absent from Calendar gets a 403 `DomainNotProvisioned`" to `POST /ws/ticket` and `DELETE /ws/ticket/{ticket}`: they answer the same `403` `DomainNotProvisioned` body, logged as a warning, and never create the domain. `CalendarTicketRoutes` authenticates the request once before delegating to the inherited TMail `TicketRoutes`: a `DomainNotProvisionedException` propagates to the shared error handler of `CalendarRestApiServer`, while any other outcome (session or error) is replayed to `TicketRoutes` through the Reactor context, so its other responses (`401`, `403`, `500` problem details) are unchanged. `TicketRoutes` in tmail-backend is left untouched.
+- Decided by: vttranlina, [issue #1713](https://github.com/linagora/twake-calendar-side-service/issues/1713); authenticating in `CalendarTicketRoutes` rather than changing tmail-backend chosen by agent (PR for #1713), to be confirmed by vttranlina
+- Why: `TicketRoutes` turns every unknown error into a `500` before it reaches the shared handler, so the frontend could not get a ticket to open the WebSocket and operators saw an unexpected error for each attempt.
+- Scope: calendar-rest-api `CalendarTicketRoutes`.

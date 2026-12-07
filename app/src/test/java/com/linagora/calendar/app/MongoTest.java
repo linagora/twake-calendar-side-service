@@ -23,6 +23,7 @@ import static io.restassured.config.EncoderConfig.encoderConfig;
 import static io.restassured.config.RestAssuredConfig.newConfig;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.equalTo;
 
 import java.net.URI;
 import java.net.URL;
@@ -162,6 +163,66 @@ class MongoTest {
             .get("/api/themes/anything")
         .then()
             .statusCode(200);
+    }
+
+    @Test
+    void ticketCreationShouldBeForbiddenWhenTheDomainIsNotProvisioned(TwakeCalendarGuiceServer server) {
+        targetRestAPI(server);
+        mockOidcProvider("alice@not-provisioned.org");
+
+        String body = given()
+            .header("Authorization", "Bearer ticket_oidc_token_of_not_provisioned_domain")
+        .when()
+            .post("/ws/ticket")
+        .then()
+            .statusCode(403)
+            .extract()
+            .body()
+            .asString();
+
+        assertThatJson(body).isEqualTo("""
+            {
+                "error": {
+                    "code": 403,
+                    "type": "DomainNotProvisioned",
+                    "message": "Calendar is not enabled for your domain.",
+                    "details": "Domain not-provisioned.org is not provisioned in Calendar"
+                }
+            }""");
+    }
+
+    @Test
+    void ticketCreationShouldNotProvisionTheDomain(TwakeCalendarGuiceServer server) {
+        targetRestAPI(server);
+        mockOidcProvider("alice@not-provisioned.org");
+
+        given()
+            .header("Authorization", "Bearer ticket_oidc_token_of_not_provisioned_domain_2")
+        .when()
+            .post("/ws/ticket")
+        .then()
+            .statusCode(403);
+
+        given()
+            .header("Authorization", "Bearer ticket_oidc_token_of_not_provisioned_domain_2")
+        .when()
+            .post("/ws/ticket")
+        .then()
+            .statusCode(403);
+    }
+
+    @Test
+    void ticketCreationShouldSucceedForUsersOfAProvisionedDomain(TwakeCalendarGuiceServer server) {
+        targetRestAPI(server);
+        mockOidcProvider("alice@linagora.com");
+
+        given()
+            .header("Authorization", "Bearer ticket_oidc_token_of_provisioned_domain")
+        .when()
+            .post("/ws/ticket")
+        .then()
+            .statusCode(200)
+            .body("username", equalTo("alice@linagora.com"));
     }
 
     @Test
