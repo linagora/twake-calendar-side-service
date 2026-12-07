@@ -374,6 +374,62 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the provisioned hostname does not follow the local-part rule (`btellier.ext@abc.com` lives on `btellierextvsorae9c796.twake.app`, not `btellierext.twake.app`) and distinct emails can collide on the same slug, so the guess could send attachments to the wrong instance.
 - Scope: twake/drive `TDriveConfiguration`, `TDriveModule`, `TDriveAttachmentStore`, `TDriveApiClient`, `twake/drive/README.md`, `app/src/main/conf/configuration.properties`.
 
+## 2026-12-04, [Tech] Live search indexing computes each field as the reindexing does
+
+- Decision: `EventFieldConverter`, which indexes the jCal Sabre publishes, gives every field of a search document the value `EventFields.fromVEvent` gives it from the ICS of the same event (the WebAdmin reindexing): the reindexing, which reads the ICS through ical4j and `EventParseUtils` like the rest of the side service, is the reference, and the live converter reuses `EventParseUtils` rules where it can. A RECURRENCE-ID makes an override whatever the order of the properties, even next to an RRULE.
+- Decided by: agent (PR fixing the twake-qa fuzzing scenario 34 findings, jCal vs ICS indexing differential), to be confirmed by Benoit Tellier (maintainer).
+- Why: the two paths write the same documents; any difference makes the index change after a reindex, and a difference in the UID or the recurrence id changes the document id, duplicating events in search.
+- Scope: `calendar-amqp` `EventFieldConverter`, `EventProperty`.
+
+## 2026-12-04, [Tech] The recurrence id of a search document is the RECURRENCE-ID ical4j writes
+
+- Decision: completes "Live search indexing computes each field as the reindexing does" (same day): the `recurrenceId` of a search document, part of its id, is the RECURRENCE-ID value ical4j writes from the ICS, in the basic format of RFC 5545 (`20250319`, `20250319T100000Z`, local `20250319T100000` for a TZID, moved past a DST gap as ical4j moves it); the live indexing converts the jCal value to it. Documents indexed live before keep their id until a reindexing, which `upgrade-instructions.md` asks for.
+- Decided by: agent (PR fixing the twake-qa fuzzing scenario 34 findings), to be confirmed by Benoit Tellier (maintainer).
+- Why: the reindexing and the iTIP and alarm code already use the ICS value; the jCal format gave an occurrence indexed by both paths two documents, shown twice by search.
+- Scope: `calendar-amqp` `EventFieldConverter`; search document ids of `storage-opensearch` and `MemoryCalendarSearchService`.
+
+## 2026-12-04, [Tech] An ICS parameter value holding a double quote is read back from the form ical4j writes
+
+- Decision: before ical4j parses an ICS, `CalendarUtil.parseIcs` quotes an unquoted parameter value holding the RFC 6868 escape `^'` (as it already quotes one holding a backslash), so `X-A=^'`, which ical4j writes for the value `"`, reads back as `"` instead of failing the parse. An import keeps such a value rather than refusing it.
+- Decided by: agent (PR fixing the twake-qa fuzzing scenario 33 findings), to be confirmed by Benoit Tellier (maintainer).
+- Why: ical4j removes the quotes of a value after decoding its RFC 6868 escapes, also from an unquoted value: the ICS an import wrote, and every later parse of the stored event, failed with a `StringIndexOutOfBoundsException`. Fixing the reading also covers events already stored that way. ical4j still misreads a literal `^'` written as `^^'`; not addressed.
+- Scope: `calendar-api` `ParameterBackslashes`, hence every ICS the side service reads.
+
+## 2026-12-04, [Tech] An offloaded attachment keeps a file name holding double quotes; one ical4j cannot write back is refused
+
+- Decision: the Drive offload of an imported inline ATTACH writes back the X-FILENAME of the uploaded file exactly, double quotes included (the name is quoted before ical4j's `XParameter`, which removes the outer quotes of its value). Before any upload it refuses (`IllegalArgumentException`, the event is a failed import item) a name holding `^'` or `^n`, which ical4j cannot write in a form it reads back.
+- Decided by: agent (PR fixing the twake-qa fuzzing scenario 33 findings), to be confirmed by Benoit Tellier (maintainer).
+- Why: a name `"` failed after its upload, leaving an orphan file in the user's Drive, and a name `"x"` was written back as `x`. Keeping the quote rather than refusing it keeps the import rules aligned with `POST /api/attachments`, which accepts it; the parse fix of the same day reads the `^'` ical4j writes for it.
+- Scope: `calendar-rest-api` `ImportAttachmentOffloader`.
+
+## 2026-12-04, [Tech] A cal-address is read by one parser, the reindexing's, also for live indexing
+
+- Decision: completes "Live search indexing computes each field as the reindexing does" (same day): the live indexing reads an ORGANIZER or ATTENDEE as the reindexing does, through `EventParseUtils#getEmail` applied to the value ical4j gives the property (`new Organizer(text).getValue()`, which URI-encodes what a URI cannot hold). A percent-encoded address (`mailto:x%40example.org`, `mailto:Name%20%3Cx@example.org%3E`) is thus decoded on both paths, and a doubled prefix (`mailto:mailto:x@example.org`) is dropped on both. The percent-decoded fallback tries `MailAddress` before mime4j's `LenientAddressParser`, which truncates an address holding non-ASCII characters.
+- Decided by: agent (PR fixing the twake-qa fuzzing scenario 34 findings), to be confirmed by Benoit Tellier (maintainer).
+- Why: the two parsers disagreed on percent-encoded and doubly prefixed addresses since ISSUE-401, so a participant showed in search only before or only after a reindex. The doubled prefix is not a valid `mailto` URI; real clients send percent-encoded ones (ISSUE-401).
+- Scope: `calendar-amqp` `EventProperty`; `storage-api` `EventParseUtils`.
+
+## 2026-12-04, [Tech] An ICS parameter value starting with `=` is read back from the form ical4j writes
+
+- Decision: completes "An ICS parameter value holding a double quote is read back from the form ical4j writes" (same day): `CalendarUtil.parseIcs` also quotes an unquoted parameter value starting with `=`, so `X-FILENAME==:https://…`, which ical4j writes for the name `=`, reads back as the name `=` and the URI. The offload and the import keep such a name rather than refusing it.
+- Decided by: agent (PR fixing the twake-qa fuzzing scenario 33 findings), to be confirmed by Benoit Tellier (maintainer).
+- Why: ical4j reads that `=` as a separator and loses the rest of the line: the ATTACH of an offloaded file, or of an imported URI, no longer pointed to the file. `=` is a valid parameter character (RFC 5545 SAFE-CHAR), and fixing the reading also covers events already stored that way.
+- Scope: `calendar-api` `ParameterBackslashes`, hence every ICS the side service reads.
+
+## 2026-12-04, [Tech] An FMTTYPE that is not a `type/subtype` media type is kept as written
+
+- Decision: `CalendarUtil.parseIcs` reads an FMTTYPE parameter whose value is not exactly `type/subtype` (`a/b/c`, `//x`, `/`, `E/`, `x`) as a plain parameter holding the value as written (`LenientFmtType`), instead of ical4j's `FmtType`, which keeps the first two parts of the value. A `type/subtype` value is still an `FmtType`. The import stores such a value as written; the Drive offload refuses it as a MIME type before any upload, as it refused other invalid ones. It is written back as ical4j writes an `FmtType`: quoted when it holds `;`, `:` or `,`, and with a `"` written `^'` (RFC 6868), so it is read back as the same single parameter.
+- Decided by: agent (PR fixing the twake-qa fuzzing scenario 33 findings), to be confirmed by Benoit Tellier (maintainer).
+- Why: ical4j rewrote `a/b/c` as `a/b`, so an offloaded file got a content type it did not declare, and `//x` as `/`, which its own parser then fails on: every later read of the stored event failed. Refusing the value instead would have made the events already stored with it unreadable; keeping it changes nothing for sabre, which does not validate FMTTYPE.
+- Scope: `calendar-api` `CalendarUtil`, `LenientFmtType`, hence every ICS the side service reads.
+
+## 2026-12-04, [Tech] A TZID defined by several VTIMEZONEs resolves to the first one
+
+- Decision: when a calendar defines a custom TZID several times, `CalendarUtil.CustomizedTimeZoneRegistry` registers the first definition it accepts and skips the later ones, so every read of the ICS (reindexing, iTIP, alarms, import) and the live indexing (`JCalTimeZones`, which parses the VTIMEZONEs through it) resolve the TZID to that first definition.
+- Decided by: agent (PR fixing the twake-qa fuzzing scenario 34 findings), to be confirmed by Benoit Tellier (maintainer).
+- Why: ical4j keeps every definition under a random internal id and resolves the TZID to whichever its `HashMap` iterates first: the same ICS gave a date one offset or another from one parse to the next, and the live indexing and the reindexing could disagree. The first definition is consistent with the first of a repeated property winning.
+- Scope: `calendar-api` `CalendarUtil.CustomizedTimeZoneRegistry`; `calendar-amqp` `JCalTimeZones`.
+
 ## 2026-12-06, [Tech] The JSON bodies of the authenticated routes are capped at 1 MiB; the DAV proxy drops GET, HEAD and DELETE bodies
 
 - Decision: replaces "The authenticated routes that aggregate their body are left unchanged" in "The DAV proxy authenticates first and streams the request body; the booking route body is capped at 64 KiB" (2026-11-23): every authenticated route reading a JSON body (`/api/configurations` POST, PUT and PATCH, `/api/import`, the calendar, contact and people searches, booking link creation and patch, event token creation) and the common contacts API search read it through `BoundedRequestBody.AUTHENTICATED_JSON` (1 MiB), whether announced by `Content-Length` or counted on a chunked body. Beyond, `CalendarRestApiServer` and `CommonContactsApiServer` answer 413 `PayloadTooLarge`. The configuration routes log the size of a body they cannot parse, not the body. `DavProxy` forwards no body, nor `Content-Length`, for GET, HEAD and DELETE.

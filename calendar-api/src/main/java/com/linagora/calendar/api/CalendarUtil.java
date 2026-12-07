@@ -40,11 +40,13 @@ import java.time.temporal.Temporal;
 import java.time.zone.ZoneRules;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
@@ -61,6 +63,7 @@ import net.fortuna.ical4j.data.ContentHandler;
 import net.fortuna.ical4j.data.ContentHandlerContext;
 import net.fortuna.ical4j.data.DefaultComponentFactorySupplier;
 import net.fortuna.ical4j.data.DefaultContentHandler;
+import net.fortuna.ical4j.data.DefaultParameterFactorySupplier;
 import net.fortuna.ical4j.data.DefaultPropertyFactorySupplier;
 import net.fortuna.ical4j.data.ParserException;
 import net.fortuna.ical4j.data.UnfoldingReader;
@@ -70,6 +73,7 @@ import net.fortuna.ical4j.model.ComponentBuilder;
 import net.fortuna.ical4j.model.ComponentContainer;
 import net.fortuna.ical4j.model.ComponentFactory;
 import net.fortuna.ical4j.model.ComponentList;
+import net.fortuna.ical4j.model.ParameterFactory;
 import net.fortuna.ical4j.model.Property;
 import net.fortuna.ical4j.model.PropertyFactory;
 import net.fortuna.ical4j.model.PropertyList;
@@ -106,6 +110,14 @@ public class CalendarUtil {
         .toList();
 
     /**
+     * The ical4j parameter factories, FMTTYPE being parsed by {@link LenientFmtType}: factories are looked up in order.
+     */
+    private static final List<ParameterFactory<?>> PARAMETER_FACTORIES = Stream.concat(
+            Stream.<ParameterFactory<?>>of(new LenientFmtType.Factory()),
+            new DefaultParameterFactorySupplier().get().stream())
+        .toList();
+
+    /**
      * ical4j allocates a global zone id to each registered VTIMEZONE, out of a JVM wide pool of 1500 ids
      * (`net.fortuna.ical4j.timezone.id.pool.size`) that are only given back once the registry is garbage collected.
      * Parsed calendars reference their registry, thus a burst of parsing between two garbage collections empties the
@@ -122,6 +134,9 @@ public class CalendarUtil {
      * of zones. Custom zones that would exceed what is left of it (sub-daily rules, decades of monthly ones...) are not
      * registered either: their TZID is then handled like any unknown TZID. So are the custom zones beyond the first
      * {@link #MAX_CUSTOM_TIMEZONES} of a calendar, as each takes an id from the JVM wide pool.
+     *
+     * <p>A TZID defined by several VTIMEZONEs resolves to the first one registered: ical4j would keep them all, and
+     * resolve the TZID to one of them depending on the hash of its random internal ids.
      *
      * <p>The cost counts the candidates ical4j visits rather than the transitions it keeps: a yearly BYDAY rule without
      * BYMONTH goes through every month, even when it only keeps one date a year. A candidate takes around 40 microseconds,
@@ -145,6 +160,7 @@ public class CalendarUtil {
 
         private final TimeZoneRegistryImpl delegate = new TimeZoneRegistryImpl();
         private final Map<String, ZoneId> globalZoneIds = new ConcurrentHashMap<>();
+        private final Set<String> registeredTzIds = new HashSet<>();
         private int registeredCount = 0;
         private long remainingExpansionCost = MAX_EXPANSION_COST;
 
@@ -185,6 +201,7 @@ public class CalendarUtil {
         private void registerLeniently(String tzId, Runnable registration) {
             try {
                 registration.run();
+                registeredTzIds.add(tzId);
             } catch (RuntimeException e) {
                 LOGGER.info("Ignoring VTIMEZONE {}: ical4j cannot build its rules", tzId, e);
             }
@@ -192,6 +209,11 @@ public class CalendarUtil {
 
         private boolean shouldRegister(String tzId, VTimeZone vTimeZone) {
             if (isGloballyKnown(tzId)) {
+                return false;
+            }
+            if (registeredTzIds.contains(tzId)) {
+                // ical4j would keep both, and resolve the TZID to either of them at random
+                LOGGER.info("Ignoring VTIMEZONE {}: the calendar already defines it", tzId);
                 return false;
             }
             if (registeredCount >= MAX_CUSTOM_TIMEZONES) {
@@ -399,7 +421,8 @@ public class CalendarUtil {
         ContentHandler contentHandler = new TimeZoneCheckingContentHandler(calendar::set, new CustomizedTimeZoneRegistry(),
             new ContentHandlerContext()
                 .withSuppressInvalidProperties(true)
-                .withPropertyFactorySupplier(CalendarUtil::propertyFactories));
+                .withPropertyFactorySupplier(CalendarUtil::propertyFactories)
+                .withParameterFactorySupplier(() -> PARAMETER_FACTORIES));
         try {
             Reader reader = new UnfoldingReader(new InputStreamReader(new ByteArrayInputStream(withLiteralParameterBackslashes(icsContent)), StandardCharsets.UTF_8));
             CalendarParserFactory.getInstance().get().parse(reader, contentHandler);

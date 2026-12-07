@@ -24,32 +24,28 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.chrono.IsoChronology;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.format.ResolverStyle;
+import java.time.temporal.Temporal;
 import java.time.temporal.TemporalAmount;
 import java.util.Optional;
 import java.util.function.Function;
 
-import jakarta.mail.internet.AddressException;
-
 import org.apache.commons.lang3.Strings;
 import org.apache.james.core.MailAddress;
-import org.apache.james.mime4j.dom.address.Mailbox;
-import org.apache.james.mime4j.field.address.LenientAddressParser;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.base.Preconditions;
+import com.linagora.calendar.storage.event.EventParseUtils;
 import com.linagora.calendar.storage.eventsearch.EventUid;
 
-import net.fortuna.ical4j.model.TimeZone;
 import net.fortuna.ical4j.model.property.Duration;
+import net.fortuna.ical4j.model.property.Organizer;
 
 public class EventProperty {
     private static final Logger LOGGER = LoggerFactory.getLogger(EventProperty.class);
@@ -150,7 +146,6 @@ public class EventProperty {
     }
 
     public static class DateProperty extends EventProperty {
-        private static final ZoneId UTC = ZoneId.of("UTC");
         /**
          * A jCal date-time with or without an offset: parsing it once avoids throwing, for every zoned date-time,
          * the exception of an offset parse before falling back to a local one. An offset wins over the tzid.
@@ -165,35 +160,51 @@ public class EventProperty {
             .withResolverStyle(ResolverStyle.STRICT)
             .withChronology(IsoChronology.INSTANCE);
 
-        private final Instant date;
+        /**
+         * A {@link LocalDate}, an {@link OffsetDateTime}, or a {@link LocalDateTime} read in the zone of the tzid.
+         */
+        private final Temporal date;
 
         public DateProperty(EventProperty base) {
             super(base.name, base.attributes, base.valueType, base.value);
             date = parseDate();
         }
 
-        private Instant parseDate() {
+        private Temporal parseDate() {
             return switch (valueType) {
-                case "date" -> LocalDate.from(DateTimeFormatter.ISO_LOCAL_DATE.parse(value)).atStartOfDay()
-                    .toInstant(ZoneOffset.UTC);
+                case "date" -> LocalDate.from(DateTimeFormatter.ISO_LOCAL_DATE.parse(value));
                 case "date-time" -> switch (DATE_TIME_OPTIONAL_OFFSET.parseBest(value, OffsetDateTime::from, LocalDateTime::from)) {
-                    case OffsetDateTime offsetDateTime -> offsetDateTime.toInstant();
-                    case LocalDateTime localDateTime -> ZonedDateTime.of(localDateTime, tzidZone()).toInstant();
+                    case OffsetDateTime offsetDateTime -> offsetDateTime;
+                    case LocalDateTime localDateTime -> localDateTime;
                     default -> throw new CalendarEventDeserializeException("Invalid date-time: " + value);
                 };
                 default -> throw new CalendarEventDeserializeException("Invalid date format: " + valueType);
             };
         }
 
-        private ZoneId tzidZone() {
-            return Optional.ofNullable(attributes.get("tzid"))
-                .map(JsonNode::asText)
-                .map(text -> TimeZone.getTimeZone(text).toZoneId())
-                .orElse(UTC);
+        /**
+         * The {@link LocalDate}, {@link OffsetDateTime} or {@link LocalDateTime} written.
+         */
+        public Temporal getTemporal() {
+            return date;
         }
 
-        public Instant getDate() {
-            return date;
+        public Optional<String> getTzid() {
+            return Optional.ofNullable(attributes.get("tzid"))
+                .map(JsonNode::asText);
+        }
+
+        /**
+         * The date as the reindexing reads it from the ICS: a date at the start of its day in UTC, a date-time with an
+         * offset at that offset, a local date-time in the zone of its tzid, UTC without tzid.
+         */
+        public ZonedDateTime getDate(JCalTimeZones timeZones) {
+            return switch (date) {
+                case LocalDate localDate -> localDate.atStartOfDay(UTC);
+                case OffsetDateTime offsetDateTime -> offsetDateTime.toZonedDateTime();
+                case LocalDateTime localDateTime -> ZonedDateTime.of(localDateTime, getTzid().map(timeZones::zoneOf).orElse(UTC));
+                default -> throw new IllegalStateException("Unexpected date " + date);
+            };
         }
     }
 
@@ -261,14 +272,35 @@ public class EventProperty {
             "Invalid value type for cal-address property, expected 'cal-address' but got '%s'", valueType);
     }
 
+    /**
+     * The address the indexing reads from the jCal value of an ORGANIZER or ATTENDEE, if any.
+     */
+    public static Optional<MailAddress> mailAddressOf(String calAddress) {
+        try {
+            return Optional.of(calAddressToMailAddress.apply(EventFieldConverter.EventPropertyDeserializer.trimAsIcal4j(calAddress)));
+        } catch (CalendarEventDeserializeException e) {
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * Whether ical4j reads the cal-address, rather than leaving the property out of the parsed ICS.
+     */
+    static boolean isReadByIcal4j(String calAddress) {
+        try {
+            new Organizer(calAddress);
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
     static final Function<String, MailAddress> calAddressToMailAddress = (String calAddress) -> {
         try {
-            return switch (LenientAddressParser.DEFAULT.parseAddress(Strings.CI.remove(calAddress, "mailto:"))) {
-                case Mailbox mailbox -> new MailAddress(mailbox.getAddress());
-                case null, default -> throw new CalendarEventDeserializeException("Unable to parse mail address from calendar address: " + calAddress);
-            };
-        } catch (AddressException e) {
-            throw new CalendarEventDeserializeException("Unable to parse mail address from calendar address", e);
+            // As the reindexing reads it: ical4j makes the text a URI, encoding what a URI cannot hold
+            return EventParseUtils.getEmail(new Organizer(calAddress).getValue());
+        } catch (Exception e) {
+            throw new CalendarEventDeserializeException("Unable to parse mail address from calendar address: " + calAddress, e);
         }
     };
 
