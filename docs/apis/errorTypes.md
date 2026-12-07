@@ -15,3 +15,4 @@ token rather than parsing the human-readable `message` or `details` fields.
 | `ServerError`         | 500    | Unexpected server-side error                   |
 | `InactiveBookingLink`    | 400    | Booking link is inactive                    |
 | `UnavailableBookingSlot` | 422    | Requested booking slot is unavailable       |
+| `DomainNotProvisioned`   | 403    | The domain of the OIDC user is not provisioned in Calendar |

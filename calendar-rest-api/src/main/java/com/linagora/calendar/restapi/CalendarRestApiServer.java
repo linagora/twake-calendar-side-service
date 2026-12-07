@@ -99,6 +99,13 @@ public class CalendarRestApiServer implements Startable  {
                         LOGGER.info("Wrong authentication", e);
                         return response.status(UNAUTHORIZED).send();
                     }
+                    if (e instanceof DomainNotProvisionedException domainNotProvisioned) {
+                        LOGGER.info("Rejected {} {}: {}", request.method(), request.uri(), domainNotProvisioned.getMessage());
+                        return response.status(FORBIDDEN)
+                            .header("Content-Type", "application/json; charset=utf-8")
+                            .sendByteArray(Mono.fromCallable(() -> domainNotProvisioned.asErrorResponse().serializeAsBytes()))
+                            .then();
+                    }
                     if (e instanceof ForbiddenException) {
                         LOGGER.info("Forbidden request {} {}", request.method(), request.uri(), e);
                         return response.status(FORBIDDEN).send();

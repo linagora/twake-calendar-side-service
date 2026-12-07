@@ -30,7 +30,8 @@ public enum ErrorType {
     SERVICE_UNAVAILABLE("ServiceUnavailable"),
     SERVER_ERROR("ServerError"),
     INACTIVE_BOOKING_LINK("InactiveBookingLink"),
-    UNAVAILABLE_BOOKING_SLOT("UnavailableBookingSlot");
+    UNAVAILABLE_BOOKING_SLOT("UnavailableBookingSlot"),
+    DOMAIN_NOT_PROVISIONED("DomainNotProvisioned");
 
     public static ErrorType fromStatus(HttpResponseStatus status) {
         return switch (status.code()) {

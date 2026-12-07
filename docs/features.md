@@ -43,4 +43,18 @@ The following claims are used:
  - `given_name` (may be omitted) to determine the firstname
  - `family_name` (may be omitted) to determine the lastname
 
+Provisioning never creates the domain of the user. When it is not provisioned in Calendar, the request is rejected with
+`403 Forbidden` and the [error type](apis/errorTypes.md) `DomainNotProvisioned`:
+
+```json
+{
+  "error": {
+    "code": 403,
+    "type": "DomainNotProvisioned",
+    "message": "Calendar is not enabled for your domain.",
+    "details": "Domain example.com is not provisioned in Calendar"
+  }
+}
+```
+
 Otherwise, the project exposes a [webadmin endpoint for user registration](apis/webadmin.md#registration-of-a-new-user).

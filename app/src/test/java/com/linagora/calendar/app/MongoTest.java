@@ -27,15 +27,21 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.Optional;
 
 import org.apache.james.core.Domain;
 import org.apache.james.core.Username;
+import org.apache.james.jwt.introspection.IntrospectionEndpoint;
 import org.apache.james.util.Port;
 import org.apache.james.utils.WebAdminGuiceProbe;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.mockserver.integration.ClientAndServer;
+import org.mockserver.model.HttpRequest;
+import org.mockserver.model.HttpResponse;
 
 import com.google.inject.name.Names;
 import com.linagora.calendar.app.modules.CalendarDataProbe;
@@ -53,12 +59,21 @@ class MongoTest {
     public static final String PASSWORD = "secret";
     public static final Username USERNAME = Username.of("btellier@linagora.com");
     private static final String USERINFO_TOKEN_URI_PATH = "/token/introspect";
+    private static final String INTROSPECT_TOKEN_URI_PATH = "/oauth2/introspect";
 
     private static ClientAndServer mockServer = ClientAndServer.startClientAndServer(0);
 
     private static URL getUserInfoTokenEndpoint() {
         try {
             return new URI(String.format("http://127.0.0.1:%s%s", mockServer.getLocalPort(), USERINFO_TOKEN_URI_PATH)).toURL();
+        } catch (Exception e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    private static IntrospectionEndpoint getIntrospectionEndpoint() {
+        try {
+            return new IntrospectionEndpoint(new URI(String.format("http://127.0.0.1:%s%s", mockServer.getLocalPort(), INTROSPECT_TOKEN_URI_PATH)).toURL(), Optional.empty());
         } catch (Exception e) {
             throw new RuntimeException(e);
         }
@@ -76,10 +91,12 @@ class MongoTest {
         .dbChoice(TwakeCalendarConfiguration.DbChoice.MONGODB),
         DavModuleTestHelper.FROM_SABRE_EXTENSION.apply(sabreDavExtension),
         binder -> binder.bind(URL.class).annotatedWith(Names.named("userInfo"))
-            .toProvider(MongoTest::getUserInfoTokenEndpoint));
+            .toProvider(MongoTest::getUserInfoTokenEndpoint),
+        binder -> binder.bind(IntrospectionEndpoint.class).toProvider(MongoTest::getIntrospectionEndpoint));
 
     @BeforeEach
     void setUp(TwakeCalendarGuiceServer server) {
+        mockServer.reset();
         Port port = server.getProbe(WebAdminGuiceProbe.class).getWebAdminPort();
 
         RestAssured.requestSpecification =  new RequestSpecBuilder()
@@ -106,6 +123,45 @@ class MongoTest {
         .then()
             .statusCode(302)
             .header("Location", "https://twcalendar.linagora.com/api/avatars?email=btellier@linagora.com");
+    }
+
+    @Test
+    void oidcAuthenticationShouldBeForbiddenWhenTheDomainIsNotProvisioned(TwakeCalendarGuiceServer server) {
+        targetRestAPI(server);
+        mockOidcProvider("alice@not-provisioned.org");
+
+        String body = given()
+            .header("Authorization", "Bearer oidc_token_of_not_provisioned_domain")
+        .when()
+            .get("/api/themes/anything")
+        .then()
+            .statusCode(403)
+            .extract()
+            .body()
+            .asString();
+
+        assertThatJson(body).isEqualTo("""
+            {
+                "error": {
+                    "code": 403,
+                    "type": "DomainNotProvisioned",
+                    "message": "Calendar is not enabled for your domain.",
+                    "details": "Domain not-provisioned.org is not provisioned in Calendar"
+                }
+            }""");
+    }
+
+    @Test
+    void oidcAuthenticationShouldProvisionUsersOfAProvisionedDomain(TwakeCalendarGuiceServer server) {
+        targetRestAPI(server);
+        mockOidcProvider("alice@linagora.com");
+
+        given()
+            .header("Authorization", "Bearer oidc_token_of_provisioned_domain")
+        .when()
+            .get("/api/themes/anything")
+        .then()
+            .statusCode(200);
     }
 
     @Test
@@ -155,6 +211,30 @@ class MongoTest {
                       "cause" : null
                     }
                     """));
+    }
+
+    private static void mockOidcProvider(String email) {
+        mockServer
+            .when(HttpRequest.request().withPath(USERINFO_TOKEN_URI_PATH))
+            .respond(HttpResponse.response().withStatusCode(200)
+                .withHeader("Content-Type", "application/json")
+                .withBody("""
+                    {
+                        "sub": "alice",
+                        "email": "%s",
+                        "sid": "alice-sid"
+                    }""".formatted(email), StandardCharsets.UTF_8));
+        mockServer
+            .when(HttpRequest.request().withPath(INTROSPECT_TOKEN_URI_PATH))
+            .respond(HttpResponse.response().withStatusCode(200)
+                .withHeader("Content-Type", "application/json")
+                .withBody("""
+                    {
+                        "exp": %d,
+                        "active": true,
+                        "aud": "tcalendar",
+                        "sid": "alice-sid"
+                    }""".formatted(Clock.systemUTC().instant().plus(Duration.ofHours(1)).getEpochSecond()), StandardCharsets.UTF_8));
     }
 
     private static void targetRestAPI(TwakeCalendarGuiceServer server) {
