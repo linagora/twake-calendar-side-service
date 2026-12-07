@@ -20,7 +20,6 @@ package com.linagora.calendar.restapi.routes;
 
 import static com.linagora.calendar.storage.configuration.ConfigurationEntryUtils.EMPTY_CONFIGURATION_ENTRIES;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
@@ -77,7 +76,7 @@ public class UserConfigurationPatchRoute extends CalendarRoute {
 
     @Override
     Mono<Void> handleRequest(HttpServerRequest request, HttpServerResponse response, MailboxSession session) {
-        return request.receive().aggregate().asByteArray()
+        return BoundedRequestBody.AUTHENTICATED_JSON.readNonEmpty(request)
             .switchIfEmpty(Mono.error(new IllegalArgumentException("Invalid request body")))
             .flatMap(bodyAsBytes -> Mono.fromCallable(() -> serializeBodyRequest().apply(bodyAsBytes))
                 .doOnError(e -> LOGGER.error("Failed to deserialize body request. User: {}", session.getUser().asString())))
@@ -106,7 +105,7 @@ public class UserConfigurationPatchRoute extends CalendarRoute {
                 return UserConfigDTO.requireNoNullElement(objectMapper.readValue(body, new TypeReference<>() {
                     }));
             } catch (Exception e) {
-                LOGGER.warn("Failed to deserialize body: {}", new String(body, StandardCharsets.UTF_8));
+                LOGGER.warn("Failed to deserialize body of {} bytes", body.length);
                 throw new IllegalArgumentException("Invalid request body", e);
             }
         };

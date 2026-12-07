@@ -21,6 +21,7 @@ package com.linagora.calendar.restapi;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import javax.net.ssl.SSLException;
 
@@ -40,6 +41,7 @@ import com.linagora.calendar.storage.TechnicalTokenService;
 import io.netty.handler.codec.http.HttpHeaderNames;
 import io.netty.handler.codec.http.HttpHeaderValues;
 import io.netty.handler.codec.http.HttpHeaders;
+import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpStatusClass;
 import io.netty.handler.timeout.ReadTimeoutException;
 import reactor.core.publisher.Mono;
@@ -55,6 +57,8 @@ public class DavProxy extends DavClient {
     public static final Logger LOGGER = LoggerFactory.getLogger(DavProxy.class);
     private static final String USER_AGENT = "twake-calendar-dav-proxy " + HttpClient.USER_AGENT;
     private static final byte[] EMPTY_BODY = new byte[0];
+    // reactor-netty's client buffers the whole body of these methods before sending it: theirs is dropped instead
+    private static final Set<HttpMethod> BODYLESS_METHODS = Set.of(HttpMethod.GET, HttpMethod.HEAD, HttpMethod.DELETE);
     private static final List<String> FORWARDED_HEADERS = List.of("Accept", "Destination", "Depth", "Content-Type",
         "X-Http-Method-Override", "Prefer", "If-Match", "If-None-Match", "If-Modified-Since", "If-Unmodified-Since");
 
@@ -78,12 +82,12 @@ public class DavProxy extends DavClient {
     }
 
     private Mono<Void> proxy(HttpServerRequest request, HttpServerResponse response, Username user) {
-        boolean hasBody = hasBody(request.requestHeaders());
+        boolean hasBody = !BODYLESS_METHODS.contains(request.method()) && hasBody(request.requestHeaders());
         return Mono.from(metricFactory.decoratePublisherWithTimerMetric("davProxy",
                 httpClientWithImpersonation(user)
                     // The request body is streamed once: a retry could not send it again.
                     .disableRetry(hasBody)
-                    .headers(proxiedHeaders -> copyForwardedHeaders(request.requestHeaders(), proxiedHeaders))
+                    .headers(proxiedHeaders -> copyForwardedHeaders(request.requestHeaders(), proxiedHeaders, hasBody))
                     .request(request.method())
                     .uri(request.uri().substring(4)) // remove /dav
                     .send((req, out) -> sendBody(request, out, hasBody))
@@ -93,9 +97,11 @@ public class DavProxy extends DavClient {
             .onErrorMap(DavProxy::asProxyError);
     }
 
-    private static void copyForwardedHeaders(HttpHeaders entries, HttpHeaders proxiedHeaders) {
+    private static void copyForwardedHeaders(HttpHeaders entries, HttpHeaders proxiedHeaders, boolean hasBody) {
         Optional.ofNullable(entries.get("X-Forwarded-For", null)).ifPresent(value -> proxiedHeaders.set("X-Forwarded-For", value));
-        Optional.ofNullable(entries.get(HttpHeaderNames.CONTENT_LENGTH, null)).ifPresent(value -> proxiedHeaders.set(HttpHeaderNames.CONTENT_LENGTH, value));
+        Optional.ofNullable(entries.get(HttpHeaderNames.CONTENT_LENGTH, null))
+            .filter(any -> hasBody)
+            .ifPresent(value -> proxiedHeaders.set(HttpHeaderNames.CONTENT_LENGTH, value));
         FORWARDED_HEADERS.forEach(header -> Optional.ofNullable(entries.get(header, null))
             .ifPresent(value -> proxiedHeaders.add(header, value)));
     }

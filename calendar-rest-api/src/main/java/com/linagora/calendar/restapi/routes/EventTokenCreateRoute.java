@@ -106,7 +106,7 @@ public class EventTokenCreateRoute extends CalendarRoute {
         CalendarURL calendarURL = calendarURL(request);
         String eventId = eventId(request);
 
-        return request.receive().aggregate().asByteArray()
+        return BoundedRequestBody.AUTHENTICATED_JSON.readNonEmpty(request)
             .switchIfEmpty(Mono.error(() -> new IllegalArgumentException("Request body must not be empty")))
             .map(this::parseRequest)
             .flatMap(creationRequest -> sharing.assertMayCreate(session.getUser(), calendarURL, eventId, creationRequest.right())

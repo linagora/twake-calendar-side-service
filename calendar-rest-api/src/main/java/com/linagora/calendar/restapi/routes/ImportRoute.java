@@ -20,6 +20,7 @@ package com.linagora.calendar.restapi.routes;
 
 import static com.linagora.calendar.restapi.RestApiConstants.JSON_HEADER;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Map;
@@ -125,7 +126,8 @@ public class ImportRoute extends CalendarRoute {
 
     @Override
     Mono<Void> handleRequest(HttpServerRequest request, HttpServerResponse response, MailboxSession session) {
-        return request.receive().aggregate().asInputStream()
+        return BoundedRequestBody.AUTHENTICATED_JSON.readNonEmpty(request)
+            .<InputStream>map(ByteArrayInputStream::new)
             .switchIfEmpty(Mono.error(new IllegalArgumentException("Request body must not be empty")))
             .map(this::parseRequest)
             .flatMap(importRequest -> handleImport(importRequest, session))

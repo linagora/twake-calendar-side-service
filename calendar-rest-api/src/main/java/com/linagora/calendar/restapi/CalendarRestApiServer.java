@@ -23,15 +23,16 @@ import static io.netty.handler.codec.http.HttpResponseStatus.FORBIDDEN;
 import static io.netty.handler.codec.http.HttpResponseStatus.GATEWAY_TIMEOUT;
 import static io.netty.handler.codec.http.HttpResponseStatus.INTERNAL_SERVER_ERROR;
 import static io.netty.handler.codec.http.HttpResponseStatus.NOT_FOUND;
+import static io.netty.handler.codec.http.HttpResponseStatus.REQUEST_ENTITY_TOO_LARGE;
 import static io.netty.handler.codec.http.HttpResponseStatus.SERVICE_UNAVAILABLE;
 import static io.netty.handler.codec.http.HttpResponseStatus.UNAUTHORIZED;
 import static reactor.netty.Metrics.HTTP_CLIENT_PREFIX;
+import static reactor.netty.Metrics.HTTP_SERVER_PREFIX;
 import static reactor.netty.Metrics.URI;
 
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import jakarta.annotation.PreDestroy;
@@ -44,6 +45,9 @@ import org.apache.james.lifecycle.api.Startable;
 import org.apache.james.util.Port;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+
+import com.linagora.calendar.restapi.routes.BoundedRequestBody.PayloadTooLargeException;
+import com.linagora.calendar.restapi.routes.ErrorResponseHandler;
 
 import io.micrometer.core.instrument.Metrics;
 import io.micrometer.core.instrument.config.MeterFilter;
@@ -87,6 +91,10 @@ public class CalendarRestApiServer implements Startable  {
                             .sendByteArray(Mono.fromCallable(() -> ErrorResponse.of(illegalArgumentException).serializeAsBytes()))
                             .then();
                     }
+                    if (e instanceof PayloadTooLargeException payloadTooLargeException) {
+                        LOGGER.info("Request body too large {} {}", request.method(), request.uri());
+                        return ErrorResponseHandler.handle(response, REQUEST_ENTITY_TOO_LARGE, payloadTooLargeException);
+                    }
                     if (e instanceof UnauthorizedException) {
                         LOGGER.info("Wrong authentication", e);
                         return response.status(UNAUTHORIZED).send();
@@ -116,7 +124,7 @@ public class CalendarRestApiServer implements Startable  {
                     return response.status(INTERNAL_SERVER_ERROR).send();
                 }))
             .wiretap(wireTapEnabled())
-            .metrics(REACTOR_NETTY_METRICS_ENABLE, Function.identity())
+            .metrics(REACTOR_NETTY_METRICS_ENABLE, new RouteTemplateUriTag(routes))
             .bindNow());
 
         if (REACTOR_NETTY_METRICS_ENABLE) {
@@ -154,8 +162,10 @@ public class CalendarRestApiServer implements Startable  {
     }
 
     private void configureReactorNettyMetrics() {
+        // The server meters are tagged with route templates (RouteTemplateUriTag): the cap is a backstop should a template ever not bound them
         Metrics.globalRegistry
             .config()
+            .meterFilter(MeterFilter.maximumAllowableTags(HTTP_SERVER_PREFIX, URI, REACTOR_NETTY_METRICS_MAX_URI_TAGS, MeterFilter.deny()))
             .meterFilter(MeterFilter.maximumAllowableTags(HTTP_CLIENT_PREFIX, URI, REACTOR_NETTY_METRICS_MAX_URI_TAGS, MeterFilter.deny()));
     }
 

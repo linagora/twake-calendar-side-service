@@ -214,14 +214,34 @@ class DavProxyTest {
         assertThat(statusLine).startsWith("HTTP/1.1 401");
     }
 
-    /**
-     * Sends the headers and the first bytes of a PUT whose body never ends, then reads the status line.
-     */
+    @Test
+    void chunkedDeleteBodyShouldNotBeWaitedFor() throws Exception {
+        String statusLine = sendRequestStart(proxyServer, "DELETE /dav/echo/bob/1.ics",
+            "Transfer-Encoding: chunked", "400\r\n" + "x".repeat(1024) + "\r\n");
+
+        assertThat(statusLine).startsWith("HTTP/1.1 201");
+    }
+
+    @Test
+    void getBodyShouldNotBeWaitedFor() throws Exception {
+        String statusLine = sendRequestStart(proxyServer, "GET /dav/echo/bob/1.ics",
+            "Content-Length: 10000000000", "x".repeat(1024));
+
+        assertThat(statusLine).startsWith("HTTP/1.1 201");
+    }
+
     private String sendUnauthenticatedPutStart(String bodyFramingHeader, String bodyStart) throws Exception {
-        try (Socket socket = new Socket("127.0.0.1", unauthenticatedProxyServer.port())) {
+        return sendRequestStart(unauthenticatedProxyServer, "PUT /dav/calendars/bob/events/1.ics", bodyFramingHeader, bodyStart);
+    }
+
+    /**
+     * Sends the headers and the first bytes of a request whose body never ends, then reads the status line.
+     */
+    private String sendRequestStart(DisposableServer server, String requestLine, String bodyFramingHeader, String bodyStart) throws Exception {
+        try (Socket socket = new Socket("127.0.0.1", server.port())) {
             socket.setSoTimeout((int) UNAUTHENTICATED_ANSWER_TIMEOUT.toMillis());
             OutputStream output = socket.getOutputStream();
-            output.write(("PUT /dav/calendars/bob/events/1.ics HTTP/1.1\r\n"
+            output.write((requestLine + " HTTP/1.1\r\n"
                 + "Host: 127.0.0.1\r\n"
                 + bodyFramingHeader + "\r\n"
                 + "\r\n"

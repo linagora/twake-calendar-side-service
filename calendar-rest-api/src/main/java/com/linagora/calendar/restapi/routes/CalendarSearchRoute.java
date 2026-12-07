@@ -20,6 +20,7 @@ package com.linagora.calendar.restapi.routes;
 
 import static java.time.format.DateTimeFormatter.ISO_INSTANT;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -268,7 +269,8 @@ public class CalendarSearchRoute extends CalendarRoute {
         int limit = extractLimit(queryStringDecoder);
         int offset = extractOffset(queryStringDecoder);
 
-        return request.receive().aggregate().asString()
+        return BoundedRequestBody.AUTHENTICATED_JSON.readNonEmpty(request)
+            .map(body -> new String(body, StandardCharsets.UTF_8))
             .filter(StringUtils::isNotBlank)
             .flatMap(this::parseSearchRequest)
             .switchIfEmpty(Mono.error(() -> new IllegalArgumentException(MISSING_BODY_MESSAGE)))

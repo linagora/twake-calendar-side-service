@@ -21,6 +21,7 @@ package com.linagora.calendar.commoncontacts.api;
 import static io.netty.handler.codec.http.HttpResponseStatus.BAD_REQUEST;
 import static io.netty.handler.codec.http.HttpResponseStatus.INTERNAL_SERVER_ERROR;
 import static io.netty.handler.codec.http.HttpResponseStatus.NOT_FOUND;
+import static io.netty.handler.codec.http.HttpResponseStatus.REQUEST_ENTITY_TOO_LARGE;
 import static io.netty.handler.codec.http.HttpResponseStatus.UNAUTHORIZED;
 
 import java.util.Optional;
@@ -34,6 +35,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.linagora.calendar.restapi.ErrorResponse;
+import com.linagora.calendar.restapi.routes.BoundedRequestBody.PayloadTooLargeException;
+import com.linagora.calendar.restapi.routes.ErrorResponseHandler;
 
 import io.netty.handler.codec.http.HttpHeaderNames;
 import reactor.core.publisher.Mono;
@@ -98,6 +101,10 @@ public class CommonContactsApiServer implements Startable {
                 .header(HttpHeaderNames.CONTENT_TYPE, "application/json; charset=utf-8")
                 .sendByteArray(Mono.fromCallable(() -> ErrorResponse.of(illegalArgumentException).serializeAsBytes()))
                 .then();
+        }
+        if (e instanceof PayloadTooLargeException payloadTooLargeException) {
+            LOGGER.info("Request body too large {} {}", request.method(), request.uri());
+            return ErrorResponseHandler.handle(response, REQUEST_ENTITY_TOO_LARGE, payloadTooLargeException);
         }
         LOGGER.error("Unexpected error on {} {}", request.method(), request.uri(), e);
         return response.status(INTERNAL_SERVER_ERROR).send();

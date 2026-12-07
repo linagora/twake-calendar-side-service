@@ -52,6 +52,8 @@ import reactor.core.publisher.Mono;
 
 public class CommonContactEventConverter {
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final String JSPROP = "JSPROP";
+    private static final String JSPTR = "JSPTR";
 
     private final AudienceResolver audienceResolver;
 
@@ -100,6 +102,7 @@ public class CommonContactEventConverter {
         try {
             VCard vCard = parseVCard(cardData);
             removeTextDates(vCard);
+            removeJSPropsShadowingMembers(vCard);
             ReadCard readCard = readVCard(vCard);
             Card card = readCard.card();
             restoreFormattedName(card, vCard);
@@ -129,6 +132,23 @@ public class CommonContactEventConverter {
             .filter(property -> property.getText() != null)
             .toList()
             .forEach(vCard::removeProperty);
+    }
+
+    // jscontact-tools turns a JSPROP into an extension named after its JSPTR without checking it against the members
+    // of the object: JSPTR=uid would serialize a second "uid" key, which the payload would read instead of the real one.
+    // Only vendor-prefixed names (RFC 9553 section 1.8.1), which no member has, are kept.
+    private void removeJSPropsShadowingMembers(VCard vCard) {
+        vCard.getExtendedProperties(JSPROP).stream()
+            .filter(property -> !isVendorExtension(property.getParameter(JSPTR)))
+            .toList()
+            .forEach(vCard::removeProperty);
+    }
+
+    private boolean isVendorExtension(String jsonPointer) {
+        return Optional.ofNullable(jsonPointer)
+            .map(pointer -> StringUtils.substringAfterLast("/" + pointer, "/"))
+            .filter(name -> name.contains(":"))
+            .isPresent();
     }
 
     // The converter cannot read text parameters of most extension properties: these are carried over by hand instead
