@@ -380,3 +380,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: vttranlina, [issue #1711](https://github.com/linagora/twake-calendar-side-service/issues/1711); error body in the existing `ErrorResponse` envelope (rather than the flat object of the issue) and no `503` chosen by agent (PR for #1711), to be confirmed by vttranlina
 - Why: a generic `500`, repeated at each request, neither told the client that Calendar is unavailable for its domain nor told operators it was not an infrastructure failure.
 - Scope: calendar-rest-api `OidcEndpointsInfoResolver`, `CalendarRestApiServer`, `DomainNotProvisionedException`, `ErrorType`; `docs/apis/errorTypes.md`, `docs/features.md`.
+
+## 2026-12-07, [Tech] The alarm consumer skips calendar objects without VEVENT
+
+- Decision: `EventAlarmHandler` returns without doing anything, logging at debug level, when the object of a create, update or delete message has no VEVENT (e.g. a VTODO), before looking up its owner, fetching it from DAV or touching alarm records. A VEVENT without UID still logs the "Event UID not found" error.
+- Decided by: vttranlina, [issue #1709](https://github.com/linagora/twake-calendar-side-service/issues/1709); skipping at the message level (create, update and delete alike) chosen by agent (PR for #1709), to be confirmed by vttranlina
+- Why: only VEVENT alarms are scheduled (`AlarmInstantFactory`), so such an object has no alarm record; its update looked one up by a VEVENT UID it does not have and logged a misleading error, and its delete failed the message.
+- Scope: calendar-amqp `EventAlarmHandler`, `CalendarAlarmMessageDTO`. Same rule as the indexer (`EventIndexerConsumer`).

@@ -56,4 +56,11 @@ public record CalendarAlarmMessageDTO(@JsonProperty("eventPath") String eventPat
     public boolean hasVALARMComponent() {
         return hasVALARMComponent(calendarEvent);
     }
+
+    /**
+     * Calendar objects may carry no VEVENT at all (e.g. a VTODO): no alarm is scheduled for them.
+     */
+    public boolean hasVEvent() {
+        return !EventFieldConverter.extractVEventProperties(calendarEvent).isEmpty();
+    }
 }
