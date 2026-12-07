@@ -98,6 +98,20 @@ public class CalendarAlarmMessageDTOTest {
         assertThat(message(json).hasVEvent()).isFalse();
     }
 
+    @Test
+    void hasVEventShouldBeTrueWhenAVEventPropertyIsUnparseable() throws Exception {
+        String json = """
+            ["vcalendar", [],
+              [["vevent",
+                [["uid", {}, "text", "abc"],
+                 ["dtstart", {}, "date-time", "not-a-date"]],
+                []
+              ]]
+            ]
+            """;
+        assertThat(message(json).hasVEvent()).isTrue();
+    }
+
     private CalendarAlarmMessageDTO message(String json) throws Exception {
         return new CalendarAlarmMessageDTO("/calendars/abc/abc/event.ics", mapper.readTree(json), Optional.empty(), false);
     }

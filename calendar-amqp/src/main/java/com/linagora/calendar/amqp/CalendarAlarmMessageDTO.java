@@ -32,6 +32,10 @@ public record CalendarAlarmMessageDTO(@JsonProperty("eventPath") String eventPat
                                       @JsonProperty("rawEvent") Optional<String> rawEvent,
                                       @JsonProperty("import") boolean isImport) {
 
+    private static final int VCALENDAR_COMPONENTS_INDEX = 2;
+    private static final int COMPONENT_NAME_INDEX = 0;
+    private static final String VEVENT = "vevent";
+
     public static boolean hasVALARMComponent(JsonNode node) {
         if (node == null) {
             return false;
@@ -59,8 +63,10 @@ public record CalendarAlarmMessageDTO(@JsonProperty("eventPath") String eventPat
 
     /**
      * Calendar objects may carry no VEVENT at all (e.g. a VTODO): no alarm is scheduled for them.
+     * Only looks at the component names: deserializing the VEVENT properties could fail on an unrelated one (DTSTART...).
      */
     public boolean hasVEvent() {
-        return !EventFieldConverter.extractVEventProperties(calendarEvent).isEmpty();
+        return Streams.stream(calendarEvent.path(VCALENDAR_COMPONENTS_INDEX))
+            .anyMatch(component -> VEVENT.equalsIgnoreCase(component.path(COMPONENT_NAME_INDEX).asText()));
     }
 }
