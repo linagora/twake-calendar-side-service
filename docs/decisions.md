@@ -478,3 +478,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, [issue #1705](https://github.com/linagora/twake-calendar-side-service/issues/1705); fixing at the `JwtVerifier` source rather than only in its callers chosen by agent (PR for #1705), to be confirmed by chibenwa
 - Why: every current caller already replaces the message, but the verifier is shared and handles tokens from public routes; a new caller logging it as is would let anyone write line breaks and terminal escapes into the log, and leak a bearer token.
 - Scope: `calendar-api` `JwtVerifier`.
+
+## 2026-12-08, [Product] Importing into the domain address book creates it when it is missing
+
+- Decision: `POST /domains/{domain}/addressbooks/dab?action=import` creates the `dab` address book of the domain when Sabre does not list it (`CardDavClient.createDomainAddressBook`, technical token of the domain: `dav:acl` `{DAV:}read` for the domain members, `type` `group`, `state` `enabled`; an "already exists" answer counts as success) instead of answering `404 Address book does not exist`. The body is parsed first, so an import holding no contact answers 400 without creating it. Any other missing address book id still answers 404; export, count, clear and `copyfrom` still require `dab` to exist.
+- Decided by: Benoit Tellier (maintainer), 2026-12-08 session (import into `dab` of mintshelter.twake-demo.app answered 404); ACL and properties copied from the test helper by agent, to be confirmed by Benoit Tellier.
+- Why: esn-sabre provisions only the `contacts` and `collected` address books (`Esn::ensureDefaultAddressBooks`) and the side service never created `dab`, so on a domain without one the documented import route could never succeed short of a hand-made call to Sabre with the technical token.
+- Scope: `calendar-dav` `CardDavClient`; `calendar-webadmin` `DomainAddressBookRoutes`; `docs/apis/webadmin.md`.

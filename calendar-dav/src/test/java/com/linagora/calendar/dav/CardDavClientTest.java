@@ -314,6 +314,24 @@ public class CardDavClientTest {
     }
 
     @Test
+    void createDomainAddressBookShouldCreateTheDomainAddressBook() {
+        OpenPaaSDomain domain = mongoDBOpenPaaSDomainDAO.add(Domain.of("new-domain" + UUID.randomUUID() + ".tld")).block();
+
+        testee.createDomainAddressBook(domain.id()).block();
+
+        assertThat(testee.domainAddressBookExists(domain.id(), CardDavClient.DOMAIN_ADDRESS_BOOK_ID).block()).isTrue();
+    }
+
+    @Test
+    void createDomainAddressBookShouldSucceedWhenItAlreadyExists() {
+        OpenPaaSDomain domain = mongoDBOpenPaaSDomainDAO.add(Domain.of("new-domain" + UUID.randomUUID() + ".tld")).block();
+        testee.createDomainAddressBook(domain.id()).block();
+
+        assertThatCode(() -> testee.createDomainAddressBook(domain.id()).block()).doesNotThrowAnyException();
+        assertThat(testee.domainAddressBookExists(domain.id(), CardDavClient.DOMAIN_ADDRESS_BOOK_ID).block()).isTrue();
+    }
+
+    @Test
     void countDomainContactsShouldReturnEmptyWhenAddressBookDoesNotExist() {
         OpenPaaSDomain domain = mongoDBOpenPaaSDomainDAO.add(Domain.of("new-domain" + UUID.randomUUID() + ".tld")).block();
 

@@ -151,6 +151,7 @@ public class CardDavClient extends DavClient {
 
     public static final String LIMIT_PARAM = "limit";
     public static final String DOMAIN_MEMBERS_ADDRESS_BOOK_ID = "domain-members";
+    public static final String DOMAIN_ADDRESS_BOOK_ID = "dab";
 
     private static final String ADDRESS_BOOK_LIST_URI_TEMPLATE = "/addressbooks/%s?contactsCount=true&inviteStatus=2&personal=true&shared=true&subscribed=true";
     private static final String NUMBER_OF_CONTACTS_PROPERTY = "numberOfContacts";
@@ -185,6 +186,17 @@ public class CardDavClient extends DavClient {
 
     private static final String CONTENT_TYPE_VCARD = "application/vcard";
     private static final String CONTENT_TYPE_VCARD_JSON = "application/vcard+json";
+    private static final byte[] CREATE_DOMAIN_ADDRESS_BOOK_PAYLOAD = """
+        {
+            "id": "%s",
+            "dav:name": "Domain address book",
+            "carddav:description": "Domain address book",
+            "dav:acl": [ "{DAV:}read" ],
+            "type": "group",
+            "state": "enabled"
+        }
+        """.formatted(DOMAIN_ADDRESS_BOOK_ID).getBytes(StandardCharsets.UTF_8);
+    private static final String ADDRESS_BOOK_ALREADY_EXISTS = "The resource you tried to create already exists";
     private static final String CREATE_DOMAIN_MEMBERS_ADDRESS_BOOK_PAYLOAD = """
         {
             "id": "%s",
@@ -392,6 +404,30 @@ public class CardDavClient extends DavClient {
                     .switchIfEmpty(Mono.empty())
                     .flatMap(errorBody -> Mono.error(new DavClientException("Failed to create `domain-members` address book for domain %s: %s".formatted(domainId.value(), errorBody))));
             })
+            .then();
+    }
+
+    /**
+     * Creates the {@code dab} domain address book, readable by the members of the domain.
+     * Succeeds when it already exists, so concurrent creations do not fail.
+     */
+    public Mono<Void> createDomainAddressBook(OpenPaaSId domainId) {
+        return httpClientWithTechnicalToken(domainId)
+            .flatMap(httpClient -> httpClient.headers(headers ->
+                    headers.add(HttpHeaderNames.CONTENT_TYPE, HttpHeaderValues.APPLICATION_JSON)
+                        .add(HttpHeaderNames.ACCEPT, HttpHeaderValues.APPLICATION_JSON))
+                .post()
+                .uri("/addressbooks/%s".formatted(domainId.value()))
+                .send(Mono.fromCallable(() -> Unpooled.wrappedBuffer(CREATE_DOMAIN_ADDRESS_BOOK_PAYLOAD)))
+                .responseSingle((response, byteBufMono) -> {
+                    if (response.status().code() == HttpStatus.SC_CREATED) {
+                        return Mono.empty();
+                    }
+                    return responseBodyAsString(byteBufMono)
+                        .filter(errorBody -> !Strings.CS.contains(errorBody, ADDRESS_BOOK_ALREADY_EXISTS))
+                        .flatMap(errorBody -> Mono.error(new DavResponseException(response.status().code(),
+                            "creating the `%s` address book for domain %s".formatted(DOMAIN_ADDRESS_BOOK_ID, domainId.value()), errorBody)));
+                }))
             .then();
     }
 
