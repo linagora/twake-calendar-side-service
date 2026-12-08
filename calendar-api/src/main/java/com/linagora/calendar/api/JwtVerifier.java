@@ -36,6 +36,8 @@ import io.jsonwebtoken.Jwts;
 
 public class JwtVerifier {
 
+    public static final String INVALID_JWT_MESSAGE = "Invalid JWT token";
+
     public static JwtVerifier create(JwtConfiguration jwtConfiguration) {
         PublicKeyProvider publicKeyProvider = new DefaultPublicKeyProvider(jwtConfiguration, new PublicKeyReader());
         return new JwtVerifier(publicKeyProvider);
@@ -56,11 +58,13 @@ public class JwtVerifier {
             .build();
     }
 
+    // The token is a bearer credential coming from public routes, which anyone can fill with line breaks or terminal
+    // escapes: the failure message must not carry it, as callers may log it.
     public Claims verify(String jwt) {
         return jwtParsers.stream()
             .flatMap(jwtParser -> verifyWithParsers(jwtParser, jwt).stream())
             .findFirst()
-            .orElseThrow(() -> new JwtException("Invalid JWT token " + jwt));
+            .orElseThrow(() -> new JwtException(INVALID_JWT_MESSAGE));
     }
 
     private Optional<Claims> verifyWithParsers(JwtParser jwtParser, String jwt) {

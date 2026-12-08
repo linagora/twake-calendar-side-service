@@ -471,3 +471,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: vttranlina, [issue #1713](https://github.com/linagora/twake-calendar-side-service/issues/1713); authenticating in `CalendarTicketRoutes` rather than changing tmail-backend chosen by agent (PR for #1713), to be confirmed by vttranlina
 - Why: `TicketRoutes` turns every unknown error into a `500` before it reaches the shared handler, so the frontend could not get a ticket to open the WebSocket and operators saw an unexpected error for each attempt.
 - Scope: calendar-rest-api `CalendarTicketRoutes`.
+
+## 2026-12-08, [Tech] `JwtVerifier` never puts the token in its failure message
+
+- Decision: extends the 2026-11-26 decision "A token verification error never carries the token nor the JWT library message" to the shared `JwtVerifier`: a token that no configured key verifies fails with the fixed message `Invalid JWT token` (`JwtVerifier.INVALID_JWT_MESSAGE`), without the token and without a cause. The technical token path (`TechnicalTokenService`, fixed in 13cfed83) is unchanged. The upstream java-jwt behaviour (decoded header or payload copied into `JWTDecodeException`) is not patched here; the console log pattern is left unchanged.
+- Decided by: chibenwa, [issue #1705](https://github.com/linagora/twake-calendar-side-service/issues/1705); fixing at the `JwtVerifier` source rather than only in its callers chosen by agent (PR for #1705), to be confirmed by chibenwa
+- Why: every current caller already replaces the message, but the verifier is shared and handles tokens from public routes; a new caller logging it as is would let anyone write line breaks and terminal escapes into the log, and leak a bearer token.
+- Scope: `calendar-api` `JwtVerifier`.
