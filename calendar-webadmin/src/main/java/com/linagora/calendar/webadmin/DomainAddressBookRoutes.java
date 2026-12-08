@@ -179,8 +179,8 @@ public class DomainAddressBookRoutes implements Routes {
 
     private String importAddressBook(Request request, Response response) throws Exception {
         OpenPaaSDomain domain = retrieveDomain(request);
-        AddressBookURL addressBookURL = retrieveImportableAddressBook(request, domain);
         List<ContactToImport> contacts = parseContacts(request);
+        AddressBookURL addressBookURL = retrieveImportableAddressBook(request, domain);
 
         TaskId taskId = taskManager.submit(new DomainAddressBookImportTask(addressBookImportService, domain, addressBookURL, contacts));
         return createdTaskResponse(response, taskId);
@@ -228,7 +228,18 @@ public class DomainAddressBookRoutes implements Routes {
         }
     }
 
+    /**
+     * Neither Sabre nor the side service provisions the {@code dab} domain address book, hence an import
+     * into it creates it when it is missing. Other address books must exist.
+     */
     private AddressBookURL retrieveImportableAddressBook(Request request, OpenPaaSDomain domain) {
+        if (CardDavClient.DOMAIN_ADDRESS_BOOK_ID.equals(request.params(ADDRESSBOOK_ID_PARAM))) {
+            boolean exists = wrapDavErrors(() -> cardDavClient.domainAddressBookExists(domain.id(), CardDavClient.DOMAIN_ADDRESS_BOOK_ID).block());
+            if (!exists) {
+                wrapDavErrors(() -> cardDavClient.createDomainAddressBook(domain.id()).block());
+            }
+            return new AddressBookURL(domain.id(), CardDavClient.DOMAIN_ADDRESS_BOOK_ID);
+        }
         return retrieveWritableAddressBook(request, domain, "import into");
     }
 

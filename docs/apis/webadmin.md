@@ -1647,7 +1647,8 @@ Contacts are stored under their UID - a random one is generated for those carryi
 an exported address book updates its contacts rather than duplicating them.
 
 The `domain-members` address book is fed by the LDAP synchronization of the domain members, hence imports into it
-are rejected. Import is supported solely by the `dab` Domain Address Book.
+are rejected. Import is supported solely by the `dab` Domain Address Book. Neither Sabre nor the side service creates
+`dab` with the domain, hence the import creates it, readable by the members of the domain, when it is missing.
 
 This triggers a task, and returns its identifier:
 
@@ -1674,7 +1675,7 @@ The task details are available on `GET /tasks/{taskId}`:
 **Status codes**:
 - `201`: the import task was created
 - `400`: the domain is invalid, the body holds no contact to import, or the address book is `domain-members`
-- `404`: the domain or the address book does not exist
+- `404`: the domain does not exist, or the address book does not exist and is not `dab`
 - `500`: error while calling the DAV server
 
 ### Copying the users of another domain into a domain address book

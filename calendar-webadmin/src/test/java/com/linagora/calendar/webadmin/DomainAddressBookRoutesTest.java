@@ -488,6 +488,31 @@ public class DomainAddressBookRoutesTest {
     }
 
     @Test
+    void importShouldCreateTheDomainAddressBookWhenMissing() {
+        awaitTask(importAddressBook(DOMAIN_ADDRESS_BOOK, vcard("imported-1") + vcard("imported-2")));
+
+        assertThat(exportAddressBook(DOMAIN_ADDRESS_BOOK))
+            .contains("imported-1@example.com", "imported-2@example.com");
+    }
+
+    @Test
+    void importShouldNotCreateTheDomainAddressBookWhenNoContactToImport() {
+        given()
+            .queryParam("action", "import")
+            .body("not a vCard")
+        .when()
+            .post("/domains/{domain}/addressbooks/{addressBookId}", domain.domain().asString(), DOMAIN_ADDRESS_BOOK)
+        .then()
+            .statusCode(400);
+
+        given()
+        .when()
+            .get("/domains/{domain}/addressbooks/{addressBookId}/contactCount", domain.domain().asString(), DOMAIN_ADDRESS_BOOK)
+        .then()
+            .statusCode(404);
+    }
+
+    @Test
     void importShouldReturn404WhenDomainDoesNotExist() {
         given()
             .queryParam("action", "import")
