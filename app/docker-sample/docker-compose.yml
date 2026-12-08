@@ -20,7 +20,7 @@ services:
 
   tcalendar-side-service:
 #    image: linagora/twake-calendar-side-service:latest
-    image: linagora/twake-calendar-side-service:2.6.0
+    image: linagora/twake-calendar-side-service:2.6.1
     container_name: tcalendar-side-service.linagora.local
     depends_on:
       - mongo
