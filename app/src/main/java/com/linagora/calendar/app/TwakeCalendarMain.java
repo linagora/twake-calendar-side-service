@@ -34,6 +34,7 @@ import org.apache.james.events.RetryBackoffConfiguration;
 import org.apache.james.events.delivery.EventDelivery;
 import org.apache.james.events.delivery.InVmEventDelivery;
 import org.apache.james.json.DTOConverter;
+import org.apache.james.mailbox.DelegatedSendAs;
 import org.apache.james.modules.mailbox.OpenSearchMailboxConfigurationModule;
 import org.apache.james.modules.server.DNSServiceModule;
 import org.apache.james.modules.server.NoJwtModule;
@@ -60,6 +61,7 @@ import com.google.inject.Scopes;
 import com.google.inject.TypeLiteral;
 import com.google.inject.multibindings.MapBinder;
 import com.google.inject.multibindings.Multibinder;
+import com.google.inject.multibindings.OptionalBinder;
 import com.google.inject.name.Names;
 import com.google.inject.util.Modules;
 import com.linagora.calendar.amqp.CalendarAmqpModule;
@@ -116,6 +118,8 @@ public class TwakeCalendarMain {
         binder -> Multibinder.newSetBinder(binder, Routes.class).addBinding().to(MetricsRoutes.class),
         binder -> Multibinder.newSetBinder(binder, Routes.class).addBinding().to(DomainsRoutes.class),
         binder -> Multibinder.newSetBinder(binder, Routes.class).addBinding().to(UserRoutes.class),
+        // UserRoutes needs this optional binding: James declares it in DataRoutesModules, which is not used here
+        binder -> OptionalBinder.newOptionalBinder(binder, DelegatedSendAs.class),
         binder -> {
             Multibinder<DeleteUserDataTaskStep> multibinder = Multibinder.newSetBinder(binder, DeleteUserDataTaskStep.class);
             multibinder.addBinding().to(OpenPaaSUserDeletionTaskStep.class);
