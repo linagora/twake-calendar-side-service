@@ -581,27 +581,10 @@ Will return:
 
 Used by SPAs for auto-complete.
 
-Experimental: the optional `addressBookUrls` field restricts the contacts to the given address books:
+Experimental: the `people.search.contact.engine` configuration property (see `docs/configuration/configuration.md`) selects where the contacts come from, for every request; the request body does not change:
 
-```
-POST /api/people/search
-{
-  "q": "carol",
-  "objectTypes": ["contact"],
-  "limit": 10,
-  "addressBookUrls": [
-    "/addressbooks/alice-id/contacts",
-    "/addressbooks/domain-id/dab"
-  ]
-}
-```
-
-- Each entry is a relative address book path `/addressbooks/{baseId}/{bookId}`, at most 64 entries. Absolute URLs, contact paths, `null` entries and a `null` or non-array value answer 400.
-- Omitted: the contact search is unchanged.
-- Empty array: no contact is returned.
-- Otherwise contacts come only from the requested address books the caller may read (personal, shared, subscribed or domain address books, as esn-sabre decides for the caller); a shared or subscribed mirror is searched through its source. Unreadable books are ignored; when none is readable no contact is returned.
-- Only contacts are filtered: other object types are searched as usual. Naming object types that exclude `contact` together with this field answers 400 (an empty `objectTypes` means all types).
-- Each matching email of a contact is one result; an email found in several address books is returned once.
+- `legacy` (default): the auto-complete of the emails the user exchanged with.
+- `addressbook`: the contacts of every address book the caller may read, resolved by the server: the address books esn-sabre lists to the caller (personal, accepted shares and subscriptions, a mirror being searched through its source), plus the `dab` and `domain-members` address books of the caller's domain when esn-sabre lets the caller read them. When none is readable no contact is returned: there is no fallback to `legacy`. Each matching email of a contact is one result; an email found in several address books is returned once.
 
 ### /api/themes/{domainId}/logo
 

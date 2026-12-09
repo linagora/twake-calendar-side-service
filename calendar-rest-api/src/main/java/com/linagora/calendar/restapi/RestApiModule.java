@@ -134,6 +134,7 @@ import com.linagora.calendar.restapi.routes.WebsocketRoute;
 import com.linagora.calendar.restapi.routes.configuration.FileConfigurationEntryResolver;
 import com.linagora.calendar.restapi.routes.configuration.StoredConfigurationEntryResolver;
 import com.linagora.calendar.restapi.routes.people.search.ContactSearchProvider;
+import com.linagora.calendar.restapi.routes.people.search.PeopleSearchContactEngine;
 import com.linagora.calendar.restapi.routes.people.search.PeopleSearchProvider;
 import com.linagora.calendar.restapi.routes.people.search.ResourceSearchProvider;
 import com.linagora.calendar.restapi.routes.people.search.TeamCalendarSearchProvider;
@@ -277,6 +278,16 @@ public class RestApiModule extends AbstractModule {
             return EventTokenConfiguration.parse(propertiesProvider.getConfiguration("configuration"));
         } catch (FileNotFoundException e) {
             return EventTokenConfiguration.DEFAULT;
+        }
+    }
+
+    @Provides
+    @Singleton
+    PeopleSearchContactEngine providePeopleSearchContactEngine(PropertiesProvider propertiesProvider) throws ConfigurationException {
+        try {
+            return PeopleSearchContactEngine.parse(propertiesProvider.getConfiguration("configuration"));
+        } catch (FileNotFoundException e) {
+            return PeopleSearchContactEngine.DEFAULT;
         }
     }
 

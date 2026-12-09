@@ -27,6 +27,7 @@ import java.util.UUID;
 import javax.net.ssl.SSLException;
 
 import org.apache.james.core.Domain;
+import org.apache.james.core.Username;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -35,11 +36,12 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import com.linagora.calendar.dav.CardDavClient.AddressBookSharee;
 import com.linagora.calendar.storage.AddressBookURL;
 import com.linagora.calendar.storage.OpenPaaSDomain;
-import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.mongodb.MongoDBOpenPaaSDomainDAO;
 
 class AddressBookSearchSourceResolverTest {
+    private static final int NO_ACCESS = 4;
+
     @RegisterExtension
     static SabreDavExtension sabreDavExtension = SabreDavExtension.shared();
 
@@ -47,143 +49,147 @@ class AddressBookSearchSourceResolverTest {
 
     private CardDavClient cardDavClient;
     private AddressBookSearchSourceResolver testee;
+    private OpenPaaSDomain domain;
     private OpenPaaSUser requester;
     private OpenPaaSUser owner;
+    private AddressBookURL requesterContacts;
+    private AddressBookURL requesterCollected;
 
     @BeforeAll
     static void setUp() throws SSLException {
         davTestHelper = new DavTestHelper(sabreDavExtension.dockerSabreDavSetup().davConfiguration(), TECHNICAL_TOKEN_SERVICE_TESTING);
     }
 
+    /**
+     * Each test runs in its own domain, so that the domain address books created by a test are not seen by others.
+     */
     @BeforeEach
     void setupEach() throws SSLException {
         cardDavClient = new CardDavClient(sabreDavExtension.dockerSabreDavSetup().davConfiguration(), TECHNICAL_TOKEN_SERVICE_TESTING);
-        testee = new AddressBookSearchSourceResolver(cardDavClient);
-        requester = sabreDavExtension.newTestUser();
-        owner = sabreDavExtension.newTestUser();
+        testee = new AddressBookSearchSourceResolver(cardDavClient,
+            new MongoDBOpenPaaSDomainDAO(sabreDavExtension.dockerSabreDavSetup().getMongoDB()));
+        domain = newDomain();
+        requester = newUser(domain);
+        owner = newUser(domain);
+        requesterContacts = new AddressBookURL(requester.id(), "contacts");
+        requesterCollected = new AddressBookURL(requester.id(), "collected");
     }
 
     @Test
-    void resolveShouldReturnNothingWhenNoAddressBookIsRequested() {
-        assertThat(testee.resolve(requester, List.of()).block()).isEmpty();
+    void resolveShouldReturnThePersonalAddressBooks() {
+        assertThat(testee.resolve(requester).block())
+            .containsExactlyInAnyOrder(requesterContacts, requesterCollected);
     }
 
     @Test
-    void resolveShouldKeepPersonalAddressBooks() {
-        AddressBookURL contacts = new AddressBookURL(requester.id(), "contacts");
-        AddressBookURL collected = new AddressBookURL(requester.id(), "collected");
+    void resolveShouldReturnAddressBooksCreatedByTheRequester() {
+        AddressBookURL created = new AddressBookURL(requester.id(), "created-" + UUID.randomUUID());
+        cardDavClient.createUserAddressBook(requester.username(), requester.id(), created.addressBookId(), "Created").block();
 
-        assertThat(testee.resolve(requester, List.of(contacts, collected)).block())
-            .containsExactlyInAnyOrder(contacts, collected);
+        assertThat(testee.resolve(requester).block())
+            .containsExactlyInAnyOrder(requesterContacts, requesterCollected, created);
     }
 
     @Test
-    void resolveShouldDropUnknownPersonalAddressBooks() {
-        AddressBookURL unknown = new AddressBookURL(requester.id(), "unknown-" + UUID.randomUUID());
-
-        assertThat(testee.resolve(requester, List.of(unknown)).block()).isEmpty();
+    void resolveShouldNotReturnAddressBooksOfOtherUsersThatAreNotShared() {
+        assertThat(testee.resolve(requester).block())
+            .doesNotContain(new AddressBookURL(owner.id(), "contacts"), new AddressBookURL(owner.id(), "collected"));
     }
 
     @Test
-    void resolveShouldDropAddressBooksOfOtherUsersThatAreNotShared() {
-        AddressBookURL ownerContacts = new AddressBookURL(owner.id(), "contacts");
-
-        assertThat(testee.resolve(requester, List.of(ownerContacts)).block()).isEmpty();
-    }
-
-    @Test
-    void resolveShouldDropUnknownAddressBooksOfOtherBases() {
-        AddressBookURL unknown = new AddressBookURL(new OpenPaaSId(UUID.randomUUID().toString()), "contacts");
-
-        assertThat(testee.resolve(requester, List.of(unknown)).block()).isEmpty();
-    }
-
-    @Test
-    void resolveShouldTranslateSharedMirrorToItsSource() {
+    void resolveShouldReturnTheSourceOfASharedAddressBook() {
         AddressBookURL source = new AddressBookURL(owner.id(), "contacts");
-        share(source, requester);
-        AddressBookURL mirror = mirrorOf(requester);
+        share(source, requester, DavRight.READ.access());
 
-        assertThat(testee.resolve(requester, List.of(mirror)).block())
-            .containsExactly(source);
+        assertThat(testee.resolve(requester).block())
+            .containsExactlyInAnyOrder(requesterContacts, requesterCollected, source);
     }
 
     @Test
-    void resolveShouldKeepSharedSourceWhenRequestedDirectly() {
+    void resolveShouldNotReturnTheSourceOfARevokedShare() {
         AddressBookURL source = new AddressBookURL(owner.id(), "contacts");
-        share(source, requester);
+        share(source, requester, DavRight.READ.access());
+        share(source, requester, NO_ACCESS);
 
-        assertThat(testee.resolve(requester, List.of(source)).block())
-            .containsExactly(source);
+        assertThat(testee.resolve(requester).block())
+            .containsExactlyInAnyOrder(requesterContacts, requesterCollected);
     }
 
     @Test
-    void resolveShouldRemoveDuplicatesBetweenMirrorAndSource() {
-        AddressBookURL source = new AddressBookURL(owner.id(), "contacts");
-        share(source, requester);
-        AddressBookURL mirror = mirrorOf(requester);
-
-        assertThat(testee.resolve(requester, List.of(mirror, source)).block())
-            .containsExactly(source);
-    }
-
-    @Test
-    void resolveShouldTranslateSubscriptionToItsPublicSource() {
+    void resolveShouldReturnThePublicSourceOfASubscription() {
         AddressBookURL source = publicAddressBookOf(owner);
         davTestHelper.createAddressBookSubscription(requester, "subscription", "Subscription", source).block();
 
-        assertThat(testee.resolve(requester, List.of(new AddressBookURL(requester.id(), "subscription"))).block())
-            .containsExactly(source);
+        assertThat(testee.resolve(requester).block())
+            .containsExactlyInAnyOrder(requesterContacts, requesterCollected, source);
     }
 
     @Test
-    void resolveShouldDropSubscriptionWhoseSourceIsNoLongerPublic() {
+    void resolveShouldNotReturnTheSourceOfASubscriptionOnceUnpublished() {
         AddressBookURL source = publicAddressBookOf(owner);
         davTestHelper.createAddressBookSubscription(requester, "subscription", "Subscription", source).block();
         cardDavClient.updateAddressBookPublicRight(owner.username(), source, false).block();
 
-        assertThat(testee.resolve(requester, List.of(new AddressBookURL(requester.id(), "subscription"))).block())
-            .isEmpty();
+        assertThat(testee.resolve(requester).block())
+            .containsExactlyInAnyOrder(requesterContacts, requesterCollected);
     }
 
     @Test
-    void resolveShouldKeepTheDomainAddressBookOfTheRequesterDomain() {
-        OpenPaaSDomain domain = sabreDavExtension.dockerSabreDavSetup().getOpenPaaSProvisioningService().getDomain().block();
+    void resolveShouldReturnTheDomainAddressBookOfTheRequesterDomain() {
         davTestHelper.createDomainAddressBook(domain.id()).block();
-        AddressBookURL domainAddressBook = new AddressBookURL(domain.id(), CardDavClient.DOMAIN_ADDRESS_BOOK_ID);
 
-        assertThat(testee.resolve(requester, List.of(domainAddressBook)).block())
-            .containsExactly(domainAddressBook);
+        assertThat(testee.resolve(requester).block())
+            .contains(new AddressBookURL(domain.id(), CardDavClient.DOMAIN_ADDRESS_BOOK_ID));
     }
 
     @Test
-    void resolveShouldDropTheDomainAddressBookOfAnotherDomain() {
-        MongoDBOpenPaaSDomainDAO domainDAO = new MongoDBOpenPaaSDomainDAO(sabreDavExtension.dockerSabreDavSetup().getMongoDB());
-        OpenPaaSDomain otherDomain = domainDAO.add(Domain.of("other-" + UUID.randomUUID() + ".tld")).block();
+    void resolveShouldReturnTheDomainMembersAddressBookWhenReadable() {
+        cardDavClient.createDomainMembersAddressBook(domain.id(), true).block();
+
+        assertThat(testee.resolve(requester).block())
+            .contains(new AddressBookURL(domain.id(), CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID));
+    }
+
+    @Test
+    void resolveShouldNotReturnTheDomainMembersAddressBookWhenRestricted() {
+        cardDavClient.createDomainMembersAddressBook(domain.id(), false).block();
+
+        assertThat(testee.resolve(requester).block())
+            .doesNotContain(new AddressBookURL(domain.id(), CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID));
+    }
+
+    @Test
+    void resolveShouldNotReturnDomainAddressBooksThatDoNotExist() {
+        assertThat(testee.resolve(requester).block())
+            .containsExactlyInAnyOrder(requesterContacts, requesterCollected);
+    }
+
+    @Test
+    void resolveShouldNotReturnTheDomainAddressBooksOfAnotherDomain() {
+        OpenPaaSDomain otherDomain = newDomain();
         davTestHelper.createDomainAddressBook(otherDomain.id()).block();
-        AddressBookURL otherDomainAddressBook = new AddressBookURL(otherDomain.id(), CardDavClient.DOMAIN_ADDRESS_BOOK_ID);
+        cardDavClient.createDomainMembersAddressBook(otherDomain.id(), true).block();
 
-        assertThat(testee.resolve(requester, List.of(otherDomainAddressBook)).block()).isEmpty();
+        assertThat(testee.resolve(requester).block())
+            .doesNotContain(new AddressBookURL(otherDomain.id(), CardDavClient.DOMAIN_ADDRESS_BOOK_ID),
+                new AddressBookURL(otherDomain.id(), CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID));
     }
 
-    @Test
-    void resolveShouldOnlyKeepReadableAddressBooksOfAMixedRequest() {
-        AddressBookURL personal = new AddressBookURL(requester.id(), "contacts");
-        AddressBookURL notShared = new AddressBookURL(owner.id(), "collected");
-
-        assertThat(testee.resolve(requester, List.of(personal, notShared)).block())
-            .containsExactly(personal);
+    private OpenPaaSDomain newDomain() {
+        return sabreDavExtension.dockerSabreDavSetup().getOpenPaaSProvisioningService()
+            .createDomainIfAbsent(Domain.of("domain-" + UUID.randomUUID() + ".tld"))
+            .block();
     }
 
-    private void share(AddressBookURL source, OpenPaaSUser sharee) {
+    private OpenPaaSUser newUser(OpenPaaSDomain userDomain) {
+        return sabreDavExtension.dockerSabreDavSetup().getOpenPaaSProvisioningService()
+            .createUser(Username.fromLocalPartWithDomain("user_" + UUID.randomUUID(), userDomain.domain()))
+            .block();
+    }
+
+    private void share(AddressBookURL source, OpenPaaSUser sharee, int access) {
         cardDavClient.updateAddressBookShares(owner.username(), source,
-            List.of(new AddressBookSharee("mailto:" + sharee.username().asString(), DavRight.READ.access()))).block();
-    }
-
-    private AddressBookURL mirrorOf(OpenPaaSUser user) {
-        return cardDavClient.listUserAddressBookUrls(user.username(), user.id(), CardDavClient.MirrorAddressBooks.INCLUDE)
-            .filter(addressBook -> !List.of("contacts", "collected").contains(addressBook.addressBookId()))
-            .blockFirst();
+            List.of(new AddressBookSharee("mailto:" + sharee.username().asString(), access))).block();
     }
 
     private AddressBookURL publicAddressBookOf(OpenPaaSUser user) {

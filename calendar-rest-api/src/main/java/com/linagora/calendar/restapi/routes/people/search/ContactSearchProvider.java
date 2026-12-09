@@ -132,6 +132,7 @@ public class ContactSearchProvider implements PeopleSearchProvider {
     private final URL baseAvatarUrl;
     private final DomainSettingsResolver domainSettingsResolver;
     private final CrossDomainAccessControl crossDomainAccessControl;
+    private final PeopleSearchContactEngine contactEngine;
 
     @Inject
     public ContactSearchProvider(@Named("selfUrl") URL baseAvatarUrl,
@@ -140,7 +141,9 @@ public class ContactSearchProvider implements PeopleSearchProvider {
                                  AddressBookSearchSourceResolver addressBookSearchSourceResolver,
                                  OpenPaaSUserDAO userDAO,
                                  DomainSettingsResolver domainSettingsResolver,
-                                 CrossDomainAccessControl crossDomainAccessControl) {
+                                 CrossDomainAccessControl crossDomainAccessControl,
+                                 PeopleSearchContactEngine contactEngine) {
+        this.contactEngine = contactEngine;
         this.contactSearchEngine = contactSearchEngine;
         this.scopedContactSearchService = scopedContactSearchService;
         this.addressBookSearchSourceResolver = addressBookSearchSourceResolver;
@@ -157,29 +160,27 @@ public class ContactSearchProvider implements PeopleSearchProvider {
 
     @Override
     public Flux<PeopleSearchRoute.ResponseDTO> search(MailboxSession session, String query, Set<ObjectType> objectTypesFilter, int limit) {
-        return classify(session, objectTypesFilter,
-            Flux.from(contactSearchEngine.autoComplete(AccountId.fromString(session.getUser().asString()), query, limit))
-                .map(MatchedContact::of));
+        return classify(session, objectTypesFilter, searchContacts(session, query, limit));
     }
 
-    @Override
-    public Flux<PeopleSearchRoute.ResponseDTO> search(MailboxSession session, String query, Set<ObjectType> objectTypesFilter,
-                                                      int limit, Optional<AddressBookScope> addressBookScope) {
-        return addressBookScope
-            .map(scope -> classify(session, objectTypesFilter, searchWithin(session, scope, query, limit)))
-            .orElseGet(() -> search(session, query, objectTypesFilter, limit));
+    private Flux<MatchedContact> searchContacts(MailboxSession session, String query, int limit) {
+        return switch (contactEngine) {
+            case LEGACY -> autoComplete(session, query, limit);
+            case ADDRESS_BOOK -> searchReadableAddressBooks(session, query, limit);
+        };
+    }
+
+    private Flux<MatchedContact> autoComplete(MailboxSession session, String query, int limit) {
+        return Flux.from(contactSearchEngine.autoComplete(AccountId.fromString(session.getUser().asString()), query, limit))
+            .map(MatchedContact::of);
     }
 
     /**
-     * Never falls back to the legacy search: when none of the requested address books is readable by the
-     * requester, no contact is returned.
+     * Never falls back to the legacy search: when the requester may read no address book, no contact is returned.
      */
-    private Flux<MatchedContact> searchWithin(MailboxSession session, AddressBookScope scope, String query, int limit) {
-        if (scope.addressBooks().isEmpty()) {
-            return Flux.empty();
-        }
+    private Flux<MatchedContact> searchReadableAddressBooks(MailboxSession session, String query, int limit) {
         return userDAO.retrieve(session.getUser())
-            .flatMap(requester -> addressBookSearchSourceResolver.resolve(requester, scope.addressBooks()))
+            .flatMap(addressBookSearchSourceResolver::resolve)
             .filter(readableAddressBooks -> !readableAddressBooks.isEmpty())
             .flatMapMany(readableAddressBooks -> scopedContactSearchService.search(new ContactSearchQuery(query, readableAddressBooks, limit)))
             .concatMapIterable(ContactSearchProvider::matchedContacts)

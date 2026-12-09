@@ -18,90 +18,69 @@
 
 package com.linagora.calendar.dav;
 
-import java.util.Collection;
-import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import jakarta.inject.Inject;
 
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableSet;
 import com.linagora.calendar.storage.AddressBookURL;
+import com.linagora.calendar.storage.OpenPaaSDomain;
+import com.linagora.calendar.storage.OpenPaaSDomainDAO;
 import com.linagora.calendar.storage.OpenPaaSUser;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Resolves the address books a requester names into the source address books, holding the contacts, that the
- * requester may read.
+ * Resolves the source address books, holding the contacts, that a requester may read.
  * <p>
- * A mirror listed under the requester (accepted share, subscription) is translated to its source. Every source
- * not owned by the requester (shared, subscribed, domain address book) is then checked by a request made as the
- * requester, so that esn-sabre ACLs decide: a technical token never proves the requester's read access.
+ * The address books listed to the requester (personal, accepted shares, subscriptions) are read as the requester,
+ * a mirror being replaced by its source: esn-sabre removes the mirror of a revoked share, and drops a
+ * subscription when its source is unpublished or deleted. The domain address books ({@code dab},
+ * {@code domain-members}) of the requester's domain are not listed: each one is kept when it answers 200 to a
+ * request made as the requester, so that esn-sabre ACLs decide. A technical token never proves the requester's
+ * read access.
  */
 public class AddressBookSearchSourceResolver {
-    private static final int READ_CHECK_CONCURRENCY = 8;
+    private static final List<String> DOMAIN_ADDRESS_BOOK_IDS = List.of(
+        CardDavClient.DOMAIN_ADDRESS_BOOK_ID, CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID);
 
     private final CardDavClient cardDavClient;
+    private final OpenPaaSDomainDAO domainDAO;
 
     @Inject
-    public AddressBookSearchSourceResolver(CardDavClient cardDavClient) {
+    public AddressBookSearchSourceResolver(CardDavClient cardDavClient, OpenPaaSDomainDAO domainDAO) {
         this.cardDavClient = cardDavClient;
+        this.domainDAO = domainDAO;
     }
 
-    public Mono<Set<AddressBookURL>> resolve(OpenPaaSUser requester, Collection<AddressBookURL> requestedAddressBooks) {
+    public Mono<Set<AddressBookURL>> resolve(OpenPaaSUser requester) {
         Preconditions.checkNotNull(requester, "requester must not be null");
-        Preconditions.checkNotNull(requestedAddressBooks, "requestedAddressBooks must not be null");
 
-        if (requestedAddressBooks.isEmpty()) {
-            return Mono.just(ImmutableSet.of());
-        }
-        return sourceByListedAddressBook(requester, requestedAddressBooks)
-            .map(sources -> candidateSources(requester, requestedAddressBooks, sources))
-            .flatMap(candidates -> keepReadable(requester, candidates));
-    }
-
-    private Mono<Map<AddressBookURL, AddressBookURL>> sourceByListedAddressBook(OpenPaaSUser requester,
-                                                                                 Collection<AddressBookURL> requestedAddressBooks) {
-        if (requestedAddressBooks.stream().noneMatch(addressBook -> isOwnedBy(requester, addressBook))) {
-            return Mono.just(Map.of());
-        }
-        return cardDavClient.listUserAddressBookSources(requester.username(), requester.id());
-    }
-
-    /**
-     * An address book under the requester's own base counts only when esn-sabre lists it to the requester: a
-     * personal address book, or a mirror then replaced by its source.
-     */
-    private Set<AddressBookURL> candidateSources(OpenPaaSUser requester, Collection<AddressBookURL> requestedAddressBooks,
-                                                 Map<AddressBookURL, AddressBookURL> sourceByListedAddressBook) {
-        return requestedAddressBooks.stream()
-            .flatMap(requested -> isOwnedBy(requester, requested)
-                ? Stream.ofNullable(sourceByListedAddressBook.get(requested))
-                : Stream.of(requested))
-            .collect(Collectors.toCollection(LinkedHashSet::new));
-    }
-
-    private Mono<Set<AddressBookURL>> keepReadable(OpenPaaSUser requester, Set<AddressBookURL> candidates) {
-        return Flux.fromIterable(candidates)
-            .flatMapSequential(candidate -> isReadable(requester, candidate)
-                .filter(Boolean::booleanValue)
-                .map(_ -> candidate), READ_CHECK_CONCURRENCY)
+        return Flux.concat(listedSources(requester), readableDomainAddressBooks(requester))
             .collect(ImmutableSet.toImmutableSet());
     }
 
-    private Mono<Boolean> isReadable(OpenPaaSUser requester, AddressBookURL candidate) {
-        if (isOwnedBy(requester, candidate)) {
-            return Mono.just(true);
-        }
-        return cardDavClient.isAddressBookReadable(requester.username(), candidate);
+    private Flux<AddressBookURL> listedSources(OpenPaaSUser requester) {
+        return cardDavClient.listUserAddressBookSources(requester.username(), requester.id())
+            .flatMapIterable(Map::values);
     }
 
-    private static boolean isOwnedBy(OpenPaaSUser requester, AddressBookURL addressBook) {
-        return addressBook.baseId().equals(requester.id());
+    private Flux<AddressBookURL> readableDomainAddressBooks(OpenPaaSUser requester) {
+        return Mono.justOrEmpty(requester.username().getDomainPart())
+            .flatMap(domainDAO::retrieve)
+            .flatMapMany(domain -> Flux.fromIterable(domainAddressBooks(domain)))
+            .flatMapSequential(addressBook -> cardDavClient.isAddressBookReadable(requester.username(), addressBook)
+                .filter(Boolean::booleanValue)
+                .map(_ -> addressBook));
+    }
+
+    private static List<AddressBookURL> domainAddressBooks(OpenPaaSDomain domain) {
+        return DOMAIN_ADDRESS_BOOK_IDS.stream()
+            .map(addressBookId -> new AddressBookURL(domain.id(), addressBookId))
+            .toList();
     }
 }

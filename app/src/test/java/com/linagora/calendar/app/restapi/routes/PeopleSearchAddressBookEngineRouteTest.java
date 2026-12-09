@@ -23,17 +23,10 @@ import static io.restassured.config.EncoderConfig.encoderConfig;
 import static io.restassured.config.RestAssuredConfig.newConfig;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.apache.james.backends.rabbitmq.RabbitMQExtension.IsolationPolicy.WEAK;
-import static org.hamcrest.Matchers.equalTo;
-import static org.hamcrest.Matchers.startsWith;
 
 import java.nio.charset.StandardCharsets;
-import java.util.Collection;
-import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -50,9 +43,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.MethodSource;
 
 import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableSet;
@@ -67,7 +57,7 @@ import com.linagora.calendar.app.modules.CalendarDataProbe;
 import com.linagora.calendar.app.modules.MemoryAutoCompleteModule;
 import com.linagora.calendar.dav.AddressBookSearchSourceResolver;
 import com.linagora.calendar.restapi.RestApiServerProbe;
-import com.linagora.calendar.restapi.routes.PeopleSearchRoute;
+import com.linagora.calendar.restapi.routes.people.search.PeopleSearchContactEngine;
 import com.linagora.calendar.storage.AddressBookURL;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.OpenPaaSUser;
@@ -80,7 +70,7 @@ import io.restassured.builder.RequestSpecBuilder;
 import io.restassured.http.ContentType;
 import reactor.core.publisher.Mono;
 
-class PeopleSearchAddressBookFilterRouteTest {
+class PeopleSearchAddressBookEngineRouteTest {
     static class ContactSearchProbe implements GuiceProbe {
         private final ContactSearchService contactSearchService;
 
@@ -98,30 +88,23 @@ class PeopleSearchAddressBookFilterRouteTest {
     }
 
     /**
-     * Stands for esn-sabre, not started by these tests: each address book the requester may read, mapped to its
-     * source. The resolution against esn-sabre is tested by AddressBookSearchSourceResolverTest.
+     * Stands for esn-sabre, not started by these tests: the source address books the requester may read. The
+     * resolution against esn-sabre is tested by AddressBookSearchSourceResolverTest.
      */
     static class FakeAddressBookSearchSourceResolver extends AddressBookSearchSourceResolver {
-        private final Map<AddressBookURL, AddressBookURL> readableSourceByAddressBook = new ConcurrentHashMap<>();
+        private volatile Set<AddressBookURL> readableAddressBooks = ImmutableSet.of();
 
         FakeAddressBookSearchSourceResolver() {
-            super(null);
+            super(null, null);
         }
 
-        void allow(AddressBookURL addressBook, AddressBookURL source) {
-            readableSourceByAddressBook.put(addressBook, source);
-        }
-
-        void clear() {
-            readableSourceByAddressBook.clear();
+        void allow(AddressBookURL... addressBooks) {
+            readableAddressBooks = ImmutableSet.copyOf(addressBooks);
         }
 
         @Override
-        public Mono<Set<AddressBookURL>> resolve(OpenPaaSUser requester, Collection<AddressBookURL> requestedAddressBooks) {
-            return Mono.just(requestedAddressBooks.stream()
-                .map(readableSourceByAddressBook::get)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toUnmodifiableSet()));
+        public Mono<Set<AddressBookURL>> resolve(OpenPaaSUser requester) {
+            return Mono.just(readableAddressBooks);
         }
     }
 
@@ -146,6 +129,7 @@ class PeopleSearchAddressBookFilterRouteTest {
         new AbstractModule() {
             @Override
             protected void configure() {
+                bind(PeopleSearchContactEngine.class).toInstance(PeopleSearchContactEngine.ADDRESS_BOOK);
                 bind(AddressBookSearchSourceResolver.class).toInstance(RESOLVER);
                 Multibinder<GuiceProbe> guiceProbeMultibinder = Multibinder.newSetBinder(binder(), GuiceProbe.class);
                 guiceProbeMultibinder.addBinding().to(ResourceProbe.class);
@@ -186,9 +170,7 @@ class PeopleSearchAddressBookFilterRouteTest {
         aliceContacts = new AddressBookURL(new OpenPaaSId(UUID.randomUUID().toString()), "contacts");
         domainAddressBook = new AddressBookURL(new OpenPaaSId(UUID.randomUUID().toString()), "dab");
 
-        RESOLVER.clear();
-        RESOLVER.allow(bobContacts, bobContacts);
-        RESOLVER.allow(domainAddressBook, domainAddressBook);
+        RESOLVER.allow(bobContacts, domainAddressBook);
     }
 
     private String search(String body) {
@@ -203,22 +185,21 @@ class PeopleSearchAddressBookFilterRouteTest {
             .asString();
     }
 
-    private static String quoted(AddressBookURL addressBook) {
-        return "\"" + addressBook.asUri().toASCIIString() + "\"";
+    private String searchContacts(String query, int limit) {
+        return search("""
+            {
+              "q": "%s",
+              "objectTypes": ["contact"],
+              "limit": %d
+            }""".formatted(query, limit));
     }
 
     @Test
-    void shouldReturnContactsOfTheRequestedPersonalAndDomainAddressBooks(TwakeCalendarGuiceServer server) {
+    void shouldReturnContactsOfTheReadablePersonalAndDomainAddressBooks(TwakeCalendarGuiceServer server) {
         server.getProbe(ContactSearchProbe.class).index(bobContacts, "Carol Personal", "carol.personal@other.tld");
         server.getProbe(ContactSearchProbe.class).index(domainAddressBook, "Carol Domain", "carol.domain@other.tld");
 
-        String response = search("""
-            {
-              "q": "carol",
-              "objectTypes": ["contact"],
-              "limit": 10,
-              "addressBookUrls": [%s, %s]
-            }""".formatted(quoted(bobContacts), quoted(domainAddressBook)));
+        String response = searchContacts("carol", 10);
 
         assertThatJson(response).isEqualTo("""
             [
@@ -243,66 +224,34 @@ class PeopleSearchAddressBookFilterRouteTest {
     }
 
     @Test
-    void shouldOnlySearchTheRequestedAddressBooks(TwakeCalendarGuiceServer server) {
+    void shouldNotReturnContactsOfUnreadableAddressBooks(TwakeCalendarGuiceServer server) {
         server.getProbe(ContactSearchProbe.class).index(bobContacts, "Carol Personal", "carol.personal@other.tld");
-        server.getProbe(ContactSearchProbe.class).index(domainAddressBook, "Carol Domain", "carol.domain@other.tld");
+        server.getProbe(ContactSearchProbe.class).index(aliceContacts, "Carol Alice", "carol.alice@other.tld");
 
-        String response = search("""
-            {
-              "q": "carol",
-              "objectTypes": ["contact"],
-              "limit": 10,
-              "addressBookUrls": [%s]
-            }""".formatted(quoted(bobContacts)));
+        String response = searchContacts("carol", 10);
 
         assertThatJson(response).inPath("$[*].emailAddresses[0].value").isArray().containsExactly("carol.personal@other.tld");
     }
 
     @Test
-    void shouldNotReturnContactsOfUnreadableAddressBooks(TwakeCalendarGuiceServer server) {
-        server.getProbe(ContactSearchProbe.class).index(aliceContacts, "Carol Alice", "carol.alice@other.tld");
-
-        String response = search("""
-            {
-              "q": "carol",
-              "objectTypes": ["contact"],
-              "limit": 10,
-              "addressBookUrls": [%s]
-            }""".formatted(quoted(aliceContacts)));
-
-        assertThatJson(response).isArray().isEmpty();
-    }
-
-    @Test
-    void shouldNotFallBackToTheLegacySearchWhenNoRequestedAddressBookIsReadable(TwakeCalendarGuiceServer server) {
+    void shouldNotFallBackToTheLegacySearchWhenNoAddressBookIsReadable(TwakeCalendarGuiceServer server) {
+        RESOLVER.allow();
         server.getProbe(MemoryAutoCompleteModule.Probe.class).add(USERNAME.asString(), "carol.legacy@other.tld", "Carol", "Legacy");
+        server.getProbe(ContactSearchProbe.class).index(aliceContacts, "Carol Alice", "carol.alice@other.tld");
 
-        String response = search("""
-            {
-              "q": "carol",
-              "objectTypes": ["contact"],
-              "limit": 10,
-              "addressBookUrls": [%s]
-            }""".formatted(quoted(aliceContacts)));
+        String response = searchContacts("carol", 10);
 
         assertThatJson(response).isArray().isEmpty();
     }
 
     @Test
-    void shouldSearchTheSourceOfARequestedMirror(TwakeCalendarGuiceServer server) {
-        AddressBookURL mirror = new AddressBookURL(bob.id(), "shared-by-alice");
-        RESOLVER.allow(mirror, aliceContacts);
-        server.getProbe(ContactSearchProbe.class).index(aliceContacts, "Carol Alice", "carol.alice@other.tld");
+    void shouldNotReturnTheLegacyAutoCompleteContacts(TwakeCalendarGuiceServer server) {
+        server.getProbe(MemoryAutoCompleteModule.Probe.class).add(USERNAME.asString(), "carol.legacy@other.tld", "Carol", "Legacy");
+        server.getProbe(ContactSearchProbe.class).index(bobContacts, "Carol Personal", "carol.personal@other.tld");
 
-        String response = search("""
-            {
-              "q": "carol",
-              "objectTypes": ["contact"],
-              "limit": 10,
-              "addressBookUrls": [%s]
-            }""".formatted(quoted(mirror)));
+        String response = searchContacts("carol", 10);
 
-        assertThatJson(response).inPath("$[*].emailAddresses[0].value").isArray().containsExactly("carol.alice@other.tld");
+        assertThatJson(response).inPath("$[*].emailAddresses[0].value").isArray().containsExactly("carol.personal@other.tld");
     }
 
     @Test
@@ -310,13 +259,7 @@ class PeopleSearchAddressBookFilterRouteTest {
         server.getProbe(ContactSearchProbe.class).index(bobContacts, "Carol", "carol.home@other.tld", "carol.work@other.tld");
         server.getProbe(ContactSearchProbe.class).index(domainAddressBook, "Carol", "carol.work@other.tld");
 
-        String response = search("""
-            {
-              "q": "carol",
-              "objectTypes": ["contact"],
-              "limit": 10,
-              "addressBookUrls": [%s, %s]
-            }""".formatted(quoted(bobContacts), quoted(domainAddressBook)));
+        String response = searchContacts("carol", 10);
 
         assertThatJson(response).inPath("$[*].emailAddresses[0].value").isArray()
             .containsExactlyInAnyOrder("carol.home@other.tld", "carol.work@other.tld");
@@ -327,47 +270,10 @@ class PeopleSearchAddressBookFilterRouteTest {
         IntStream.range(0, 5).forEach(index ->
             server.getProbe(ContactSearchProbe.class).index(bobContacts, "Carol " + index, "carol" + index + "@other.tld"));
 
-        String response = search("""
-            {
-              "q": "carol",
-              "objectTypes": ["contact"],
-              "limit": 2,
-              "addressBookUrls": [%s]
-            }""".formatted(quoted(bobContacts)));
+        String response = searchContacts("carol", 2);
 
         assertThatJson(response).inPath("$[*].emailAddresses[0].value").isArray()
             .containsExactly("carol0@other.tld", "carol1@other.tld");
-    }
-
-    @Test
-    void shouldReturnNoContactWhenTheFilterIsEmpty(TwakeCalendarGuiceServer server) {
-        server.getProbe(ContactSearchProbe.class).index(bobContacts, "Carol Personal", "carol.personal@other.tld");
-        server.getProbe(MemoryAutoCompleteModule.Probe.class).add(USERNAME.asString(), "carol.legacy@other.tld", "Carol", "Legacy");
-
-        String response = search("""
-            {
-              "q": "carol",
-              "objectTypes": ["contact"],
-              "limit": 10,
-              "addressBookUrls": []
-            }""");
-
-        assertThatJson(response).isArray().isEmpty();
-    }
-
-    @Test
-    void shouldKeepTheLegacySearchWhenTheFilterIsOmitted(TwakeCalendarGuiceServer server) {
-        server.getProbe(ContactSearchProbe.class).index(bobContacts, "Carol Personal", "carol.personal@other.tld");
-        server.getProbe(MemoryAutoCompleteModule.Probe.class).add(USERNAME.asString(), "carol.legacy@other.tld", "Carol", "Legacy");
-
-        String response = search("""
-            {
-              "q": "carol",
-              "objectTypes": ["contact"],
-              "limit": 10
-            }""");
-
-        assertThatJson(response).inPath("$[*].emailAddresses[0].value").isArray().containsExactly("carol.legacy@other.tld");
     }
 
     @Test
@@ -380,121 +286,26 @@ class PeopleSearchAddressBookFilterRouteTest {
             {
               "q": "carol",
               "objectTypes": ["user", "contact"],
-              "limit": 10,
-              "addressBookUrls": [%s]
-            }""".formatted(quoted(domainAddressBook)));
+              "limit": 10
+            }""");
 
         assertThatJson(response).node("[0].objectType").isEqualTo("user");
         assertThatJson(response).node("[0].id").isEqualTo(carolId.value());
     }
 
     @Test
-    void shouldOnlyFilterContactsForMixedObjectTypes(TwakeCalendarGuiceServer server) {
+    void shouldKeepOtherObjectTypes(TwakeCalendarGuiceServer server) {
         server.getProbe(ResourceProbe.class).save(bob, "carol-room", "laptop");
         server.getProbe(ContactSearchProbe.class).index(bobContacts, "Carol Personal", "carol.personal@other.tld");
-        server.getProbe(ContactSearchProbe.class).index(aliceContacts, "Carol Alice", "carol.alice@other.tld");
 
         String response = search("""
             {
               "q": "carol",
               "objectTypes": [],
-              "limit": 10,
-              "addressBookUrls": [%s, %s]
-            }""".formatted(quoted(bobContacts), quoted(aliceContacts)));
+              "limit": 10
+            }""");
 
         assertThatJson(response).inPath("$[*].objectType").isArray().containsExactly("resource", "contact");
         assertThatJson(response).node("[1].emailAddresses[0].value").isEqualTo("carol.personal@other.tld");
-    }
-
-    @Test
-    void shouldKeepOtherObjectTypesWhenTheFilterIsEmpty(TwakeCalendarGuiceServer server) {
-        server.getProbe(ResourceProbe.class).save(bob, "carol-room", "laptop");
-        server.getProbe(ContactSearchProbe.class).index(bobContacts, "Carol Personal", "carol.personal@other.tld");
-
-        String response = search("""
-            {
-              "q": "carol",
-              "objectTypes": ["resource", "contact"],
-              "limit": 10,
-              "addressBookUrls": []
-            }""");
-
-        assertThatJson(response).inPath("$[*].objectType").isArray().containsExactly("resource");
-    }
-
-    static Stream<Arguments> invalidAddressBookUrls() {
-        return Stream.of(
-            Arguments.of("null", "Invalid request body: 'addressBookUrls' must be an array"),
-            Arguments.of("\"/addressbooks/abc/contacts\"", "Invalid request body: 'addressBookUrls' must be an array"),
-            Arguments.of("{}", "Invalid request body: 'addressBookUrls' must be an array"),
-            Arguments.of("[null]", "Invalid request body: 'addressBookUrls[0]' must be an address book path /addressbooks/{baseId}/{bookId}"),
-            Arguments.of("[42]", "Invalid request body: 'addressBookUrls[0]' must be an address book path /addressbooks/{baseId}/{bookId}"),
-            Arguments.of("[\"/addressbooks/abc/contacts\", \"abc/contacts\"]",
-                "Invalid request body: 'addressBookUrls[1]' must be an address book path /addressbooks/{baseId}/{bookId}"),
-            Arguments.of("[\"https://dav.example.com/addressbooks/abc/contacts\"]",
-                "Invalid request body: 'addressBookUrls[0]' must be an address book path /addressbooks/{baseId}/{bookId}"),
-            Arguments.of("[\"/addressbooks/abc/contacts/card.vcf\"]",
-                "Invalid request body: 'addressBookUrls[0]' must be an address book path /addressbooks/{baseId}/{bookId}"),
-            Arguments.of("[\"/addressbooks/abc\"]",
-                "Invalid request body: 'addressBookUrls[0]' must be an address book path /addressbooks/{baseId}/{bookId}"),
-            Arguments.of("[\"/addressbooks/abc/contacts/\"]",
-                "Invalid request body: 'addressBookUrls[0]' must be an address book path /addressbooks/{baseId}/{bookId}"),
-            Arguments.of("[\"/addressbooks/../contacts\"]",
-                "Invalid request body: 'addressBookUrls[0]' must be an address book path /addressbooks/{baseId}/{bookId}"));
-    }
-
-    @ParameterizedTest
-    @MethodSource("invalidAddressBookUrls")
-    void shouldRejectInvalidAddressBookUrls(String addressBookUrls, String expectedDetails) {
-        given()
-            .body("""
-                {
-                  "q": "carol",
-                  "objectTypes": ["contact"],
-                  "limit": 10,
-                  "addressBookUrls": %s
-                }""".formatted(addressBookUrls))
-        .when()
-            .post()
-        .then()
-            .statusCode(HttpStatus.SC_BAD_REQUEST)
-            .body("error.details", equalTo(expectedDetails));
-    }
-
-    @Test
-    void shouldRejectTheFilterWhenObjectTypesExcludeContacts() {
-        given()
-            .body("""
-                {
-                  "q": "carol",
-                  "objectTypes": ["user", "resource"],
-                  "limit": 10,
-                  "addressBookUrls": [%s]
-                }""".formatted(quoted(bobContacts)))
-        .when()
-            .post()
-        .then()
-            .statusCode(HttpStatus.SC_BAD_REQUEST)
-            .body("error.details", startsWith("'addressBookUrls' filters contacts only"));
-    }
-
-    @Test
-    void shouldRejectTooManyAddressBookUrls() {
-        String addressBookUrls = IntStream.rangeClosed(0, PeopleSearchRoute.MAX_ADDRESS_BOOK_URLS)
-            .mapToObj(index -> "\"/addressbooks/base/book" + index + "\"")
-            .collect(Collectors.joining(","));
-
-        given()
-            .body("""
-                {
-                  "q": "carol",
-                  "objectTypes": ["contact"],
-                  "limit": 10,
-                  "addressBookUrls": [%s]
-                }""".formatted(addressBookUrls))
-        .when()
-            .post()
-        .then()
-            .statusCode(HttpStatus.SC_BAD_REQUEST);
     }
 }
