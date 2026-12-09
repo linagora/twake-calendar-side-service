@@ -581,6 +581,28 @@ Will return:
 
 Used by SPAs for auto-complete.
 
+Experimental: the optional `addressBookUrls` field restricts the contacts to the given address books:
+
+```
+POST /api/people/search
+{
+  "q": "carol",
+  "objectTypes": ["contact"],
+  "limit": 10,
+  "addressBookUrls": [
+    "/addressbooks/alice-id/contacts",
+    "/addressbooks/domain-id/dab"
+  ]
+}
+```
+
+- Each entry is a relative address book path `/addressbooks/{baseId}/{bookId}`, at most 64 entries. Absolute URLs, contact paths, `null` entries and a `null` or non-array value answer 400.
+- Omitted: the contact search is unchanged.
+- Empty array: no contact is returned.
+- Otherwise contacts come only from the requested address books the caller may read (personal, shared, subscribed or domain address books, as esn-sabre decides for the caller); a shared or subscribed mirror is searched through its source. Unreadable books are ignored; when none is readable no contact is returned.
+- Only contacts are filtered: other object types are searched as usual. Naming object types that exclude `contact` together with this field answers 400 (an empty `objectTypes` means all types).
+- Each matching email of a contact is one result; an email found in several address books is returned once.
+
 ### /api/themes/{domainId}/logo
 
 Redirect to the SPA `/calendar/assets/images/white-logo.svg` own image.

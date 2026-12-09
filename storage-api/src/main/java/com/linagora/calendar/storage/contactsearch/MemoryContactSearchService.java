@@ -31,12 +31,22 @@ import com.google.common.collect.HashBasedTable;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Table;
 import com.google.common.collect.Tables;
+import com.google.inject.AbstractModule;
+import com.google.inject.Module;
+import com.google.inject.Scopes;
 import com.linagora.calendar.storage.AddressBookURL;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 public class MemoryContactSearchService implements ContactSearchService {
+    public static final Module MODULE = new AbstractModule() {
+        @Override
+        protected void configure() {
+            bind(MemoryContactSearchService.class).in(Scopes.SINGLETON);
+            bind(ContactSearchService.class).to(MemoryContactSearchService.class);
+        }
+    };
 
     private final Table<AddressBookURL, String, ContactSearchDocument> store = Tables.synchronizedTable(HashBasedTable.create());
 

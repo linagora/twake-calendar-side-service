@@ -27,6 +27,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import javax.net.ssl.SSLException;
 
@@ -637,6 +638,52 @@ public class CardDavClient extends DavClient {
             .map(jsonNode -> jsonNode.path("_links").path("self").path("href").asText())
             .map(href -> AddressBookURL.parse(StringUtils.removeEnd(href, ".json")))
             .toList();
+    }
+
+    /**
+     * The address books listed under the user (personal, accepted shares and subscriptions), read as that user,
+     * each mapped to the address book holding its contacts: the `openpaas:source` of a mirror, itself otherwise.
+     */
+    public Mono<Map<AddressBookURL, AddressBookURL>> listUserAddressBookSources(Username username, OpenPaaSId userId) {
+        return listUserAddressBooksAsBytes(username, userId)
+            .map(json -> extractAddressBooks(new String(json, StandardCharsets.UTF_8)).stream()
+                .collect(Collectors.toMap(this::listedAddressBookURL, this::sourceAddressBookURL,
+                    (first, _) -> first, LinkedHashMap::new)));
+    }
+
+    private AddressBookURL listedAddressBookURL(JsonNode addressBook) {
+        return addressBookURLFromHref(addressBook.path("_links").path("self").path("href").asText());
+    }
+
+    private AddressBookURL sourceAddressBookURL(JsonNode addressBook) {
+        if (isMirror(addressBook)) {
+            return addressBookURLFromHref(addressBook.path(ADDRESS_BOOK_SOURCE_PROPERTY).asText());
+        }
+        return listedAddressBookURL(addressBook);
+    }
+
+    private static AddressBookURL addressBookURLFromHref(String href) {
+        return AddressBookURL.parse(StringUtils.removeEnd(URI.create(href).getPath(), ".json"));
+    }
+
+    /**
+     * Whether the user may read the contacts of the address book, as decided by esn-sabre on a request made as
+     * that user. A missing address book is not readable.
+     */
+    public Mono<Boolean> isAddressBookReadable(Username username, AddressBookURL addressBookURL) {
+        String uri = addressBookURL.asUri().toASCIIString() + "?" + LIMIT_PARAM + "=1";
+        return httpClientWithImpersonation(username)
+            .headers(headers -> headers.add(HttpHeaderNames.ACCEPT, "application/json"))
+            .get()
+            .uri(uri)
+            .responseSingle((response, buf) -> switch (response.status().code()) {
+                case HttpStatus.SC_OK -> buf.then(Mono.just(true));
+                case HttpStatus.SC_NOT_FOUND, HttpStatus.SC_UNAUTHORIZED, HttpStatus.SC_FORBIDDEN -> buf.then(Mono.just(false));
+                default -> responseBodyAsString(buf)
+                    .flatMap(errorBody -> Mono.error(new DavClientException(
+                        "Unexpected status code: %d when checking read access to address book %s\n%s"
+                            .formatted(response.status().code(), addressBookURL.asUri(), errorBody))));
+            });
     }
 
     private boolean isMirror(JsonNode addressBook) {

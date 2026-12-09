@@ -22,8 +22,10 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.UnaryOperator;
+import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import jakarta.inject.Inject;
@@ -51,7 +53,9 @@ import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import com.linagora.calendar.restapi.routes.people.search.AddressBookScope;
 import com.linagora.calendar.restapi.routes.people.search.PeopleSearchService;
+import com.linagora.calendar.storage.AddressBookURL;
 
 import io.netty.handler.codec.http.HttpMethod;
 import reactor.core.publisher.Mono;
@@ -61,9 +65,12 @@ import reactor.netty.http.server.HttpServerResponse;
 public class PeopleSearchRoute extends CalendarRoute {
     public static final int MAX_RESULTS_LIMIT = 256;
     public static final int MAX_QUERY_LENGTH = 256;
+    public static final int MAX_ADDRESS_BOOK_URLS = 64;
 
     public static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
     private static final String INVALID_BODY_PREFIX = "Invalid request body: ";
+    private static final String ADDRESS_BOOK_URLS = "addressBookUrls";
+    private static final Pattern ADDRESS_BOOK_PATH = Pattern.compile("/addressbooks/[^/]+/[^/]+");
     private static final ObjectMapper REQUEST_MAPPER = JsonMapper.builder()
         .withCoercionConfig(LogicalType.Textual, config -> config
             .setCoercion(CoercionInputShape.Integer, CoercionAction.Fail)
@@ -89,13 +96,22 @@ public class PeopleSearchRoute extends CalendarRoute {
     @JsonIgnoreProperties(ignoreUnknown = true)
     record SearchRequestDTO(@JsonProperty("q") String query,
                             @JsonProperty("objectTypes") List<String> objectTypes,
-                            @JsonProperty("limit") Integer limit) {
+                            @JsonProperty("limit") Integer limit,
+                            // A JsonNode, as an explicit null (NullNode) must be told apart from an omitted field (null).
+                            @JsonProperty(ADDRESS_BOOK_URLS) JsonNode addressBookUrls) {
         @JsonIgnore
         public Set<ObjectType> parsedObjectTypes() {
             return objectTypes.stream()
                 .flatMap(s -> ObjectType.parse(s).stream())
                 .collect(ImmutableSet.toImmutableSet());
         }
+    }
+
+    /**
+     * @param objectTypes the object types searched; none means all supported types
+     * @param addressBookScope the address books contacts are restricted to; absent keeps the legacy contact search
+     */
+    record SearchRequest(String query, Set<ObjectType> objectTypes, int limit, Optional<AddressBookScope> addressBookScope) {
     }
 
     public interface ResponseDTO {
@@ -170,7 +186,7 @@ public class PeopleSearchRoute extends CalendarRoute {
             .flatMap(PeopleSearchRoute::parseRequest)
             .switchIfEmpty(Mono.error(() -> new IllegalArgumentException(INVALID_BODY_PREFIX + "a JSON body is required")))
             .map(validateRequest())
-            .flatMapMany(requestDTO -> peopleSearchService.search(session, requestDTO.query, requestDTO.parsedObjectTypes(), requestDTO.limit))
+            .flatMapMany(request -> peopleSearchService.search(session, request.query(), request.objectTypes(), request.limit(), request.addressBookScope()))
             .collectList()
             .map(Throwing.function(OBJECT_MAPPER::writeValueAsBytes))
             .flatMap(bytes -> res.status(200)
@@ -217,7 +233,7 @@ public class PeopleSearchRoute extends CalendarRoute {
         return "a JSON object";
     }
 
-    private UnaryOperator<SearchRequestDTO> validateRequest() {
+    private Function<SearchRequestDTO, SearchRequest> validateRequest() {
         return requestDTO -> {
             Preconditions.checkArgument(requestDTO.query != null, INVALID_BODY_PREFIX + "'q' is required");
             Preconditions.checkArgument(requestDTO.objectTypes != null, INVALID_BODY_PREFIX + "'objectTypes' is required");
@@ -226,7 +242,32 @@ public class PeopleSearchRoute extends CalendarRoute {
             Preconditions.checkArgument(requestDTO.limit <= MAX_RESULTS_LIMIT, "Maximum limit allowed: " + MAX_RESULTS_LIMIT + ", but got: " + requestDTO.limit);
             Preconditions.checkArgument(requestDTO.query.length() <= MAX_QUERY_LENGTH,
                 "Maximum query length allowed: " + MAX_QUERY_LENGTH);
-            return requestDTO;
+            Set<ObjectType> objectTypes = requestDTO.parsedObjectTypes();
+            Optional<AddressBookScope> addressBookScope = Optional.ofNullable(requestDTO.addressBookUrls)
+                .map(addressBookUrls -> parseAddressBookScope(addressBookUrls, objectTypes));
+            return new SearchRequest(requestDTO.query, objectTypes, requestDTO.limit, addressBookScope);
         };
+    }
+
+    private static AddressBookScope parseAddressBookScope(JsonNode addressBookUrls, Set<ObjectType> objectTypes) {
+        Preconditions.checkArgument(addressBookUrls.isArray(), INVALID_BODY_PREFIX + "'" + ADDRESS_BOOK_URLS + "' must be an array");
+        Preconditions.checkArgument(addressBookUrls.size() <= MAX_ADDRESS_BOOK_URLS,
+            "Maximum number of address book URLs allowed: " + MAX_ADDRESS_BOOK_URLS);
+        Preconditions.checkArgument(objectTypes.isEmpty() || objectTypes.contains(ObjectType.CONTACT),
+            "'" + ADDRESS_BOOK_URLS + "' filters contacts only: 'objectTypes' must include '" + ObjectType.CONTACT.serialize() + "'");
+
+        return new AddressBookScope(IntStream.range(0, addressBookUrls.size())
+            .mapToObj(index -> parseAddressBookUrl(addressBookUrls.get(index), index))
+            .collect(ImmutableSet.toImmutableSet()));
+    }
+
+    private static AddressBookURL parseAddressBookUrl(JsonNode entry, int index) {
+        String invalidEntry = INVALID_BODY_PREFIX + "'" + ADDRESS_BOOK_URLS + "[" + index + "]' must be an address book path /addressbooks/{baseId}/{bookId}";
+        Preconditions.checkArgument(entry.isTextual() && ADDRESS_BOOK_PATH.matcher(entry.textValue()).matches(), invalidEntry);
+        try {
+            return AddressBookURL.parse(entry.textValue());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(invalidEntry, e);
+        }
     }
 }

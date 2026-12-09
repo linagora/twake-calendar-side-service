@@ -91,10 +91,12 @@ import com.linagora.calendar.storage.OpenPaaSUserDeletionTaskStep;
 import com.linagora.calendar.storage.TechnicalUserTokenModule;
 import com.linagora.calendar.storage.booking.BookingLinkDeletionTaskStep;
 import com.linagora.calendar.storage.configuration.ReadOnlyPropertyProviderModule;
+import com.linagora.calendar.storage.contactsearch.MemoryContactSearchService;
 import com.linagora.calendar.storage.eventsearch.CalendarSearchDeletionTaskStep;
 import com.linagora.calendar.storage.eventsearch.MemoryCalendarSearchService;
 import com.linagora.calendar.storage.ldap.LdapStorageModule;
 import com.linagora.calendar.storage.mongodb.MongoDBStorageModule;
+import com.linagora.calendar.storage.opensearch.OpenSearchContactSearchModule;
 import com.linagora.calendar.storage.opensearch.OpensearchCalendarSearchModule;
 import com.linagora.calendar.storage.redis.RedisCommonModule;
 import com.linagora.calendar.storage.redis.RedisEventBusModule;
@@ -202,9 +204,9 @@ public class TwakeCalendarMain {
             }
 
             switch (calendarEventSearchChoice) {
-                case MEMORY -> modules.add(MemoryCalendarSearchService.MODULE);
+                case MEMORY -> modules.add(MemoryCalendarSearchService.MODULE, MemoryContactSearchService.MODULE);
                 case OPENSEARCH -> {
-                    modules.add(new OpensearchCalendarSearchModule());
+                    modules.add(new OpensearchCalendarSearchModule(), new OpenSearchContactSearchModule());
                     if (autoCompleteChoice == TwakeCalendarConfiguration.AutoCompleteChoice.MEMORY) {
                         modules.add(OpensearchCalendarSearchModule.OPEN_SEARCH_CONFIGURATION_MODULE);
                     }

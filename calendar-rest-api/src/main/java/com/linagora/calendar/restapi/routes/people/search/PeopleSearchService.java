@@ -21,6 +21,7 @@ package com.linagora.calendar.restapi.routes.people.search;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 
 import jakarta.inject.Inject;
@@ -52,9 +53,14 @@ public class PeopleSearchService {
     }
 
     public Flux<ResponseDTO> search(MailboxSession session, String query, Set<ObjectType> objectTypesFilter, int limit) {
+        return search(session, query, objectTypesFilter, limit, Optional.empty());
+    }
+
+    public Flux<ResponseDTO> search(MailboxSession session, String query, Set<ObjectType> objectTypesFilter, int limit,
+                                    Optional<AddressBookScope> addressBookScope) {
         return Flux.fromIterable(searchProviders)
             .filter(provider -> objectTypesFilter.isEmpty() || !Collections.disjoint(objectTypesFilter, provider.supportedTypes()))
-            .flatMap(provider -> provider.search(session, query, objectTypesFilter, limit))
+            .flatMap(provider -> provider.search(session, query, objectTypesFilter, limit, addressBookScope))
             .sort(RESULT_COMPARATOR)
             .take(limit);
     }

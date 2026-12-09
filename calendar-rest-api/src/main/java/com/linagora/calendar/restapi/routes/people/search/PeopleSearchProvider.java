@@ -18,6 +18,7 @@
 
 package com.linagora.calendar.restapi.routes.people.search;
 
+import java.util.Optional;
 import java.util.Set;
 
 import org.apache.james.mailbox.MailboxSession;
@@ -30,4 +31,13 @@ public interface PeopleSearchProvider {
     Set<PeopleSearchRoute.ObjectType> supportedTypes();
 
     Flux<PeopleSearchRoute.ResponseDTO> search(MailboxSession session, String query, Set<PeopleSearchRoute.ObjectType> objectTypesFilter, int limit);
+
+    /**
+     * Searches restricted to the address books of the scope, when the client gives one. Only contacts come from
+     * address books: providers of other object types ignore the scope.
+     */
+    default Flux<PeopleSearchRoute.ResponseDTO> search(MailboxSession session, String query, Set<PeopleSearchRoute.ObjectType> objectTypesFilter,
+                                                       int limit, Optional<AddressBookScope> addressBookScope) {
+        return search(session, query, objectTypesFilter, limit);
+    }
 }
