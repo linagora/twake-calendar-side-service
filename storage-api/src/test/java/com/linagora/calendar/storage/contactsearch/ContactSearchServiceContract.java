@@ -50,6 +50,8 @@ public interface ContactSearchServiceContract {
         .and().pollDelay(ONE_HUNDRED_MILLISECONDS)
         .await()
         .atMost(Durations.TEN_SECONDS);
+    String DOMAIN_ADDRESS_BOOK_ID = "dab";
+    String DOMAIN_MEMBERS_ADDRESS_BOOK_ID = "domain-members";
 
     ContactSearchService testee();
 
@@ -229,6 +231,32 @@ public interface ContactSearchServiceContract {
         CALMLY_AWAIT.untilAsserted(() -> {
             assertThat(search("alice", book)).containsExactly(alice);
             assertThat(search("alice", book, sameOwnerBook)).containsExactlyInAnyOrder(alice, collectedAlice);
+        });
+    }
+
+    @Test
+    default void searchShouldMixPersonalAndDomainAddressBooksWithinTheSuppliedScope() {
+        OpenPaaSId domainId = new OpenPaaSId(UUID.randomUUID().toString());
+        AddressBookURL personalBook = newAddressBook();
+        AddressBookURL domainBook = new AddressBookURL(domainId, DOMAIN_ADDRESS_BOOK_ID);
+        AddressBookURL domainMembersBook = new AddressBookURL(domainId, DOMAIN_MEMBERS_ADDRESS_BOOK_ID);
+        AddressBookURL otherDomainBook = new AddressBookURL(new OpenPaaSId(UUID.randomUUID().toString()), DOMAIN_ADDRESS_BOOK_ID);
+        AddressBookURL otherPersonalBook = newAddressBook();
+        ContactSearchDocument personal = contact(personalBook, "alice", "Alice Personal", "alice@personal.tld");
+        ContactSearchDocument domain = contact(domainBook, "alice", "Alice Domain", "alice@domain.tld");
+        ContactSearchDocument member = contact(domainMembersBook, "alice", "Alice Member", "alice@members.tld");
+
+        indexAll(personal, domain, member,
+            contact(otherDomainBook, "alice", "Alice Other Domain", "alice@other-domain.tld"),
+            contact(otherPersonalBook, "alice", "Alice Other Personal", "alice@other-personal.tld"));
+
+        CALMLY_AWAIT.untilAsserted(() -> {
+            assertThat(search("alice", personalBook, domainBook, domainMembersBook))
+                .containsExactlyInAnyOrder(personal, domain, member);
+            assertThat(search("alice", personalBook, domainMembersBook))
+                .containsExactlyInAnyOrder(personal, member);
+            assertThat(search("", domainBook, domainMembersBook))
+                .containsExactlyInAnyOrder(domain, member);
         });
     }
 
