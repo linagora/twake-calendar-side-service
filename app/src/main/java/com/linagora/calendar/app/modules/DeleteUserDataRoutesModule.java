@@ -28,6 +28,8 @@ import org.apache.james.webadmin.dto.DTOModuleInjections;
 import org.apache.james.webadmin.routes.DeleteUserDataRoutes;
 import org.apache.james.webadmin.service.DeleteUserDataTask;
 import org.apache.james.webadmin.service.DeleteUserDataTaskAdditionalInformationDTO;
+import org.apache.james.webadmin.service.DeleteUsersDataOfDomainTask;
+import org.apache.james.webadmin.service.DeleteUsersDataOfDomainTaskAdditionalInformationDTO;
 
 import com.google.inject.AbstractModule;
 import com.google.inject.multibindings.Multibinder;
@@ -49,6 +51,12 @@ public class DeleteUserDataRoutesModule extends AbstractModule {
                 .map(info -> (DeleteUserDataTask.AdditionalInformation) info)
                 .map(info -> userBelongsToDomain(domain, info.getUsername()))
                 .orElse(false));
+        predicates.addBinding().toInstance(
+            (domain, details) -> details.getAdditionalInformation()
+                .filter(info -> info instanceof DeleteUsersDataOfDomainTask.AdditionalInformation)
+                .map(info -> (DeleteUsersDataOfDomainTask.AdditionalInformation) info)
+                .map(info -> domain.equals(info.getDomain()))
+                .orElse(false));
     }
 
     private static boolean userBelongsToDomain(Domain domain, Username username) {
@@ -66,5 +74,16 @@ public class DeleteUserDataRoutesModule extends AbstractModule {
     @ProvidesIntoSet
     public AdditionalInformationDTOModule<? extends TaskExecutionDetails.AdditionalInformation, ? extends AdditionalInformationDTO> webAdminDeleteUserDataTaskAdditionalInformationDTO() {
         return DeleteUserDataTaskAdditionalInformationDTO.module();
+    }
+
+    @ProvidesIntoSet
+    public AdditionalInformationDTOModule<? extends TaskExecutionDetails.AdditionalInformation, ? extends AdditionalInformationDTO> deleteUsersDataOfDomainTaskAdditionalInformationDTO() {
+        return DeleteUsersDataOfDomainTaskAdditionalInformationDTO.module();
+    }
+
+    @Named(DTOModuleInjections.WEBADMIN_DTO)
+    @ProvidesIntoSet
+    public AdditionalInformationDTOModule<? extends TaskExecutionDetails.AdditionalInformation, ? extends AdditionalInformationDTO> webAdminDeleteUsersDataOfDomainTaskAdditionalInformationDTO() {
+        return DeleteUsersDataOfDomainTaskAdditionalInformationDTO.module();
     }
 }

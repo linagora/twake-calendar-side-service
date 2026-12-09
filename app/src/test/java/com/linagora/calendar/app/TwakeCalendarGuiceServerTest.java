@@ -343,6 +343,55 @@ class TwakeCalendarGuiceServerTest  {
     }
 
     @Test
+    void deleteUsersDataOfDomainTaskShouldExposeItsAdditionalInformation() {
+        given()
+            .put("/domains/qa-wipe.org")
+        .then()
+            .statusCode(204);
+
+        String taskId = with()
+            .queryParam("action", "deleteData")
+            .post("/domains/qa-wipe.org")
+            .jsonPath()
+            .get("taskId");
+
+        given()
+            .basePath(TasksRoutes.BASE)
+        .when()
+            .get(taskId + "/await")
+        .then()
+            .body("type", is("DeleteUsersDataOfDomainTask"))
+            .body("status", is("completed"))
+            .body("additionalInformation.type", is("DeleteUsersDataOfDomainTask"))
+            .body("additionalInformation.domain", is("qa-wipe.org"))
+            .body("additionalInformation.successfulUsersCount", is(0))
+            .body("additionalInformation.failedUsersCount", is(0))
+            .body("additionalInformation.timestamp", notNullValue());
+    }
+
+    @Test
+    void deleteUsersDataOfDomainTaskShouldBeListedInTheTasksOfItsDomain() {
+        given()
+            .put("/domains/qa-wipe.org")
+        .then()
+            .statusCode(204);
+
+        String taskId = with()
+            .queryParam("action", "deleteData")
+            .post("/domains/qa-wipe.org")
+            .jsonPath()
+            .get("taskId");
+
+        given()
+        .when()
+            .get("/domains/qa-wipe.org/tasks/" + taskId + "/await")
+        .then()
+            .statusCode(200)
+            .body("taskId", is(taskId))
+            .body("additionalInformation.domain", is("qa-wipe.org"));
+    }
+
+    @Test
     void shouldExposeWebAdminAlarmScheduleTask() {
         String taskId = given()
             .when()
