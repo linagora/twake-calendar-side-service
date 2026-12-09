@@ -22,22 +22,21 @@ import java.util.Set;
 
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableSet;
-import com.linagora.calendar.storage.AddressBookURL;
 
 /**
  * @param text text the display name or an email must contain, case-insensitively; blank matches every contact
- * @param addressBooks the only address books searched; none means no result
- * @param limit maximum number of contacts returned, applied after restricting to the address books
+ * @param collections the only collections searched; none means no result
+ * @param limit maximum number of contacts returned, applied after restricting to the collections
  */
-public record ContactSearchQuery(String text, Set<AddressBookURL> addressBooks, int limit) {
+public record ContactSearchQuery(String text, Set<ContactCollection> collections, int limit) {
     public static final int MAX_LIMIT = 256;
 
     public ContactSearchQuery {
         Preconditions.checkArgument(text != null, "text must not be null");
-        Preconditions.checkArgument(addressBooks != null, "addressBooks must not be null");
+        Preconditions.checkArgument(collections != null, "collections must not be null");
         Preconditions.checkArgument(limit > 0, "limit must be positive");
         Preconditions.checkArgument(limit <= MAX_LIMIT, "limit must be less than or equal to %s", MAX_LIMIT);
-        addressBooks = ImmutableSet.copyOf(addressBooks);
+        collections = ImmutableSet.copyOf(collections);
     }
 
     public String normalizedText() {

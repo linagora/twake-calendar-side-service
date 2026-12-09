@@ -55,21 +55,29 @@ public interface ContactSearchServiceContract {
 
     ContactSearchService testee();
 
-    static AddressBookURL newAddressBook() {
-        return new AddressBookURL(new OpenPaaSId(UUID.randomUUID().toString()), "contacts");
+    static OpenPaaSId newOwner() {
+        return new OpenPaaSId(UUID.randomUUID().toString());
     }
 
-    static ContactSearchDocument contact(AddressBookURL addressBook, String contactId, String displayName, String... emails) {
+    static ContactCollection addressBook(OpenPaaSId owner, String addressBookId) {
+        return ContactCollection.addressBook(new AddressBookURL(owner, addressBookId));
+    }
+
+    static ContactCollection newAddressBook() {
+        return addressBook(newOwner(), "contacts");
+    }
+
+    static ContactSearchDocument contact(ContactCollection addressBook, String contactId, String displayName, String... emails) {
         return new ContactSearchDocument(addressBook, contactId, displayName, Stream.of(emails)
             .map(Throwing.<String, MailAddress>function(MailAddress::new).sneakyThrow())
             .collect(ImmutableSet.toImmutableSet()));
     }
 
-    private List<ContactSearchDocument> search(String text, Set<AddressBookURL> addressBooks, int limit) {
+    private List<ContactSearchDocument> search(String text, Set<ContactCollection> addressBooks, int limit) {
         return testee().search(new ContactSearchQuery(text, addressBooks, limit)).collectList().block();
     }
 
-    private List<ContactSearchDocument> search(String text, AddressBookURL... addressBooks) {
+    private List<ContactSearchDocument> search(String text, ContactCollection... addressBooks) {
         return search(text, Set.of(addressBooks), ContactSearchQuery.MAX_LIMIT);
     }
 
@@ -82,7 +90,7 @@ public interface ContactSearchServiceContract {
 
     @Test
     default void searchShouldReturnIndexedContact() {
-        AddressBookURL book = newAddressBook();
+        ContactCollection book = newAddressBook();
         ContactSearchDocument alice = contact(book, "alice", "Alice Martin", "alice@domain.tld");
 
         indexAll(alice);
@@ -93,7 +101,7 @@ public interface ContactSearchServiceContract {
     @ParameterizedTest
     @ValueSource(strings = {"Martin", "martin", "MARTIN", "ice mar", "  Alice  "})
     default void searchShouldMatchDisplayNameCaseInsensitively(String text) {
-        AddressBookURL book = newAddressBook();
+        ContactCollection book = newAddressBook();
         ContactSearchDocument alice = contact(book, "alice", "Alice Martin", "a1@domain.tld");
 
         indexAll(alice);
@@ -104,7 +112,7 @@ public interface ContactSearchServiceContract {
     @ParameterizedTest
     @ValueSource(strings = {"second@other.tld", "SECOND@OTHER.TLD", "second", "other.tld", "nd@oth"})
     default void searchShouldMatchAnyEmailCaseInsensitively(String text) {
-        AddressBookURL book = newAddressBook();
+        ContactCollection book = newAddressBook();
         ContactSearchDocument alice = contact(book, "alice", "Alice", "first@domain.tld", "second@other.tld");
 
         indexAll(alice);
@@ -114,7 +122,7 @@ public interface ContactSearchServiceContract {
 
     @Test
     default void searchShouldMatchContactWithoutDisplayNameByEmail() {
-        AddressBookURL book = newAddressBook();
+        ContactCollection book = newAddressBook();
         ContactSearchDocument anonymous = new ContactSearchDocument(book, "anonymous", Optional.empty(),
             Set.of(Throwing.supplier(() -> new MailAddress("anonymous@domain.tld")).get()));
 
@@ -125,7 +133,7 @@ public interface ContactSearchServiceContract {
 
     @Test
     default void searchShouldNotReturnContactsNotMatching() {
-        AddressBookURL book = newAddressBook();
+        ContactCollection book = newAddressBook();
         ContactSearchDocument alice = contact(book, "alice", "Alice", "alice@domain.tld");
         ContactSearchDocument bob = contact(book, "bob", "Bob", "bob@domain.tld");
 
@@ -137,7 +145,7 @@ public interface ContactSearchServiceContract {
     @ParameterizedTest
     @ValueSource(strings = {"a*e", "a?ice", "al\\ice", "*", "?"})
     default void searchShouldTakeWildcardCharactersLiterally(String text) {
-        AddressBookURL book = newAddressBook();
+        ContactCollection book = newAddressBook();
         ContactSearchDocument alice = contact(book, "alice", "Alice", "alice@domain.tld");
 
         indexAll(alice);
@@ -148,7 +156,7 @@ public interface ContactSearchServiceContract {
 
     @Test
     default void searchShouldMatchWildcardCharactersOfTheContact() {
-        AddressBookURL book = newAddressBook();
+        ContactCollection book = newAddressBook();
         ContactSearchDocument starred = contact(book, "starred", "Star * Name");
 
         indexAll(starred);
@@ -158,7 +166,7 @@ public interface ContactSearchServiceContract {
 
     @Test
     default void indexShouldReplaceTheWholeContact() {
-        AddressBookURL book = newAddressBook();
+        ContactCollection book = newAddressBook();
         indexAll(contact(book, "contact", "Old Name", "old@domain.tld", "kept@domain.tld"));
         CALMLY_AWAIT.untilAsserted(() -> assertThat(search("old", book)).hasSize(1));
 
@@ -174,7 +182,7 @@ public interface ContactSearchServiceContract {
 
     @Test
     default void indexShouldDropRemovedEmails() {
-        AddressBookURL book = newAddressBook();
+        ContactCollection book = newAddressBook();
         indexAll(contact(book, "contact", "Name", "removed@domain.tld", "kept@domain.tld"));
         CALMLY_AWAIT.untilAsserted(() -> assertThat(search("removed", book)).hasSize(1));
 
@@ -189,8 +197,8 @@ public interface ContactSearchServiceContract {
 
     @Test
     default void emptyTextShouldReturnEveryContactOfTheAddressBooks() {
-        AddressBookURL book = newAddressBook();
-        AddressBookURL otherBook = newAddressBook();
+        ContactCollection book = newAddressBook();
+        ContactCollection otherBook = newAddressBook();
         ContactSearchDocument alice = contact(book, "alice", "Alice", "alice@domain.tld");
         ContactSearchDocument bob = contact(book, "bob", "Bob", "bob@domain.tld");
 
@@ -202,8 +210,9 @@ public interface ContactSearchServiceContract {
 
     @Test
     default void searchShouldOrderByDisplayNameThenAddressBookThenContactId() {
-        AddressBookURL book = new AddressBookURL(new OpenPaaSId(UUID.randomUUID().toString()), "a-book");
-        AddressBookURL otherBook = new AddressBookURL(book.baseId(), "b-book");
+        OpenPaaSId owner = newOwner();
+        ContactCollection book = addressBook(owner, "a-book");
+        ContactCollection otherBook = addressBook(owner, "b-book");
         ContactSearchDocument noName = new ContactSearchDocument(book, "0", Optional.empty(),
             Set.of(Throwing.supplier(() -> new MailAddress("noname@domain.tld")).get()));
         ContactSearchDocument zoe = contact(book, "1", "zoe");
@@ -220,9 +229,10 @@ public interface ContactSearchServiceContract {
 
     @Test
     default void searchShouldBeRestrictedToTheSuppliedAddressBooks() {
-        AddressBookURL book = newAddressBook();
-        AddressBookURL sameOwnerBook = new AddressBookURL(book.baseId(), "collected");
-        AddressBookURL otherBook = newAddressBook();
+        OpenPaaSId owner = newOwner();
+        ContactCollection book = addressBook(owner, "contacts");
+        ContactCollection sameOwnerBook = addressBook(owner, "collected");
+        ContactCollection otherBook = newAddressBook();
         ContactSearchDocument alice = contact(book, "alice", "Alice", "alice@domain.tld");
         ContactSearchDocument collectedAlice = contact(sameOwnerBook, "alice", "Alice", "alice@domain.tld");
 
@@ -236,12 +246,12 @@ public interface ContactSearchServiceContract {
 
     @Test
     default void searchShouldMixPersonalAndDomainAddressBooksWithinTheSuppliedScope() {
-        OpenPaaSId domainId = new OpenPaaSId(UUID.randomUUID().toString());
-        AddressBookURL personalBook = newAddressBook();
-        AddressBookURL domainBook = new AddressBookURL(domainId, DOMAIN_ADDRESS_BOOK_ID);
-        AddressBookURL domainMembersBook = new AddressBookURL(domainId, DOMAIN_MEMBERS_ADDRESS_BOOK_ID);
-        AddressBookURL otherDomainBook = new AddressBookURL(new OpenPaaSId(UUID.randomUUID().toString()), DOMAIN_ADDRESS_BOOK_ID);
-        AddressBookURL otherPersonalBook = newAddressBook();
+        OpenPaaSId domainId = newOwner();
+        ContactCollection personalBook = newAddressBook();
+        ContactCollection domainBook = addressBook(domainId, DOMAIN_ADDRESS_BOOK_ID);
+        ContactCollection domainMembersBook = addressBook(domainId, DOMAIN_MEMBERS_ADDRESS_BOOK_ID);
+        ContactCollection otherDomainBook = addressBook(newOwner(), DOMAIN_ADDRESS_BOOK_ID);
+        ContactCollection otherPersonalBook = newAddressBook();
         ContactSearchDocument personal = contact(personalBook, "alice", "Alice Personal", "alice@personal.tld");
         ContactSearchDocument domain = contact(domainBook, "alice", "Alice Domain", "alice@domain.tld");
         ContactSearchDocument member = contact(domainMembersBook, "alice", "Alice Member", "alice@members.tld");
@@ -262,8 +272,8 @@ public interface ContactSearchServiceContract {
 
     @Test
     default void searchShouldKeepContactsOfDifferentAddressBooksDistinct() {
-        AddressBookURL book = newAddressBook();
-        AddressBookURL otherBook = newAddressBook();
+        ContactCollection book = newAddressBook();
+        ContactCollection otherBook = newAddressBook();
         ContactSearchDocument alice = contact(book, "same-id", "Alice", "alice@domain.tld");
         ContactSearchDocument otherAlice = contact(otherBook, "same-id", "Alice", "alice@other.tld");
 
@@ -275,7 +285,7 @@ public interface ContactSearchServiceContract {
 
     @Test
     default void searchShouldReturnNothingWhenNoAddressBookIsSupplied() {
-        AddressBookURL book = newAddressBook();
+        ContactCollection book = newAddressBook();
         ContactSearchDocument alice = contact(book, "alice", "Alice", "alice@domain.tld");
 
         indexAll(alice);
@@ -292,7 +302,7 @@ public interface ContactSearchServiceContract {
 
     @Test
     default void searchShouldApplyTheLimit() {
-        AddressBookURL book = newAddressBook();
+        ContactCollection book = newAddressBook();
         indexAll(IntStream.range(0, 5)
             .mapToObj(i -> contact(book, "contact" + i, "Contact " + i))
             .toArray(ContactSearchDocument[]::new));
@@ -305,8 +315,8 @@ public interface ContactSearchServiceContract {
 
     @Test
     default void searchShouldRestrictToAddressBooksBeforeApplyingTheLimit() {
-        AddressBookURL book = newAddressBook();
-        AddressBookURL otherBook = newAddressBook();
+        ContactCollection book = newAddressBook();
+        ContactCollection otherBook = newAddressBook();
         // Contacts of the other book sort first: a limit applied before the scope would only keep them.
         indexAll(IntStream.range(0, 5)
             .mapToObj(i -> contact(otherBook, "other" + i, "A contact " + i))
@@ -321,7 +331,7 @@ public interface ContactSearchServiceContract {
 
     @Test
     default void deleteShouldRemoveTheContact() {
-        AddressBookURL book = newAddressBook();
+        ContactCollection book = newAddressBook();
         ContactSearchDocument alice = contact(book, "alice", "Alice", "alice@domain.tld");
         ContactSearchDocument bob = contact(book, "bob", "Bob", "bob@domain.tld");
         indexAll(alice, bob);
@@ -334,8 +344,9 @@ public interface ContactSearchServiceContract {
 
     @Test
     default void deleteShouldNotAffectTheSameContactIdOfAnotherAddressBook() {
-        AddressBookURL book = newAddressBook();
-        AddressBookURL sameOwnerBook = new AddressBookURL(book.baseId(), "collected");
+        OpenPaaSId owner = newOwner();
+        ContactCollection book = addressBook(owner, "contacts");
+        ContactCollection sameOwnerBook = addressBook(owner, "collected");
         ContactSearchDocument alice = contact(book, "alice", "Alice", "alice@domain.tld");
         ContactSearchDocument collectedAlice = contact(sameOwnerBook, "alice", "Alice", "alice@domain.tld");
         indexAll(alice, collectedAlice);
@@ -348,14 +359,14 @@ public interface ContactSearchServiceContract {
 
     @Test
     default void deleteShouldBeIdempotent() {
-        AddressBookURL book = newAddressBook();
+        ContactCollection book = newAddressBook();
 
         assertThatCode(() -> testee().delete(book, "unknown").block()).doesNotThrowAnyException();
     }
 
     @Test
     default void deleteAllShouldRemoveEveryContactOfTheAddressBook() {
-        AddressBookURL book = newAddressBook();
+        ContactCollection book = newAddressBook();
         indexAll(contact(book, "alice", "Alice"), contact(book, "bob", "Bob"));
         CALMLY_AWAIT.untilAsserted(() -> assertThat(search("", book)).hasSize(2));
 
@@ -366,9 +377,10 @@ public interface ContactSearchServiceContract {
 
     @Test
     default void deleteAllShouldNotAffectOtherAddressBooks() {
-        AddressBookURL book = newAddressBook();
-        AddressBookURL sameOwnerBook = new AddressBookURL(book.baseId(), "collected");
-        AddressBookURL otherBook = newAddressBook();
+        OpenPaaSId owner = newOwner();
+        ContactCollection book = addressBook(owner, "contacts");
+        ContactCollection sameOwnerBook = addressBook(owner, "collected");
+        ContactCollection otherBook = newAddressBook();
         ContactSearchDocument collected = contact(sameOwnerBook, "alice", "Alice");
         ContactSearchDocument other = contact(otherBook, "alice", "Alice");
         indexAll(contact(book, "alice", "Alice"), collected, other);
@@ -387,7 +399,7 @@ public interface ContactSearchServiceContract {
 
     @Test
     default void indexingAfterDeleteAllShouldWork() {
-        AddressBookURL book = newAddressBook();
+        ContactCollection book = newAddressBook();
         indexAll(contact(book, "alice", "Alice"));
         CALMLY_AWAIT.untilAsserted(() -> assertThat(search("", book)).hasSize(1));
         testee().deleteAll(book).block();

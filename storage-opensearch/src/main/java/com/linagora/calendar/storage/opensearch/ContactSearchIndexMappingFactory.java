@@ -39,7 +39,8 @@ import com.google.common.collect.ImmutableMap;
 public class ContactSearchIndexMappingFactory {
 
     interface ContactFields {
-        String ADDRESS_BOOK_URL = "addressBookURL";
+        String COLLECTION_TYPE = "collectionType";
+        String COLLECTION_ID = "collectionId";
         String CONTACT_ID = "contactId";
         String DISPLAY_NAME = "displayName";
         String EMAILS = "emails";
@@ -70,7 +71,8 @@ public class ContactSearchIndexMappingFactory {
 
         return new TypeMapping.Builder()
             .properties(ImmutableMap.of(
-                ContactFields.ADDRESS_BOOK_URL, keyword,
+                ContactFields.COLLECTION_TYPE, keyword,
+                ContactFields.COLLECTION_ID, keyword,
                 ContactFields.CONTACT_ID, keyword,
                 ContactFields.DISPLAY_NAME, lowerCasedKeyword,
                 ContactFields.EMAILS, lowerCasedKeyword))

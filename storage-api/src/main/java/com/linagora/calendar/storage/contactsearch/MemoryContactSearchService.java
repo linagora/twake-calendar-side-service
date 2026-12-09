@@ -31,43 +31,42 @@ import com.google.common.collect.HashBasedTable;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Table;
 import com.google.common.collect.Tables;
-import com.linagora.calendar.storage.AddressBookURL;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 public class MemoryContactSearchService implements ContactSearchService {
 
-    private final Table<AddressBookURL, String, ContactSearchDocument> store = Tables.synchronizedTable(HashBasedTable.create());
+    private final Table<ContactCollection, String, ContactSearchDocument> store = Tables.synchronizedTable(HashBasedTable.create());
 
     @Override
     public Mono<Void> index(ContactSearchDocument document) {
         Preconditions.checkArgument(document != null, "document must not be null");
-        return Mono.fromRunnable(() -> store.put(document.addressBookURL(), document.contactId(), document));
+        return Mono.fromRunnable(() -> store.put(document.collection(), document.contactId(), document));
     }
 
     @Override
-    public Mono<Void> delete(AddressBookURL addressBookURL, String contactId) {
-        return Mono.fromRunnable(() -> store.remove(addressBookURL, contactId));
+    public Mono<Void> delete(ContactCollection collection, String contactId) {
+        return Mono.fromRunnable(() -> store.remove(collection, contactId));
     }
 
     @Override
-    public Mono<Void> deleteAll(AddressBookURL addressBookURL) {
-        return Mono.fromRunnable(() -> store.row(addressBookURL).clear());
+    public Mono<Void> deleteAll(ContactCollection collection) {
+        return Mono.fromRunnable(() -> store.row(collection).clear());
     }
 
     @Override
     public Flux<ContactSearchDocument> search(ContactSearchQuery query) {
         Preconditions.checkArgument(query != null, "query must not be null");
-        return Flux.defer(() -> Flux.fromIterable(contactsOf(query.addressBooks()))
+        return Flux.defer(() -> Flux.fromIterable(contactsOf(query.collections()))
             .filter(matching(query))
             .sort(ContactSearchDocument.SEARCH_ORDER)
             .take(query.limit()));
     }
 
-    private List<ContactSearchDocument> contactsOf(Set<AddressBookURL> addressBooks) {
+    private List<ContactSearchDocument> contactsOf(Set<ContactCollection> collections) {
         synchronized (store) {
-            return addressBooks.stream()
+            return collections.stream()
                 .map(store::row)
                 .map(Map::values)
                 .flatMap(Collection::stream)

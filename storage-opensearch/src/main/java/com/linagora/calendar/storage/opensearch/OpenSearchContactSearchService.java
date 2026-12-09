@@ -18,8 +18,11 @@
 
 package com.linagora.calendar.storage.opensearch;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import jakarta.inject.Inject;
 
@@ -42,7 +45,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
-import com.linagora.calendar.storage.AddressBookURL;
+import com.linagora.calendar.storage.contactsearch.ContactCollection;
 import com.linagora.calendar.storage.contactsearch.ContactSearchDocument;
 import com.linagora.calendar.storage.contactsearch.ContactSearchQuery;
 import com.linagora.calendar.storage.contactsearch.ContactSearchService;
@@ -53,7 +56,7 @@ import reactor.core.publisher.Mono;
 
 /**
  * Like the calendar search index, writes never force a refresh: the periodic refresh makes them visible.
- * Documents are routed by the address book owner ({@code baseId}), so that a search usually hits few shards.
+ * Documents are routed by their collection, so that deleting a whole collection hits a single shard.
  */
 public class OpenSearchContactSearchService implements ContactSearchService {
     private static final String WILDCARD = "*";
@@ -77,28 +80,28 @@ public class OpenSearchContactSearchService implements ContactSearchService {
         Preconditions.checkArgument(document != null, "document must not be null");
 
         return Mono.fromCallable(() -> mapper.writeValueAsString(ContactSearchIndexDocument.from(document)))
-            .flatMap(content -> indexer.index(documentId(document.addressBookURL(), document.contactId()), content,
-                routingKey(document.addressBookURL())))
+            .flatMap(content -> indexer.index(documentId(document.collection(), document.contactId()), content,
+                routingKey(document.collection())))
             .then();
     }
 
     @Override
-    public Mono<Void> delete(AddressBookURL addressBookURL, String contactId) {
-        Preconditions.checkArgument(addressBookURL != null, "addressBookURL must not be null");
+    public Mono<Void> delete(ContactCollection collection, String contactId) {
+        Preconditions.checkArgument(collection != null, "collection must not be null");
         Preconditions.checkArgument(contactId != null, "contactId must not be null");
 
-        return indexer.delete(List.of(documentId(addressBookURL, contactId)), routingKey(addressBookURL))
+        return indexer.delete(List.of(documentId(collection, contactId)), routingKey(collection))
             .then();
     }
 
     @Override
-    public Mono<Void> deleteAll(AddressBookURL addressBookURL) {
-        Preconditions.checkArgument(addressBookURL != null, "addressBookURL must not be null");
+    public Mono<Void> deleteAll(ContactCollection collection) {
+        Preconditions.checkArgument(collection != null, "collection must not be null");
 
         DeleteByQueryRequest request = new DeleteByQueryRequest.Builder()
             .index(configuration.writeAliasName().getValue())
-            .query(addressBooksFilter(List.of(addressBookURL)))
-            .routing(routingKey(addressBookURL).asString())
+            .query(collectionsFilter(List.of(collection)))
+            .routing(routingKey(collection).asString())
             .conflicts(Conflicts.Proceed)
             .build();
 
@@ -109,7 +112,7 @@ public class OpenSearchContactSearchService implements ContactSearchService {
     @Override
     public Flux<ContactSearchDocument> search(ContactSearchQuery query) {
         Preconditions.checkArgument(query != null, "query must not be null");
-        if (query.addressBooks().isEmpty()) {
+        if (query.collections().isEmpty()) {
             return Flux.empty();
         }
 
@@ -117,7 +120,8 @@ public class OpenSearchContactSearchService implements ContactSearchService {
             .index(configuration.readAliasName().getValue())
             .query(searchQuery(query))
             .size(query.limit())
-            .sort(ascending(ContactFields.DISPLAY_NAME), ascending(ContactFields.ADDRESS_BOOK_URL), ascending(ContactFields.CONTACT_ID))
+            .sort(ascending(ContactFields.DISPLAY_NAME), ascending(ContactFields.COLLECTION_TYPE),
+                ascending(ContactFields.COLLECTION_ID), ascending(ContactFields.CONTACT_ID))
             .build();
 
         return Mono.defer(Throwing.supplier(() -> client.search(request)))
@@ -127,10 +131,10 @@ public class OpenSearchContactSearchService implements ContactSearchService {
             .map(ContactSearchIndexDocument::toContactSearchDocument);
     }
 
-    // The address book scope is a filter of the query itself, so the limit applies to the scoped hits only.
+    // The collection scope is a filter of the query itself, so the limit applies to the scoped hits only.
     private Query searchQuery(ContactSearchQuery query) {
         BoolQuery.Builder bool = QueryBuilders.bool()
-            .filter(addressBooksFilter(query.addressBooks().stream().toList()));
+            .filter(collectionsFilter(query.collections()));
         textQuery(query).ifPresent(bool::must);
         return bool.build().toQuery();
     }
@@ -163,14 +167,36 @@ public class OpenSearchContactSearchService implements ContactSearchService {
             .replace("?", "\\?");
     }
 
-    private Query addressBooksFilter(List<AddressBookURL> addressBooks) {
-        return QueryBuilders.terms()
-            .field(ContactFields.ADDRESS_BOOK_URL)
-            .terms(new TermsQueryField.Builder()
-                .value(addressBooks.stream()
-                    .map(addressBook -> FieldValue.of(addressBook.asUri().toString()))
-                    .toList())
-                .build())
+    // A contact belongs to the scope when one of the requested ids of its collection type is its collection id.
+    private Query collectionsFilter(Collection<ContactCollection> collections) {
+        return QueryBuilders.bool()
+            .should(collections.stream()
+                .collect(Collectors.groupingBy(ContactCollection::type,
+                    Collectors.mapping(ContactCollection::id, Collectors.toList())))
+                .entrySet().stream()
+                .map(this::collectionsOfType)
+                .toList())
+            .minimumShouldMatch("1")
+            .build()
+            .toQuery();
+    }
+
+    private Query collectionsOfType(Map.Entry<ContactCollection.Type, List<String>> idsByType) {
+        return QueryBuilders.bool()
+            .filter(QueryBuilders.term()
+                .field(ContactFields.COLLECTION_TYPE)
+                .value(FieldValue.of(idsByType.getKey().name()))
+                .build()
+                .toQuery())
+            .filter(QueryBuilders.terms()
+                .field(ContactFields.COLLECTION_ID)
+                .terms(new TermsQueryField.Builder()
+                    .value(idsByType.getValue().stream()
+                        .map(FieldValue::of)
+                        .toList())
+                    .build())
+                .build()
+                .toQuery())
             .build()
             .toQuery();
     }
@@ -184,11 +210,15 @@ public class OpenSearchContactSearchService implements ContactSearchService {
             .build();
     }
 
-    private static DocumentId documentId(AddressBookURL addressBookURL, String contactId) {
-        return DocumentId.fromString(addressBookURL.asUri() + "/" + contactId);
+    private static DocumentId documentId(ContactCollection collection, String contactId) {
+        return DocumentId.fromString(collectionKey(collection) + "/" + contactId);
     }
 
-    private static RoutingKey routingKey(AddressBookURL addressBookURL) {
-        return RoutingKey.fromString(addressBookURL.baseId().value());
+    private static RoutingKey routingKey(ContactCollection collection) {
+        return RoutingKey.fromString(collectionKey(collection));
+    }
+
+    private static String collectionKey(ContactCollection collection) {
+        return collection.type().name() + ":" + collection.id();
     }
 }

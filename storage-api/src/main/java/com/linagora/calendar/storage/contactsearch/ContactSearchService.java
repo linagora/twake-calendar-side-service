@@ -18,14 +18,12 @@
 
 package com.linagora.calendar.storage.contactsearch;
 
-import com.linagora.calendar.storage.AddressBookURL;
-
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 /**
- * Searches contacts within the address books a caller names, each contact being identified by its source
- * address book and its resource id within that book.
+ * Searches contacts within the collections (address books, ...) a caller names, each contact being identified
+ * by its source collection and its resource id within that collection.
  */
 public interface ContactSearchService {
 
@@ -34,13 +32,13 @@ public interface ContactSearchService {
      */
     Mono<Void> index(ContactSearchDocument document);
 
-    Mono<Void> delete(AddressBookURL addressBookURL, String contactId);
+    Mono<Void> delete(ContactCollection collection, String contactId);
 
-    Mono<Void> deleteAll(AddressBookURL addressBookURL);
+    Mono<Void> deleteAll(ContactCollection collection);
 
     /**
-     * Contacts of the query address books whose display name or one of whose emails contains the query text,
-     * case-insensitively, ordered by display name (contacts without one last), then address book, then contact id.
+     * Contacts of the query collections whose display name or one of whose emails contains the query text,
+     * case-insensitively, ordered by display name (contacts without one last), then collection type and id, then contact id.
      */
     Flux<ContactSearchDocument> search(ContactSearchQuery query);
 }

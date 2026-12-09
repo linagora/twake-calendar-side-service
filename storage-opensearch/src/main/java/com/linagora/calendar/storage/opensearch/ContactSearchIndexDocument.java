@@ -26,22 +26,24 @@ import org.apache.james.core.MailAddress;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableSet;
-import com.linagora.calendar.storage.AddressBookURL;
+import com.linagora.calendar.storage.contactsearch.ContactCollection;
 import com.linagora.calendar.storage.contactsearch.ContactSearchDocument;
 
 /**
- * JSON source of a contact in the contact search index. The address book is stored as its URI
- * ({@code /addressbooks/{baseId}/{addressBookId}}), which sorts as {@link ContactSearchDocument#SEARCH_ORDER} expects.
+ * JSON source of a contact in the contact search index. The collection is stored as its type name and id, which sort
+ * as {@link ContactSearchDocument#SEARCH_ORDER} expects.
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
-record ContactSearchIndexDocument(String addressBookURL,
+record ContactSearchIndexDocument(String collectionType,
+                                  String collectionId,
                                   String contactId,
                                   String displayName,
                                   List<String> emails) {
 
     static ContactSearchIndexDocument from(ContactSearchDocument document) {
         return new ContactSearchIndexDocument(
-            document.addressBookURL().asUri().toString(),
+            document.collection().type().name(),
+            document.collection().id(),
             document.contactId(),
             document.displayName().orElse(null),
             document.emails().stream()
@@ -52,7 +54,7 @@ record ContactSearchIndexDocument(String addressBookURL,
 
     ContactSearchDocument toContactSearchDocument() {
         return new ContactSearchDocument(
-            AddressBookURL.parse(addressBookURL),
+            new ContactCollection(ContactCollection.Type.valueOf(collectionType), collectionId),
             contactId,
             Optional.ofNullable(displayName),
             Optional.ofNullable(emails).orElse(List.of()).stream()

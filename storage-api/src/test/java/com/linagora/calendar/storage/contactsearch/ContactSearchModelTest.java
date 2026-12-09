@@ -31,7 +31,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import com.linagora.calendar.storage.AddressBookURL;
 
 class ContactSearchModelTest {
-    private static final AddressBookURL BOOK = AddressBookURL.parse("/addressbooks/base/contacts");
+    private static final ContactCollection BOOK = ContactCollection.addressBook(AddressBookURL.parse("/addressbooks/base/contacts"));
 
     @ParameterizedTest
     @ValueSource(ints = {0, -1, ContactSearchQuery.MAX_LIMIT + 1})
@@ -67,6 +67,24 @@ class ContactSearchModelTest {
     @Test
     void documentShouldTreatABlankDisplayNameAsAbsent() {
         assertThat(new ContactSearchDocument(BOOK, "alice", " ", Set.of()).displayName()).isEmpty();
+    }
+
+    @Test
+    void addressBookCollectionShouldBeIdentifiedByTheAddressBookUri() {
+        assertThat(BOOK).isEqualTo(new ContactCollection(ContactCollection.Type.ADDRESS_BOOK, "/addressbooks/base/contacts"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " "})
+    void collectionShouldRejectABlankId(String id) {
+        assertThatThrownBy(() -> new ContactCollection(ContactCollection.Type.ADDRESS_BOOK, id))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void collectionShouldRejectAMissingType() {
+        assertThatThrownBy(() -> new ContactCollection(null, "/addressbooks/base/contacts"))
+            .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
