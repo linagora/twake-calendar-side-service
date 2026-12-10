@@ -28,6 +28,7 @@ import static org.hamcrest.Matchers.is;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -64,6 +65,7 @@ import com.linagora.calendar.storage.unsent.UnsentMailRepository.UnsentMailQuery
 import com.linagora.calendar.webadmin.service.UnsentMailDeletionService;
 import com.linagora.calendar.webadmin.service.UnsentMailResendService;
 import com.linagora.calendar.webadmin.task.UnsentMailDeletionTaskAdditionalInformationDTO;
+import com.linagora.calendar.webadmin.task.UnsentMailPurgeTaskAdditionalInformationDTO;
 import com.linagora.calendar.webadmin.task.UnsentMailResendTaskAdditionalInformationDTO;
 
 import io.restassured.RestAssured;
@@ -117,11 +119,12 @@ class UnsentMailRoutesTest {
 
         taskManager = new MemoryTaskManager(new Hostname("foo"));
         webAdminServer = WebAdminUtils.createWebAdminServer(
-                new UnsentMailRoutes(repository, resendService, deletionService, taskManager, new JsonTransformer()),
+                new UnsentMailRoutes(repository, resendService, deletionService, taskManager, new JsonTransformer(), clock),
                 new TasksRoutes(taskManager, new JsonTransformer(),
                     new DTOConverter<>(ImmutableSet.<AdditionalInformationDTOModule<? extends TaskExecutionDetails.AdditionalInformation, ? extends AdditionalInformationDTO>>builder()
                         .add(UnsentMailResendTaskAdditionalInformationDTO.module())
                         .add(UnsentMailDeletionTaskAdditionalInformationDTO.module())
+                        .add(UnsentMailPurgeTaskAdditionalInformationDTO.module())
                         .build())))
             .start();
 
@@ -543,6 +546,147 @@ class UnsentMailRoutesTest {
             .post("/unsentMails")
         .then()
             .statusCode(400);
+    }
+
+    private String awaitPurge(String taskId) {
+        return given()
+            .basePath(TasksRoutes.BASE)
+        .when()
+            .get(taskId + "/await")
+        .then()
+            .statusCode(200)
+            .body("status", is("completed"))
+            .body("type", is("purge-unsent-mails"))
+            .extract().body().asString();
+    }
+
+    @Test
+    void purgeShouldDeleteTheMailsOlderThanThirtyDaysByDefault() throws Exception {
+        store("sender@linagora.com", "recipient@linagora.com");
+        clock.setInstant(NOW.plus(20, ChronoUnit.DAYS));
+        UnsentMailId retained = store("sender@linagora.com", "recipient@linagora.com");
+        clock.setInstant(NOW.plus(31, ChronoUnit.DAYS));
+
+        String taskId = given()
+            .queryParam("action", "purge")
+        .when()
+            .post("/unsentMails")
+            .jsonPath()
+            .get("taskId");
+
+        String details = awaitPurge(taskId);
+
+        assertThatJson(details).inPath("additionalInformation").isEqualTo("""
+            {
+              "type": "purge-unsent-mails",
+              "timestamp": "${json-unit.ignore}",
+              "createdBefore": "2026-08-28T10:00:00Z",
+              "deletedCount": 1,
+              "failedCount": 0
+            }""");
+        assertThat(repository.list(UnsentMailQuery.ALL).collectList().block()).containsExactly(retained);
+    }
+
+    @Test
+    void purgeShouldApplyOlderThan() throws Exception {
+        store("sender@linagora.com", "recipient@linagora.com");
+        clock.setInstant(NOW.plus(2, ChronoUnit.DAYS));
+        UnsentMailId retained = store("sender@linagora.com", "recipient@linagora.com");
+
+        String taskId = given()
+            .queryParam("action", "purge")
+            .queryParam("olderThan", "1d")
+        .when()
+            .post("/unsentMails")
+            .jsonPath()
+            .get("taskId");
+
+        awaitPurge(taskId);
+
+        assertThat(repository.list(UnsentMailQuery.ALL).collectList().block()).containsExactly(retained);
+    }
+
+    @Test
+    void purgeShouldReadOlderThanInDaysByDefault() throws Exception {
+        store("sender@linagora.com", "recipient@linagora.com");
+        clock.setInstant(NOW.plus(2, ChronoUnit.DAYS));
+
+        String taskId = given()
+            .queryParam("action", "purge")
+            .queryParam("olderThan", "1")
+        .when()
+            .post("/unsentMails")
+            .jsonPath()
+            .get("taskId");
+
+        awaitPurge(taskId);
+
+        assertThat(repository.list(UnsentMailQuery.ALL).collectList().block()).isEmpty();
+    }
+
+    @Test
+    void purgeShouldNotSendTheMails() throws Exception {
+        store("sender@linagora.com", "recipient@linagora.com");
+        clock.setInstant(NOW.plus(31, ChronoUnit.DAYS));
+
+        String taskId = given()
+            .queryParam("action", "purge")
+        .when()
+            .post("/unsentMails")
+            .jsonPath()
+            .get("taskId");
+
+        awaitPurge(taskId);
+
+        assertThat(mailSender.sent).isEmpty();
+    }
+
+    @Test
+    void purgeShouldSucceedWhenNoUnsentMail() {
+        String taskId = given()
+            .queryParam("action", "purge")
+        .when()
+            .post("/unsentMails")
+            .jsonPath()
+            .get("taskId");
+
+        given()
+            .basePath(TasksRoutes.BASE)
+        .when()
+            .get(taskId + "/await")
+        .then()
+            .body("additionalInformation.deletedCount", is(0));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0d", "-1d", "invalid"})
+    void purgeShouldRejectInvalidOlderThan(String olderThan) {
+        given()
+            .queryParam("action", "purge")
+            .queryParam("olderThan", olderThan)
+        .when()
+            .post("/unsentMails")
+        .then()
+            .statusCode(400)
+            .body("message", containsString("olderThan"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"sender", "recipient", "limit"})
+    void purgeShouldRejectFilterParameters(String parameterName) throws Exception {
+        store("sender@linagora.com", "recipient@linagora.com");
+        clock.setInstant(NOW.plus(31, ChronoUnit.DAYS));
+
+        given()
+            .queryParam("action", "purge")
+            .queryParam(parameterName, "1")
+        .when()
+            .post("/unsentMails")
+        .then()
+            .statusCode(400)
+            .body("message", containsString("POST /unsentMails?action=delete"));
+
+        assertThat(repository.list(UnsentMailQuery.ALL).collectList().block()).hasSize(1);
     }
 
     @Test

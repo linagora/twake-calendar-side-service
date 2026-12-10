@@ -20,6 +20,7 @@
 package com.linagora.calendar.storage.mongodb;
 
 import static com.mongodb.client.model.Filters.eq;
+import static com.mongodb.client.model.Filters.lt;
 import static com.mongodb.client.model.Indexes.ascending;
 
 import java.time.Clock;
@@ -143,6 +144,7 @@ public class MongoDBUnsentMailRepository implements UnsentMailRepository {
         ImmutableList.Builder<Bson> filters = ImmutableList.builder();
         query.sender().ifPresent(sender -> filters.add(eq(FIELD_MAIL_FROM, sender.asString())));
         query.recipient().ifPresent(recipient -> filters.add(eq(FIELD_RCPT_TO, recipient.asString())));
+        query.createdBefore().ifPresent(createdBefore -> filters.add(lt(FIELD_CREATED_AT, Date.from(createdBefore))));
 
         return Optional.of(filters.build())
             .filter(list -> !list.isEmpty())

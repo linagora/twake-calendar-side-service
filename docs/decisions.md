@@ -506,3 +506,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, [issue #1731](https://github.com/linagora/twake-calendar-side-service/issues/1731); per-card DELETE (remediation 1-2) preferred by agent over a new esn-sabre "clear address book" operation (remediation 3), to be confirmed by chibenwa
 - Why: CardDAV stores a card under the name its client chose, which need not be its UID: cards written by other clients, or without a UID, answered 404 and survived the erasure of their owner (GDPR Art. 17).
 - Scope: `calendar-dav` `DavContactDeletionTaskStep`, `CardDavClient`, `AddressBookReportXmlResponse`; `upgrade-instructions.md`.
+
+## 2026-12-10, [Tech] Unsent mails past their retention are purged by a dedicated WebAdmin task, called periodically
+
+- Decision: `POST /unsentMails?action=purge[&olderThan=30d]` submits a `purge-unsent-mails` task deleting, without sending them, the unsent mails created strictly before `now - olderThan` (default 30 days, a bare number read as days); it refuses the `sender`, `recipient` and `limit` filters. Deployments call it periodically (a CronJob of the Helm chart). No TTL index, no retention setting, and reads are left unchanged.
+- Decided by: chibenwa, [issue #1733](https://github.com/linagora/twake-calendar-side-service/issues/1733), in place of the TTL index of PR #1736
+- Why: the expiry must not piggyback on existing operations (startup, reads); a dedicated task is visible, auditable (deleted count in its details) and scheduled by the deployment.
+- Scope: `storage-api` `UnsentMailQuery.createdBefore`; `storage-mongodb` `MongoDBUnsentMailRepository`; `calendar-webadmin` `UnsentMailRoutes`, `UnsentMailPurgeTask`.

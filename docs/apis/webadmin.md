@@ -2512,6 +2512,49 @@ Returns a task ID for async tracking:
 }
 ```
 
+### Purging the unsent mails past their retention
+
+```
+POST /unsentMails?action=purge
+POST /unsentMails?action=purge&olderThan=15d
+```
+
+Schedules a task deleting, **without sending them**, the unsent mails created more than `olderThan` ago. `olderThan`
+is optional and defaults to `30d`; it takes a duration (`s`, `m`, `h`, `d`... units), a bare number being read as days.
+The cutoff (`now - olderThan`) is computed when the task is submitted.
+
+Unsent mails hold meeting details and the addresses of their recipients: this route bounds how long they are kept.
+It is meant to be called periodically, for instance by a Kubernetes `CronJob`.
+
+The `sender`, `recipient` and `limit` query parameters are refused: use `action=delete` for a selective deletion.
+
+Returns a task ID for async tracking:
+
+```json
+{
+  "taskId": "464269f0-9314-11ef-a339-d76792bfb514"
+}
+```
+
+**Status codes**:
+- `201`: Task successfully submitted
+- `400`: `olderThan` is not a strictly positive duration, or a `sender`, `recipient` or `limit` query parameter was given
+
+#### Task details
+
+```json
+{
+  "type": "purge-unsent-mails",
+  "additionalInformation": {
+    "type": "purge-unsent-mails",
+    "timestamp": "2026-09-26T10:05:00Z",
+    "createdBefore": "2026-08-27T10:05:00Z",
+    "deletedCount": 5,
+    "failedCount": 0
+  }
+}
+```
+
 ### Resending unsent mails
 
 ```

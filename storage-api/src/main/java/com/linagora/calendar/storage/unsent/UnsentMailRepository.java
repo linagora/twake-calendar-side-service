@@ -94,13 +94,15 @@ public interface UnsentMailRepository {
 
     record UnsentMailQuery(Optional<MailAddress> sender,
                            Optional<MailAddress> recipient,
+                           Optional<Instant> createdBefore,
                            Optional<Integer> limit) {
 
-        public static final UnsentMailQuery ALL = new UnsentMailQuery(Optional.empty(), Optional.empty(), Optional.empty());
+        public static final UnsentMailQuery ALL = new UnsentMailQuery(Optional.empty(), Optional.empty(), Optional.empty(), Optional.empty());
 
         public static class Builder {
             private Optional<MailAddress> sender = Optional.empty();
             private Optional<MailAddress> recipient = Optional.empty();
+            private Optional<Instant> createdBefore = Optional.empty();
             private Optional<Integer> limit = Optional.empty();
 
             public Builder sender(Optional<MailAddress> sender) {
@@ -121,6 +123,14 @@ public interface UnsentMailRepository {
                 return recipient(Optional.of(recipient));
             }
 
+            /**
+             * Only the mails created strictly before this instant.
+             */
+            public Builder createdBefore(Instant createdBefore) {
+                this.createdBefore = Optional.of(createdBefore);
+                return this;
+            }
+
             public Builder limit(Optional<Integer> limit) {
                 this.limit = limit;
                 return this;
@@ -131,7 +141,7 @@ public interface UnsentMailRepository {
             }
 
             public UnsentMailQuery build() {
-                return new UnsentMailQuery(sender, recipient, limit);
+                return new UnsentMailQuery(sender, recipient, createdBefore, limit);
             }
         }
 
@@ -145,7 +155,8 @@ public interface UnsentMailRepository {
 
         public boolean matches(UnsentMail unsentMail) {
             return sender.map(value -> unsentMail.mailFrom().map(value::equals).orElse(false)).orElse(true)
-                && recipient.map(unsentMail.rcptTo()::contains).orElse(true);
+                && recipient.map(unsentMail.rcptTo()::contains).orElse(true)
+                && createdBefore.map(unsentMail.createdAt()::isBefore).orElse(true);
         }
     }
 
