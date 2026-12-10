@@ -70,10 +70,18 @@ public record AddressBookReportXmlResponse(byte[] xml) {
      * require the contact data to be part of the response.
      */
     public long countContacts() {
+        return extractHrefs().size();
+    }
+
+    /**
+     * Lists the hrefs of the contacts of the multistatus response, i.e. the names under which they are stored,
+     * whatever their UID. Does not require the contact data to be part of the response.
+     */
+    public List<URI> extractHrefs() {
         XMLStreamReader reader = null;
         try {
             reader = XML_INPUT_FACTORY.createXMLStreamReader(new ByteArrayInputStream(xml));
-            return countContacts(reader);
+            return readHrefs(reader);
         } catch (Exception e) {
             throw new IllegalStateException("Failed to parse CardDAV multistatus XML", e);
         } finally {
@@ -81,14 +89,14 @@ public record AddressBookReportXmlResponse(byte[] xml) {
         }
     }
 
-    private long countContacts(XMLStreamReader reader) throws XMLStreamException {
-        long count = 0;
+    private List<URI> readHrefs(XMLStreamReader reader) throws XMLStreamException {
+        List<URI> hrefs = new ArrayList<>();
         while (reader.hasNext()) {
             if (reader.next() == XMLStreamConstants.START_ELEMENT && isDavHref(reader.getName())) {
-                count++;
+                hrefs.add(URI.create(reader.getElementText().trim()));
             }
         }
-        return count;
+        return hrefs;
     }
 
     private List<ContactObject> readContactObjects(XMLStreamReader reader) throws XMLStreamException {
