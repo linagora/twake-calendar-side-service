@@ -24,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -51,6 +52,11 @@ public interface UnsentMailRepositoryContract {
     UnsentMailRepository testee();
 
     UpdatableTickingClock clock();
+
+    /**
+     * The retention the testee was configured with.
+     */
+    Duration retention();
 
     static MailAddress mailAddress(String value) {
         try {
@@ -262,5 +268,53 @@ public interface UnsentMailRepositoryContract {
         testee().deleteAll().block();
 
         assertThat(testee().list(UnsentMailQuery.ALL).collectList().block()).isEmpty();
+    }
+
+    @Test
+    default void readShouldReturnTheMailRightBeforeItsRetentionEnds() {
+        UnsentMailId id = store("sender@linagora.com", "recipient@linagora.com");
+
+        clock().setInstant(NOW.plus(retention()).minusSeconds(1));
+
+        assertThat(testee().read(id).blockOptional()).isPresent();
+    }
+
+    @Test
+    default void readShouldReturnEmptyWhenTheRetentionIsExceeded() {
+        UnsentMailId id = store("sender@linagora.com", "recipient@linagora.com");
+
+        clock().setInstant(NOW.plus(retention()));
+
+        assertThat(testee().read(id).blockOptional()).isEmpty();
+    }
+
+    @Test
+    default void listShouldNotReturnMailsExceedingTheRetention() {
+        store("sender@linagora.com", "recipient@linagora.com");
+        clock().setInstant(NOW.plus(retention()).minusSeconds(1));
+        UnsentMailId recentId = store("sender@linagora.com", "recipient@linagora.com");
+
+        clock().setInstant(NOW.plus(retention()));
+
+        assertThat(testee().list(UnsentMailQuery.ALL).collectList().block())
+            .containsExactly(recentId);
+    }
+
+    @Test
+    default void searchShouldNotReturnMailsExceedingTheRetention() {
+        store("sender@linagora.com", "recipient@linagora.com");
+
+        clock().setInstant(NOW.plus(retention()));
+
+        assertThat(testee().search(UnsentMailQuery.ALL).collectList().block()).isEmpty();
+    }
+
+    @Test
+    default void countShouldNotCountMailsExceedingTheRetention() {
+        store("sender@linagora.com", "recipient@linagora.com");
+
+        clock().setInstant(NOW.plus(retention()));
+
+        assertThat(testee().count(UnsentMailQuery.ALL).block()).isZero();
     }
 }

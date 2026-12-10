@@ -45,7 +45,7 @@ class UnsentMailHealthCheckTest {
 
     @BeforeEach
     void setUp() {
-        repository = new MemoryUnsentMailRepository(Clock.fixed(NOW, ZoneOffset.UTC));
+        repository = new MemoryUnsentMailRepository(Clock.fixed(NOW, ZoneOffset.UTC), UnsentMailRetentionConfiguration.DISABLED);
         testee = new UnsentMailHealthCheck(repository);
     }
 

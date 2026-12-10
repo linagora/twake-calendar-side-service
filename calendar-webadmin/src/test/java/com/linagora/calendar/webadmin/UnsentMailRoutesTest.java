@@ -61,6 +61,7 @@ import com.linagora.calendar.storage.unsent.MemoryUnsentMailRepository;
 import com.linagora.calendar.storage.unsent.UnsentMailRepository.SendingTrial;
 import com.linagora.calendar.storage.unsent.UnsentMailRepository.UnsentMailId;
 import com.linagora.calendar.storage.unsent.UnsentMailRepository.UnsentMailQuery;
+import com.linagora.calendar.storage.unsent.UnsentMailRetentionConfiguration;
 import com.linagora.calendar.webadmin.service.UnsentMailDeletionService;
 import com.linagora.calendar.webadmin.service.UnsentMailResendService;
 import com.linagora.calendar.webadmin.task.UnsentMailDeletionTaskAdditionalInformationDTO;
@@ -110,7 +111,7 @@ class UnsentMailRoutesTest {
     @BeforeEach
     void setUp() {
         clock = new UpdatableTickingClock(NOW);
-        repository = new MemoryUnsentMailRepository(clock);
+        repository = new MemoryUnsentMailRepository(clock, UnsentMailRetentionConfiguration.DISABLED);
         mailSender = new RecordingMailSender();
         UnsentMailResendService resendService = new UnsentMailResendService(repository, mailSender, clock);
         UnsentMailDeletionService deletionService = new UnsentMailDeletionService(repository);

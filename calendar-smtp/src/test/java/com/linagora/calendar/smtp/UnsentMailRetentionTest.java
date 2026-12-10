@@ -49,6 +49,7 @@ import com.linagora.calendar.smtp.SmtpSendingFailedException.UnknownUser;
 import com.linagora.calendar.storage.unsent.MemoryUnsentMailRepository;
 import com.linagora.calendar.storage.unsent.UnsentMailRepository.UnsentMail;
 import com.linagora.calendar.storage.unsent.UnsentMailRepository.UnsentMailQuery;
+import com.linagora.calendar.storage.unsent.UnsentMailRetentionConfiguration;
 
 import io.restassured.RestAssured;
 import reactor.core.publisher.Mono;
@@ -67,7 +68,7 @@ class UnsentMailRetentionTest {
     @BeforeEach
     void setUp() {
         smtpConfiguration = smtpConfiguration(Port.of(mockSmtpExtension.getMockSmtp().getSmtpPort()));
-        repository = new MemoryUnsentMailRepository(CLOCK);
+        repository = new MemoryUnsentMailRepository(CLOCK, UnsentMailRetentionConfiguration.DISABLED);
 
         RestAssured.baseURI = "http://localhost";
         RestAssured.port = mockSmtpExtension.getMockSmtp().getRestApiPort();

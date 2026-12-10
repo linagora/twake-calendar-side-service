@@ -20,6 +20,7 @@
 package com.linagora.calendar.storage.unsent;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -32,22 +33,28 @@ import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
 import org.apache.james.core.MailAddress;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 @Singleton
 public class MemoryUnsentMailRepository implements UnsentMailRepository {
+    private static final Logger LOGGER = LoggerFactory.getLogger(MemoryUnsentMailRepository.class);
+
     private record Entry(long sequence, UnsentMail unsentMail) {
     }
 
     private final Map<UnsentMailId, Entry> store = new ConcurrentHashMap<>();
     private final AtomicLong sequenceGenerator = new AtomicLong();
     private final Clock clock;
+    private final UnsentMailRetentionConfiguration retentionConfiguration;
 
     @Inject
-    public MemoryUnsentMailRepository(Clock clock) {
+    public MemoryUnsentMailRepository(Clock clock, UnsentMailRetentionConfiguration retentionConfiguration) {
         this.clock = clock;
+        this.retentionConfiguration = retentionConfiguration;
     }
 
     @Override
@@ -63,8 +70,10 @@ public class MemoryUnsentMailRepository implements UnsentMailRepository {
 
     @Override
     public Mono<UnsentMail> read(UnsentMailId id) {
-        return Mono.fromCallable(() -> store.get(id))
-            .map(Entry::unsentMail);
+        return Mono.fromCallable(() -> {
+            purgeExpired();
+            return store.get(id);
+        }).map(Entry::unsentMail);
     }
 
     @Override
@@ -102,9 +111,29 @@ public class MemoryUnsentMailRepository implements UnsentMailRepository {
     }
 
     private Stream<UnsentMail> matching(UnsentMailQuery query) {
+        purgeExpired();
         return store.values().stream()
             .sorted(Comparator.comparingLong(Entry::sequence))
             .map(Entry::unsentMail)
             .filter(query::matches);
+    }
+
+    // Mirrors the TTL index of the MongoDB implementation.
+    private void purgeExpired() {
+        retentionConfiguration.expiryThreshold(clock)
+            .ifPresent(this::purgeCreatedUntil);
+    }
+
+    private void purgeCreatedUntil(Instant threshold) {
+        List<UnsentMailId> expiredIds = store.values().stream()
+            .map(Entry::unsentMail)
+            .filter(unsentMail -> !unsentMail.createdAt().isAfter(threshold))
+            .map(UnsentMail::id)
+            .toList();
+        expiredIds.forEach(store::remove);
+        if (!expiredIds.isEmpty()) {
+            LOGGER.info("{} unsent mails were deleted without being sent, as they exceeded the {} retention",
+                expiredIds.size(), retentionConfiguration.retention().orElseThrow());
+        }
     }
 }

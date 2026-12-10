@@ -99,6 +99,7 @@ import com.linagora.calendar.storage.opensearch.OpensearchCalendarSearchModule;
 import com.linagora.calendar.storage.redis.RedisCommonModule;
 import com.linagora.calendar.storage.redis.RedisEventBusModule;
 import com.linagora.calendar.storage.redis.RedisOIDCModule;
+import com.linagora.calendar.storage.unsent.UnsentMailRetentionConfigurationModule;
 import com.linagora.calendar.twakeactivity.TwakeActivityModule;
 import com.linagora.calendar.twakespace.TwakeSpaceModule;
 import com.linagora.calendar.webadmin.CalendarRoutesModule;
@@ -168,6 +169,7 @@ public class TwakeCalendarMain {
                 chooseTwakeSpace(configuration.twakeSpaceEnabled(), configuration.dbChoice()),
                 chooseTwakeActivity(configuration.twakeActivityEnabled()),
                 new FileUploadConfigurationModule(),
+                new UnsentMailRetentionConfigurationModule(),
                 new RestApiModule(),
                 new CommonContactsApiModule(),
                 new TaskManagerModule(),

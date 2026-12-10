@@ -2377,7 +2377,8 @@ The mails the side service fails to deliver over SMTP - the SMTP server being un
 rejected... - are retained in storage, along with the failed sending trials, and can be inspected and re-emitted
 through the following routes.
 
-A retained mail is kept until it is deleted or successfully resent. Mails bigger than 1MB are not retained -
+A retained mail is kept until it is deleted, successfully resent, or older than `unsent.mail.retention` (defaults
+to 30 days, see the [configuration](../configuration/configuration.md)): it is then deleted without being sent. Mails bigger than 1MB are not retained -
 calendar related mails are vowed to be small.
 
 The `UnsentMails` healthcheck reports `degraded` as long as mails await a resend, and tells how many:

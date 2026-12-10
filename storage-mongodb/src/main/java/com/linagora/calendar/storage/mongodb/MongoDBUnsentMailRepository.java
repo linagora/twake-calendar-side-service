@@ -23,9 +23,12 @@ import static com.mongodb.client.model.Filters.eq;
 import static com.mongodb.client.model.Indexes.ascending;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Date;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.TimeUnit;
 
 import jakarta.inject.Inject;
 
@@ -33,12 +36,17 @@ import org.apache.james.core.MailAddress;
 import org.bson.Document;
 import org.bson.conversions.Bson;
 import org.bson.types.Binary;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 import com.linagora.calendar.storage.unsent.UnsentMailRepository;
+import com.linagora.calendar.storage.unsent.UnsentMailRetentionConfiguration;
+import com.mongodb.MongoCommandException;
 import com.mongodb.client.model.CountOptions;
 import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.IndexOptions;
 import com.mongodb.client.model.Projections;
 import com.mongodb.client.model.PushOptions;
 import com.mongodb.client.model.Updates;
@@ -51,6 +59,13 @@ import reactor.core.publisher.Mono;
 
 public class MongoDBUnsentMailRepository implements UnsentMailRepository {
     public static final String COLLECTION = "twake_calendar_unsent_mails";
+    public static final String CREATED_AT_INDEX = "createdAt_1";
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(MongoDBUnsentMailRepository.class);
+    private static final String INDEX_NAME = "name";
+    private static final String INDEX_EXPIRE_AFTER_SECONDS = "expireAfterSeconds";
+    // Another node concurrently starting with the same retention already dropped the index.
+    private static final int INDEX_NOT_FOUND_ERROR_CODE = 27;
 
     private static final String FIELD_ID = "_id";
     private static final String FIELD_MAIL_FROM = "mailFrom";
@@ -63,18 +78,61 @@ public class MongoDBUnsentMailRepository implements UnsentMailRepository {
 
     private final MongoCollection<Document> collection;
     private final Clock clock;
+    private final UnsentMailRetentionConfiguration retentionConfiguration;
 
     @Inject
-    public MongoDBUnsentMailRepository(MongoDatabase database, Clock clock) {
+    public MongoDBUnsentMailRepository(MongoDatabase database, Clock clock, UnsentMailRetentionConfiguration retentionConfiguration) {
         this.collection = database.getCollection(COLLECTION);
         this.clock = clock;
-        declareIndexes().block();
+        this.retentionConfiguration = retentionConfiguration;
+        declareIndexes()
+            .then(reportExpiredMails())
+            .block();
     }
 
     private Mono<Void> declareIndexes() {
-        return Mono.from(collection.createIndex(ascending(FIELD_CREATED_AT)))
+        return declareCreatedAtIndex()
             .then(Mono.from(collection.createIndex(ascending(FIELD_MAIL_FROM))))
             .then(Mono.from(collection.createIndex(ascending(FIELD_RCPT_TO))))
+            .then();
+    }
+
+    // The TTL index on createdAt enforces the retention. MongoDB refuses to create an index whose options differ from
+    // the existing one: it is dropped then created again when the retention changes.
+    private Mono<Void> declareCreatedAtIndex() {
+        Optional<Long> expectedExpireAfterSeconds = retentionConfiguration.retention().map(Duration::toSeconds);
+        return Flux.from(collection.listIndexes())
+            .filter(index -> CREATED_AT_INDEX.equals(index.getString(INDEX_NAME)))
+            .next()
+            .map(index -> Optional.ofNullable(index.get(INDEX_EXPIRE_AFTER_SECONDS, Number.class)).map(Number::longValue))
+            .filter(actualExpireAfterSeconds -> !Objects.equals(actualExpireAfterSeconds, expectedExpireAfterSeconds))
+            .flatMap(any -> Mono.from(collection.dropIndex(CREATED_AT_INDEX))
+                .onErrorResume(MongoDBUnsentMailRepository::isIndexNotFound, e -> Mono.empty())
+                .doOnSuccess(dropped -> LOGGER.info("Updating the retention of unsent mails to {}",
+                    retentionConfiguration.retention().map(Duration::toString).orElse("unlimited"))))
+            .then(Mono.from(collection.createIndex(ascending(FIELD_CREATED_AT), createdAtIndexOptions(expectedExpireAfterSeconds))))
+            .then();
+    }
+
+    private static boolean isIndexNotFound(Throwable throwable) {
+        return throwable instanceof MongoCommandException commandException
+            && commandException.getErrorCode() == INDEX_NOT_FOUND_ERROR_CODE;
+    }
+
+    private IndexOptions createdAtIndexOptions(Optional<Long> expireAfterSeconds) {
+        IndexOptions indexOptions = new IndexOptions().name(CREATED_AT_INDEX);
+        return expireAfterSeconds
+            .map(seconds -> indexOptions.expireAfter(seconds, TimeUnit.SECONDS))
+            .orElse(indexOptions);
+    }
+
+    // MongoDB TTL deletions are silent: tell the operator how many mails are going to be dropped without being sent.
+    private Mono<Void> reportExpiredMails() {
+        return Mono.justOrEmpty(retentionConfiguration.expiryThreshold(clock))
+            .flatMap(threshold -> Mono.from(collection.countDocuments(Filters.lte(FIELD_CREATED_AT, Date.from(threshold)))))
+            .filter(expiredCount -> expiredCount > 0)
+            .doOnNext(expiredCount -> LOGGER.info("{} unsent mails exceeded the {} retention: they are deleted without being sent",
+                expiredCount, retentionConfiguration.retention().orElseThrow()))
             .then();
     }
 
@@ -89,7 +147,7 @@ public class MongoDBUnsentMailRepository implements UnsentMailRepository {
 
     @Override
     public Mono<UnsentMail> read(UnsentMailId id) {
-        return Mono.from(collection.find(eq(FIELD_ID, id.value())).first())
+        return Mono.from(collection.find(Filters.and(eq(FIELD_ID, id.value()), notExpired())).first())
             .map(this::fromDocument);
     }
 
@@ -141,12 +199,18 @@ public class MongoDBUnsentMailRepository implements UnsentMailRepository {
 
     private Bson toFilter(UnsentMailQuery query) {
         ImmutableList.Builder<Bson> filters = ImmutableList.builder();
+        filters.add(notExpired());
         query.sender().ifPresent(sender -> filters.add(eq(FIELD_MAIL_FROM, sender.asString())));
         query.recipient().ifPresent(recipient -> filters.add(eq(FIELD_RCPT_TO, recipient.asString())));
 
-        return Optional.of(filters.build())
-            .filter(list -> !list.isEmpty())
-            .<Bson>map(Filters::and)
+        return Filters.and(filters.build());
+    }
+
+    // The TTL monitor removes expired documents only periodically: reads filter them out themselves.
+    private Bson notExpired() {
+        return retentionConfiguration.expiryThreshold(clock)
+            .map(Date::from)
+            .map(threshold -> Filters.gt(FIELD_CREATED_AT, threshold))
             .orElseGet(Filters::empty);
     }
 

@@ -19,6 +19,8 @@
 
 package com.linagora.calendar.storage.unsent;
 
+import java.time.Duration;
+
 import org.apache.james.utils.UpdatableTickingClock;
 import org.junit.jupiter.api.BeforeEach;
 
@@ -29,7 +31,7 @@ class MemoryUnsentMailRepositoryTest implements UnsentMailRepositoryContract {
     @BeforeEach
     void setUp() {
         clock = new UpdatableTickingClock(NOW);
-        testee = new MemoryUnsentMailRepository(clock);
+        testee = new MemoryUnsentMailRepository(clock, UnsentMailRetentionConfiguration.of(retention()));
     }
 
     @Override
@@ -40,5 +42,10 @@ class MemoryUnsentMailRepositoryTest implements UnsentMailRepositoryContract {
     @Override
     public UpdatableTickingClock clock() {
         return clock;
+    }
+
+    @Override
+    public Duration retention() {
+        return Duration.ofDays(30);
     }
 }

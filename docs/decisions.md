@@ -499,3 +499,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, [issue #1726](https://github.com/linagora/twake-calendar-side-service/issues/1726); the domain predicate chosen by agent (PR for #1726), to be confirmed by chibenwa
 - Why: `DomainsRoutes` was bound without the DTO of the task it submits, so its details were `null` and the admin console could not name the target domain.
 - Scope: `app` `DeleteUserDataRoutesModule`.
+
+## 2026-12-10, [Tech] Unsent mails expire after `unsent.mail.retention`, 30 days by default
+
+- Decision: `unsent.mail.retention` (default `30d`, `0` disables the expiry) bounds how long an unsent mail is kept. MongoDB enforces it with a TTL index on `createdAt` of `twake_calendar_unsent_mails` (index `createdAt_1`); at startup, when that index exists with another `expireAfterSeconds` (or none), it is dropped and created again rather than altered with `collMod`, as `collMod` cannot remove a TTL when the expiry gets disabled. Reads filter out the mails past the retention, as the TTL monitor runs only periodically, and the memory implementation purges them on reads. As MongoDB TTL deletions are silent, the side service logs at startup, at `INFO`, the count of unsent mails past the retention, without their content.
+- Decided by: chibenwa, [issue #1733](https://github.com/linagora/twake-calendar-side-service/issues/1733) (30 days default); drop-and-create of the index and the startup log chosen by agent (PR for #1733), to be confirmed by chibenwa
+- Why: unsent mails hold meeting details and the addresses of their recipients, often outside the organisation; keeping them until an admin acts conflicts with GDPR storage limitation (Art. 5(1)(e)) and privacy by default (Art. 25).
+- Scope: `storage-api` `UnsentMailRetentionConfiguration`, `MemoryUnsentMailRepository`; `storage-mongodb` `MongoDBUnsentMailRepository`; `app` `TwakeCalendarMain`.
