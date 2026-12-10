@@ -4,6 +4,20 @@ This document describes breaking changes and migration steps required when upgra
 
 ## 2.4.3 (upcoming)
 
+### Erasing a user deletes every card of their system address books
+
+Date: 10/12/2026
+
+`DavContactDeletionTaskStep` deleted the cards of the `contacts` and `collected` address books as `<UID>.vcf`. A card
+stored under another name (written by Thunderbird, DAVx5, iOS...) or without a UID answered 404, the step failed and
+left the cards in place. It now lists the cards by the name they are stored under and deletes each of them.
+
+#### Required Actions
+
+For every user erased with `POST /users/{username}?action=deleteData` before the upgrade, run again
+`POST /users/{username}?action=deleteData&fromStep=DavContactDeletionTaskStep` (see
+[user data deletion](/docs/apis/webadmin.md)).
+
 ### Events whose UID ends or starts with a space are indexed live under the trimmed UID
 
 Date: 04/12/2026

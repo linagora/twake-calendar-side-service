@@ -36,6 +36,10 @@ import com.linagora.calendar.storage.mongodb.MongoDBOpenPaaSDomainDAO;
 import com.linagora.calendar.storage.mongodb.MongoDBOpenPaaSUserDAO;
 import com.mongodb.reactivestreams.client.MongoDatabase;
 
+import io.netty.buffer.Unpooled;
+import io.netty.handler.codec.http.HttpHeaderNames;
+import reactor.core.publisher.Mono;
+
 public class DavContactDeletionTaskStepTest {
 
     @RegisterExtension
@@ -118,5 +122,79 @@ public class DavContactDeletionTaskStepTest {
         String actual = new String(cardDavClient.exportContact(openPaaSUser.username(), addressBookURL).block(), StandardCharsets.UTF_8);
 
         assertThat(actual).contains("UID:" + vcardUid);
+    }
+
+    @Test
+    void deleteUserDataShouldDeleteContactsStoredUnderAnotherNameThanTheirUid() {
+        AddressBookURL addressBookURL = new AddressBookURL(openPaaSUser.id(), "contacts");
+        putRawContact(addressBookURL, "foo.vcf", vcardWithUid("bar"));
+
+        testee.deleteUserData(openPaaSUser.username()).block();
+
+        assertThat(cardDavClient.listUserContactHrefs(openPaaSUser.username(), addressBookURL).collectList().block())
+            .isEmpty();
+    }
+
+    @Test
+    void deleteUserDataShouldDeleteContactsWithoutUid() {
+        AddressBookURL addressBookURL = new AddressBookURL(openPaaSUser.id(), "contacts");
+        putRawContact(addressBookURL, "no-uid.vcf", """
+            BEGIN:VCARD
+            VERSION:3.0
+            FN:No Uid
+            EMAIL:no.uid@example.com
+            END:VCARD
+            """);
+
+        testee.deleteUserData(openPaaSUser.username()).block();
+
+        assertThat(cardDavClient.listUserContactHrefs(openPaaSUser.username(), addressBookURL).collectList().block())
+            .isEmpty();
+    }
+
+    @Test
+    void deleteUserDataShouldDeleteContactsWithAnEncodedName() {
+        AddressBookURL addressBookURL = new AddressBookURL(openPaaSUser.id(), "collected");
+        putRawContact(addressBookURL, "%252F.vcf", vcardWithUid(UUID.randomUUID().toString()));
+        putRawContact(addressBookURL, "x.VCF", vcardWithUid(UUID.randomUUID().toString()));
+
+        testee.deleteUserData(openPaaSUser.username()).block();
+
+        assertThat(cardDavClient.listUserContactHrefs(openPaaSUser.username(), addressBookURL).collectList().block())
+            .isEmpty();
+    }
+
+    @Test
+    void deleteUserDataShouldBeIdempotent() {
+        AddressBookURL addressBookURL = new AddressBookURL(openPaaSUser.id(), "contacts");
+        putRawContact(addressBookURL, "foo.vcf", vcardWithUid("bar"));
+        testee.deleteUserData(openPaaSUser.username()).block();
+
+        testee.deleteUserData(openPaaSUser.username()).block();
+
+        assertThat(cardDavClient.listUserContactHrefs(openPaaSUser.username(), addressBookURL).collectList().block())
+            .isEmpty();
+    }
+
+    private static String vcardWithUid(String uid) {
+        return """
+            BEGIN:VCARD
+            VERSION:3.0
+            UID:%s
+            FN:John Doe
+            EMAIL:john.doe@example.com
+            END:VCARD
+            """.formatted(uid);
+    }
+
+    private void putRawContact(AddressBookURL addressBookURL, String encodedFileName, String vcard) {
+        Integer status = cardDavClient.httpClientWithImpersonation(openPaaSUser.username())
+            .headers(headers -> headers.add(HttpHeaderNames.CONTENT_TYPE, "application/vcard"))
+            .put()
+            .uri(addressBookURL.asUri().toASCIIString() + "/" + encodedFileName)
+            .send(Mono.just(Unpooled.wrappedBuffer(vcard.getBytes(StandardCharsets.UTF_8))))
+            .responseSingle((response, buf) -> buf.then(Mono.just(response.status().code())))
+            .block();
+        assertThat(status).isEqualTo(201);
     }
 }

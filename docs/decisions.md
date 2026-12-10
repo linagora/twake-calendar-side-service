@@ -499,3 +499,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, [issue #1726](https://github.com/linagora/twake-calendar-side-service/issues/1726); the domain predicate chosen by agent (PR for #1726), to be confirmed by chibenwa
 - Why: `DomainsRoutes` was bound without the DTO of the task it submits, so its details were `null` and the admin console could not name the target domain.
 - Scope: `app` `DeleteUserDataRoutesModule`.
+
+## 2026-12-10, [Tech] User erasure deletes the cards of the system address books by their stored name
+
+- Decision: `DavContactDeletionTaskStep` lists the cards of the `contacts` and `collected` books with an etag-only `addressbook-query` REPORT (`CardDavClient.listUserContactHrefs`) and deletes each one by its href (`CardDavClient.deleteUserContact`, 404 counted as done), instead of exporting the book and deleting `<UID>.vcf`. A failing card does not stop the others: the step fails at the end with the hrefs left, and a failing address book does not stop the other books. Each card is still deleted through CardDAV, so Sabre emits `sabre:contact:deleted` for it.
+- Decided by: chibenwa, [issue #1731](https://github.com/linagora/twake-calendar-side-service/issues/1731); per-card DELETE (remediation 1-2) preferred by agent over a new esn-sabre "clear address book" operation (remediation 3), to be confirmed by chibenwa
+- Why: CardDAV stores a card under the name its client chose, which need not be its UID: cards written by other clients, or without a UID, answered 404 and survived the erasure of their owner (GDPR Art. 17).
+- Scope: `calendar-dav` `DavContactDeletionTaskStep`, `CardDavClient`, `AddressBookReportXmlResponse`; `upgrade-instructions.md`.

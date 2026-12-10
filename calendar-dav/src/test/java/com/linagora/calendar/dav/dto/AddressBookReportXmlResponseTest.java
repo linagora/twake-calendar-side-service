@@ -65,6 +65,31 @@ class AddressBookReportXmlResponseTest {
     }
 
     @Test
+    void extractHrefsShouldListTheStoredNameOfEachContact() {
+        assertThat(response("""
+            <?xml version="1.0"?>
+            <d:multistatus xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav">
+              <d:response>
+                <d:href>/addressbooks/ownerId/contacts/foo.vcf</d:href>
+                <d:propstat>
+                  <d:prop><d:getetag>"etag1"</d:getetag></d:prop>
+                  <d:status>HTTP/1.1 200 OK</d:status>
+                </d:propstat>
+              </d:response>
+              <d:response>
+                <d:href>/addressbooks/ownerId/contacts/%252F.vcf</d:href>
+                <d:propstat>
+                  <d:prop><d:getetag>"etag2"</d:getetag></d:prop>
+                  <d:status>HTTP/1.1 200 OK</d:status>
+                </d:propstat>
+              </d:response>
+            </d:multistatus>
+            """).extractHrefs())
+            .containsExactly(URI.create("/addressbooks/ownerId/contacts/foo.vcf"),
+                URI.create("/addressbooks/ownerId/contacts/%252F.vcf"));
+    }
+
+    @Test
     void extractContactObjectsShouldReadTheEtagOfEachContact() {
         // Given a multistatus response of two contacts, the etag of the second one following its address data
         AddressBookReportXmlResponse response = response("""

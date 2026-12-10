@@ -697,20 +697,41 @@ public class CardDavClient extends DavClient {
      */
     public Mono<Void> deleteDomainContact(OpenPaaSId domainId, URI contactUri) {
         return httpClientWithTechnicalToken(domainId)
-            .flatMap(client -> client.headers(headers -> headers
-                    .add(HttpHeaderNames.ACCEPT, HttpHeaderValues.TEXT_PLAIN))
-                .delete()
-                .uri(contactUri.toASCIIString())
-                .responseSingle((response, buf) -> {
-                    int statusCode = response.status().code();
-                    if (statusCode == HttpStatus.SC_NO_CONTENT || statusCode == HttpStatus.SC_NOT_FOUND) {
-                        return Mono.empty();
-                    }
-                    return responseBodyAsString(buf)
-                        .flatMap(errorBody -> Mono.error(new DavClientException(
-                            "Unexpected status code: %d when deleting contact %s\n%s"
-                                .formatted(statusCode, contactUri.toASCIIString(), errorBody))));
-                }));
+            .flatMap(client -> deleteContactByHref(client, contactUri));
+    }
+
+    /**
+     * Deletes the contact located at {@code contactUri} - typically an href returned by {@link #listUserContactHrefs} -
+     * from an address book of the user. Deleting an already deleted contact is a no-op.
+     */
+    public Mono<Void> deleteUserContact(Username username, URI contactUri) {
+        return deleteContactByHref(httpClientWithImpersonation(username), contactUri);
+    }
+
+    private Mono<Void> deleteContactByHref(HttpClient client, URI contactUri) {
+        return client.headers(headers -> headers
+                .add(HttpHeaderNames.ACCEPT, HttpHeaderValues.TEXT_PLAIN))
+            .delete()
+            .uri(contactUri.toASCIIString())
+            .responseSingle((response, buf) -> {
+                int statusCode = response.status().code();
+                if (statusCode == HttpStatus.SC_NO_CONTENT || statusCode == HttpStatus.SC_NOT_FOUND) {
+                    return Mono.empty();
+                }
+                return responseBodyAsString(buf)
+                    .flatMap(errorBody -> Mono.error(new DavClientException(
+                        "Unexpected status code: %d when deleting contact %s\n%s"
+                            .formatted(statusCode, contactUri.toASCIIString(), errorBody))));
+            });
+    }
+
+    /**
+     * Lists the hrefs of the contacts of an address book of the user: the names under which the cards are stored,
+     * which need not be their UID.
+     */
+    public Flux<URI> listUserContactHrefs(Username username, AddressBookURL addressBookURL) {
+        return reportAddressBookContacts(Mono.just(httpClientWithImpersonation(username)), addressBookURL, ADDRESS_BOOK_ETAG_REPORT)
+            .flatMapIterable(AddressBookReportXmlResponse::extractHrefs);
     }
 
     public Mono<byte[]> listUserAddressBooksAsBytes(Username username, OpenPaaSId userId) {

@@ -20,19 +20,33 @@ package com.linagora.calendar.dav;
 
 import static org.apache.james.util.ReactorUtils.DEFAULT_CONCURRENCY;
 
+import java.net.URI;
+import java.util.List;
+
 import jakarta.inject.Inject;
 
 import org.apache.james.core.Username;
 import org.apache.james.user.api.DeleteUserDataTaskStep;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import com.linagora.calendar.storage.AddressBookURL;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
 
-import ezvcard.Ezvcard;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 public class DavContactDeletionTaskStep implements DeleteUserDataTaskStep {
+
+    public static class ContactDeletionException extends RuntimeException {
+        public ContactDeletionException(AddressBookURL addressBookURL, List<URI> remainingContacts) {
+            super("Failed to delete %d contact(s) of address book %s: %s".formatted(remainingContacts.size(),
+                addressBookURL.asUri().toASCIIString(),
+                remainingContacts.stream().map(URI::toASCIIString).toList()));
+        }
+    }
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(DavContactDeletionTaskStep.class);
+    private static final int PREFETCH = 1;
 
     private final CardDavClient cardDavClient;
     private final OpenPaaSUserDAO openPaaSUserDAO;
@@ -57,23 +71,42 @@ public class DavContactDeletionTaskStep implements DeleteUserDataTaskStep {
     public Mono<Void> deleteUserData(Username username) {
         return openPaaSUserDAO.retrieve(username)
             .flatMapMany(user -> cardDavClient.listUserAddressBookIds(username, user.id())
-                .flatMap(addressBook -> {
-                    AddressBookURL addressBookURL = new AddressBookURL(user.id(), addressBook.value());
-                    if (addressBook.type() == CardDavClient.AddressBookType.SYSTEM) {
-                        return deleteAllContactsInAddressBook(username, addressBookURL);
-                    } else {
-                        return cardDavClient.deleteUserAddressBook(username, addressBookURL).then(Mono.empty());
-                    }
-                })
-            ).then();
+                .flatMapDelayError(addressBook -> deleteAddressBookData(username, new AddressBookURL(user.id(), addressBook.value()), addressBook.type()),
+                    DEFAULT_CONCURRENCY, PREFETCH))
+            .then();
     }
 
+    private Mono<Void> deleteAddressBookData(Username username, AddressBookURL addressBookURL, CardDavClient.AddressBookType type) {
+        if (type == CardDavClient.AddressBookType.SYSTEM) {
+            return deleteAllContactsInAddressBook(username, addressBookURL);
+        }
+        return cardDavClient.deleteUserAddressBook(username, addressBookURL);
+    }
+
+    /**
+     * Deletes every card by the href it is stored under, which need not be its UID. A failing card does not stop the
+     * deletion of the others: the step fails at the end, naming the cards left.
+     */
     private Mono<Void> deleteAllContactsInAddressBook(Username username, AddressBookURL addressBookURL) {
-        return cardDavClient.exportContact(username, addressBookURL)
-            .flatMapMany(bytes -> Mono.fromCallable(() -> Ezvcard.parse(new String(bytes, java.nio.charset.StandardCharsets.UTF_8)).all())
-                .flatMapMany(Flux::fromIterable)
-                .map(vcard -> vcard.getUid().getValue())
-                .flatMap(uid -> cardDavClient.deleteContact(username, addressBookURL, uid), DEFAULT_CONCURRENCY))
-            .then();
+        return cardDavClient.listUserContactHrefs(username, addressBookURL)
+            .flatMap(href -> deleteContact(username, href), DEFAULT_CONCURRENCY)
+            .collectList()
+            .flatMap(remainingContacts -> failOnRemainingContacts(addressBookURL, remainingContacts));
+    }
+
+    private Mono<URI> deleteContact(Username username, URI href) {
+        return cardDavClient.deleteUserContact(username, href)
+            .then(Mono.<URI>empty())
+            .onErrorResume(error -> {
+                LOGGER.warn("Failed to delete contact {} of user {}", href.toASCIIString(), username.asString(), error);
+                return Mono.just(href);
+            });
+    }
+
+    private Mono<Void> failOnRemainingContacts(AddressBookURL addressBookURL, List<URI> remainingContacts) {
+        if (remainingContacts.isEmpty()) {
+            return Mono.empty();
+        }
+        return Mono.error(new ContactDeletionException(addressBookURL, remainingContacts));
     }
 }
