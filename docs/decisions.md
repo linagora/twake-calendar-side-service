@@ -534,3 +534,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa (an explicit route on Sabre, proxied by a WebAdmin task, rather than the periodic loop of esn-sabre#999; a global route with the admin credentials rather than one call per user, which covered neither domain, resource nor team calendar collections)
 - Why: change logs name the items of the collections; bounding their retention must not piggyback on Sabre startup, and is scheduled and audited (task details) like the other WebAdmin maintenance.
 - Scope: `calendar-dav` `DavClient`, `SyncChangeLogClient`, `DavModule`; `calendar-webadmin` `SyncChangeLogRoutes`, `SyncChangeLogPruneTask`.
+
+## 2026-12-10, [Tech] The user data deletion drops the sync change logs of the user's collections
+
+- Decision: a `DavSyncChangeLogDeletionTaskStep` (priority 4, after the other DAV steps and before the OpenPaaS user record) calls Sabre's `DELETE /changelogs/{userId}`, impersonating the user, which deletes every change of the calendars and address books the user owns. Collections owned by a domain, a resource or a team calendar keep their changes until the periodic pruning.
+- Decided by: chibenwa; the step, its priority and the Sabre route chosen by agent, to be confirmed by chibenwa
+- Why: the DAV steps keep the primary calendar and the system address books and delete their items one by one, which logs a change per item: the change logs of a deleted user stayed, and grew.
+- Scope: `calendar-dav` `DavSyncChangeLogDeletionTaskStep`, `DavModule`.

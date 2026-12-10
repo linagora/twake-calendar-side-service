@@ -2357,6 +2357,7 @@ The deletion task executes the following steps in priority order:
 | `DavCalendarDeletionTaskStep` | 1 | Deletes user's calendars and calendar events |
 | `DavContactDeletionTaskStep` | 2 | Deletes user's contacts and address books |
 | `DavDomainMemberDeletionTaskStep` | 3 | Deletes user's cards from the domain member address book of their domain |
+| `DavSyncChangeLogDeletionTaskStep` | 4 | Deletes the sync change logs Sabre keeps for the user's calendars and address books (`DELETE /changelogs/{userId}` on Sabre) |
 | `CalendarSearchDeletionTaskStep` | 10 | Removes indexed calendar events from OpenSearch |
 | `BookingLinkDeletionTaskStep` | 20 | Deletes user's booking links |
 | `OpenPaaSUserDeletionTaskStep` | 1000 | Deletes user from the OpenPaaS user database |
@@ -2369,7 +2370,7 @@ To skip certain deletion steps, use the `fromStep` parameter:
 POST /users/james@linagora.com?action=deleteData&fromStep=CalendarSearchDeletionTaskStep
 ```
 
-This will skip `DavCalendarDeletionTaskStep`, `DavContactDeletionTaskStep` and `DavDomainMemberDeletionTaskStep`, starting directly from `CalendarSearchDeletionTaskStep`.
+This will skip `DavCalendarDeletionTaskStep`, `DavContactDeletionTaskStep`, `DavDomainMemberDeletionTaskStep` and `DavSyncChangeLogDeletionTaskStep`, starting directly from `CalendarSearchDeletionTaskStep`.
 
 ## Sync change logs routes
 
