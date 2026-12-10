@@ -527,3 +527,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, 2026-12-11 session; the daily schedule chosen by agent, to be confirmed by chibenwa
 - Why: a change of tmail broke `main`, the release tags and every pull request at once; now only the update pull request breaks. Tags become rebuildable against the tmail they were released with (not those before this decision).
 - Scope: `.gitmodules`, `Jenkinsfile`, `.github/workflows/update-tmail-submodule.yml`, `AGENTS.md`, `docs/run/run-cli.md`.
+
+## 2026-12-10, [Tech] The sync change logs are pruned by a WebAdmin task calling a global Sabre route
+
+- Decision: `POST /syncChanges?action=prune` submits a `prune-sync-changes` task making one call to Sabre's `POST /changelogs?action=prune`, authenticated with the DAV admin credentials alone (no impersonation, `SyncChangeLogClient`), which prunes every calendar and address book. Sabre owns the retention (`SABRE_CALENDAR_CHANGES_RETENTION_IN_DAYS`, `SABRE_ADDRESSBOOK_CHANGES_RETENTION_IN_DAYS`, 90 days by default) and the watermark that makes stale sync tokens resync. The task fails when Sabre fails. Deployments call the route periodically (a CronJob of the Helm chart).
+- Decided by: chibenwa (an explicit route on Sabre, proxied by a WebAdmin task, rather than the periodic loop of esn-sabre#999; a global route with the admin credentials rather than one call per user, which covered neither domain, resource nor team calendar collections)
+- Why: change logs name the items of the collections; bounding their retention must not piggyback on Sabre startup, and is scheduled and audited (task details) like the other WebAdmin maintenance.
+- Scope: `calendar-dav` `DavClient`, `SyncChangeLogClient`, `DavModule`; `calendar-webadmin` `SyncChangeLogRoutes`, `SyncChangeLogPruneTask`.
