@@ -527,3 +527,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, 2026-12-11 session; the daily schedule chosen by agent, to be confirmed by chibenwa
 - Why: a change of tmail broke `main`, the release tags and every pull request at once; now only the update pull request breaks. Tags become rebuildable against the tmail they were released with (not those before this decision).
 - Scope: `.gitmodules`, `Jenkinsfile`, `.github/workflows/update-tmail-submodule.yml`, `AGENTS.md`, `docs/run/run-cli.md`.
+
+## 2026-12-10, [Product] A change of a registered user's address follows to their booking links, uploads and domain member card
+
+- Decision: the WebAdmin `PATCH /registeredUsers?id=` and `PATCH /domains/{domain}/registeredUsers?id=` go through `RegisteredUserUpdateService`: when the address changes, the booking links (`booking_links.username`, public ids kept) and uploaded files (`twake_calendar_uploaded_files.username`) of the previous address are moved to the new one, and the domain member cards of the previous address are replaced by a single card of the new address, carrying the names of the edit and keeping the telephone and extended properties of the previous card (written before the previous cards are deleted; a user without card keeps having none). Booking links stay keyed by address (option 1 of the issue), not by OpenPaaS id.
+- Decided by: chibenwa, [issue #1732](https://github.com/linagora/twake-calendar-side-service/issues/1732); the card content and the choice of option 1 by agent (PR for #1732), to be confirmed by chibenwa
+- Why: only the `users` row was rewritten, leaving booking links unmanageable by their owner and out of reach of a later erasure by the new address (GDPR Art. 16, 5(1)(d), 17), and colleagues inviting a stale address. Re-keying by id needs a migration for no gain once the address change is carried.
+- Scope: `calendar-webadmin` registered user routes, `BookingLinkDAO.reassign`, `UploadedFileDAO.reassign`. Not covered: the admin dialog note on past events and invitations (twake-mail-admin), and the task listing orphan booking links of past address changes.

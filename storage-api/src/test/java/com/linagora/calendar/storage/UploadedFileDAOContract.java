@@ -182,4 +182,17 @@ public interface UploadedFileDAOContract {
             .untilAsserted(() ->
                 assertThat(testee().listFiles(USER_1).collectList().block()).containsExactly(UploadedFile.fromUpload(USER_1, validId, validUpload)));
     }
+
+    @Test
+    default void reassignShouldMoveFilesToTheRenamedUser() {
+        Instant created = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        Upload upload = new Upload(FILE_NAME, UploadedMimeType.TEXT_CALENDAR, created, (long) DATA.length, DATA);
+        OpenPaaSId id = testee().saveFile(USER_1, upload).block();
+
+        testee().reassign(USER_1, USER_2).block();
+
+        assertThat(testee().listFiles(USER_2).collectList().block())
+            .containsExactly(UploadedFile.fromUpload(USER_2, id, upload));
+        assertThat(testee().getFile(USER_1, id).blockOptional()).isEmpty();
+    }
 }

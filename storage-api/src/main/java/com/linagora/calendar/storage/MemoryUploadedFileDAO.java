@@ -75,6 +75,18 @@ public class MemoryUploadedFileDAO implements UploadedFileDAO {
             .filter(uploadedFile -> notExpired(uploadedFile, now));
     }
 
+    @Override
+    public Mono<Void> reassign(Username previous, Username renamed) {
+        return Mono.fromRunnable(() -> {
+            synchronized (table) {
+                Map<OpenPaaSId, UploadedFile> previousFiles = Map.copyOf(table.row(previous));
+                table.row(previous).clear();
+                previousFiles.forEach((id, file) -> table.put(renamed, id,
+                    new UploadedFile(id, renamed, file.fileName(), file.uploadedMimeType(), file.created(), file.size(), file.data())));
+            }
+        });
+    }
+
     private boolean notExpired(UploadedFile file, Instant now) {
         return file.created().plus(fileExpiration).isAfter(now);
     }

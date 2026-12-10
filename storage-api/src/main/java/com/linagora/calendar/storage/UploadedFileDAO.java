@@ -34,4 +34,9 @@ public interface UploadedFileDAO {
     Mono<Void> deleteFile(Username username, OpenPaaSId id);
 
     Flux<UploadedFile> listFiles(Username username);
+
+    /**
+     * Moves every uploaded file of {@code previous} to {@code renamed}, keeping their ids, upon a change of the user address.
+     */
+    Mono<Void> reassign(Username previous, Username renamed);
 }

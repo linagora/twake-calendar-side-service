@@ -38,6 +38,7 @@ import com.linagora.calendar.storage.model.Upload;
 import com.linagora.calendar.storage.model.UploadedFile;
 import com.linagora.calendar.storage.model.UploadedMimeType;
 import com.mongodb.client.model.IndexOptions;
+import com.mongodb.client.model.Updates;
 import com.mongodb.reactivestreams.client.MongoCollection;
 import com.mongodb.reactivestreams.client.MongoDatabase;
 
@@ -97,6 +98,13 @@ public class MongoDBUploadedFileDAO implements UploadedFileDAO {
         return Flux.from(
             collection.find(eq("username", username.asString()))
         ).map(this::toUploadedFile);
+    }
+
+    @Override
+    public Mono<Void> reassign(Username previous, Username renamed) {
+        return Mono.from(collection.updateMany(eq("username", previous.asString()),
+                Updates.set("username", renamed.asString())))
+            .then();
     }
 
     private UploadedFile toUploadedFile(Document doc) {
