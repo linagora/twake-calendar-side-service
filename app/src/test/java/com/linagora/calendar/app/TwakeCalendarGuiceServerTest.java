@@ -334,6 +334,7 @@ class TwakeCalendarGuiceServerTest  {
             .body("additionalInformation.status.DavCalendarDeletionTaskStep", is("SKIPPED"))
             .body("additionalInformation.status.DavContactDeletionTaskStep", is("SKIPPED"))
             .body("additionalInformation.status.DavDomainMemberDeletionTaskStep", is("SKIPPED"))
+            .body("additionalInformation.status.DavSyncChangeLogDeletionTaskStep", is("SKIPPED"))
             .body("additionalInformation.status.CalendarSearchDeletionTaskStep", is("DONE"))
             .body("additionalInformation.status.BookingLinkDeletionTaskStep", is("DONE"))
             .body("additionalInformation.status.UserConfigurationDeletionTaskStep", is("DONE"))

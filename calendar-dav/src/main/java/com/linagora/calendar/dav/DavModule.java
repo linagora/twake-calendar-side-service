@@ -39,6 +39,7 @@ public class DavModule extends AbstractModule {
         multibinder.addBinding().to(DavCalendarDeletionTaskStep.class);
         multibinder.addBinding().to(DavContactDeletionTaskStep.class);
         multibinder.addBinding().to(DavDomainMemberDeletionTaskStep.class);
+        multibinder.addBinding().to(DavSyncChangeLogDeletionTaskStep.class);
     }
 
     @Singleton
