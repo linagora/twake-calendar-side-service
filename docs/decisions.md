@@ -485,3 +485,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier (maintainer), 2026-12-08 session (import into `dab` of mintshelter.twake-demo.app answered 404); ACL and properties copied from the test helper by agent, to be confirmed by Benoit Tellier.
 - Why: esn-sabre provisions only the `contacts` and `collected` address books (`Esn::ensureDefaultAddressBooks`) and the side service never created `dab`, so on a domain without one the documented import route could never succeed short of a hand-made call to Sabre with the technical token.
 - Scope: `calendar-dav` `CardDavClient`; `calendar-webadmin` `DomainAddressBookRoutes`; `docs/apis/webadmin.md`.
+
+## 2026-12-09, [Architecture] The Twake Workplace RabbitMQ connection comes from tmail's `TWPRabbitMQModule`
+
+- Decision: when `twp.settings.enabled=true` (which every other Twake Workplace feature requires), `TwakeCalendarMain.chooseTWPCalendarSetting` installs tmail's `TWPRabbitMQModule` (`data-rabbitmq`), which provides `TWPCommonRabbitMQConfiguration` and the `@Named("twp")` `RabbitMQConfiguration`, `SimpleConnectionPool`, `ReactorRabbitMQChannelPool`, `Sender` and `ReceiverProvider`. It is installed once there, and not by each feature module, since Guice refuses duplicated bindings.
+- Decided by: Benoit Tellier (maintainer), 2026-12-09 session (origin/main broken: 90 integration tests failing on Guice `MissingImplementation` for `@Named("twp")`); placement chosen by agent, to be confirmed by Benoit Tellier.
+- Why: tmail moved these bindings out of `TWPSettingsRabbitmqModule` (`tmail-saas-rabbitmq`) into a standalone `TWPRabbitMQModule` in its `1.0.0-SNAPSHOT`, so the side service no longer got them for free and no TWP consumer or publisher could be injected.
+- Scope: `app` `TwakeCalendarMain`.

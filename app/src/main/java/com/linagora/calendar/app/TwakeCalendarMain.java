@@ -107,6 +107,7 @@ import com.linagora.calendar.webadmin.DomainMembersSyncRouteModule;
 import com.linagora.calendar.webadmin.DomainTasksModule;
 import com.linagora.calendar.webadmin.LdapUsersImportRouteModule;
 import com.linagora.tmail.james.jmap.module.OSContactAutoCompleteModule;
+import com.linagora.tmail.saas.rabbitmq.TWPRabbitMQModule;
 
 public class TwakeCalendarMain {
     public static final Module WEBADMIN = Modules.combine(
@@ -260,6 +261,7 @@ public class TwakeCalendarMain {
     public static Module chooseTWPCalendarSetting(boolean enabled) {
         if (enabled) {
             return Modules.combine(TWP_CALENDAR_SETTINGS_AGGREGATE_MODULE,
+                new TWPRabbitMQModule(),
                 new TWPCalendarUserCreationModule(),
                 new TWPCalendarUserDeletionModule(),
                 ReadOnlyPropertyProviderModule.WITH_READ_ONLY_LANGUAGE);
