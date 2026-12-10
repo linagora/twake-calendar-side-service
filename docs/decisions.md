@@ -492,3 +492,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier (maintainer), 2026-12-09 session (origin/main broken: 90 integration tests failing on Guice `MissingImplementation` for `@Named("twp")`); placement chosen by agent, to be confirmed by Benoit Tellier.
 - Why: tmail moved these bindings out of `TWPSettingsRabbitmqModule` (`tmail-saas-rabbitmq`) into a standalone `TWPRabbitMQModule` in its `1.0.0-SNAPSHOT`, so the side service no longer got them for free and no TWP consumer or publisher could be injected.
 - Scope: `app` `TwakeCalendarMain`.
+
+## 2026-12-09, [Tech] The domain-wide user data deletion task exposes its details and belongs to its domain
+
+- Decision: the side service registers James' `DeleteUsersDataOfDomainTaskAdditionalInformationDTO` (default and `webadmin-dto` sets) so that the task submitted by `POST /domains/{domain}?action=deleteData` reports `domain`, `successfulUsersCount`, `failedUsersCount`, `failedUsers` and `timestamp`, and binds a `TaskBelongsToDomainPredicate` so that it is listed under `/domains/{domain}/tasks`; same handling as the per-user `DeleteUserDataTask`.
+- Decided by: chibenwa, [issue #1726](https://github.com/linagora/twake-calendar-side-service/issues/1726); the domain predicate chosen by agent (PR for #1726), to be confirmed by chibenwa
+- Why: `DomainsRoutes` was bound without the DTO of the task it submits, so its details were `null` and the admin console could not name the target domain.
+- Scope: `app` `DeleteUserDataRoutesModule`.
