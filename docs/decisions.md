@@ -509,7 +509,7 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 
 ## 2026-12-10, [Tech] Unsent mails past their retention are purged by a dedicated WebAdmin task, called periodically
 
-- Decision: `POST /unsentMails?action=purge[&olderThan=30d]` submits a `purge-unsent-mails` task deleting, without sending them, the unsent mails created strictly before `now - olderThan` (default 30 days, a bare number read as days); it refuses the `sender`, `recipient` and `limit` filters. Deployments call it periodically (a CronJob of the Helm chart). No TTL index, no retention setting, and reads are left unchanged.
+- Decision: `POST /unsentMails?action=purge[&olderThan=30d]` submits a `purge-unsent-mails` task deleting, without sending them, the unsent mails created strictly before `now - olderThan` (default 30 days, at most 36500 days, a bare number read as days, the cutoff truncated to the millisecond as MongoDB stores it); it refuses the `sender`, `recipient` and `limit` filters, and the other unsent mails routes refuse `olderThan` rather than silently dropping it. Deployments call it periodically (a CronJob of the Helm chart). No TTL index, no retention setting, and reads are left unchanged.
 - Decided by: chibenwa, [issue #1733](https://github.com/linagora/twake-calendar-side-service/issues/1733), in place of the TTL index of PR #1736
 - Why: the expiry must not piggyback on existing operations (startup, reads); a dedicated task is visible, auditable (deleted count in its details) and scheduled by the deployment.
 - Scope: `storage-api` `UnsentMailQuery.createdBefore`; `storage-mongodb` `MongoDBUnsentMailRepository`; `calendar-webadmin` `UnsentMailRoutes`, `UnsentMailPurgeTask`.

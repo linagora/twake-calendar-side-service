@@ -270,7 +270,7 @@ class UnsentMailRoutesTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"sender", "recipient", "limit"})
+    @ValueSource(strings = {"sender", "recipient", "limit", "olderThan"})
     void deleteAllShouldRejectFilterParameters(String parameterName) throws Exception {
         store("sender@linagora.com", "recipient@linagora.com");
 
@@ -687,6 +687,67 @@ class UnsentMailRoutesTest {
             .body("message", containsString("POST /unsentMails?action=delete"));
 
         assertThat(repository.list(UnsentMailQuery.ALL).collectList().block()).hasSize(1);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"delete", "resend"})
+    void otherActionsShouldRejectOlderThan(String action) throws Exception {
+        store("sender@linagora.com", "recipient@linagora.com");
+
+        given()
+            .queryParam("action", action)
+            .queryParam("olderThan", "30d")
+        .when()
+            .post("/unsentMails")
+        .then()
+            .statusCode(400)
+            .body("message", containsString("POST /unsentMails?action=purge"));
+
+        assertThat(repository.list(UnsentMailQuery.ALL).collectList().block()).hasSize(1);
+        assertThat(mailSender.sent).isEmpty();
+    }
+
+    @Test
+    void listShouldRejectOlderThan() {
+        given()
+            .queryParam("olderThan", "30d")
+        .when()
+            .get("/unsentMails")
+        .then()
+            .statusCode(400)
+            .body("message", containsString("POST /unsentMails?action=purge"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"36501d", "1000000000000d", "9223372036854775807d"})
+    void purgeShouldRejectOutOfRangeOlderThan(String olderThan) throws Exception {
+        store("sender@linagora.com", "recipient@linagora.com");
+
+        given()
+            .queryParam("action", "purge")
+            .queryParam("olderThan", olderThan)
+        .when()
+            .post("/unsentMails")
+        .then()
+            .statusCode(400)
+            .body("message", containsString("olderThan"));
+
+        assertThat(repository.list(UnsentMailQuery.ALL).collectList().block()).hasSize(1);
+    }
+
+    @Test
+    void purgeShouldTruncateTheCutoffToTheMillisecond() throws Exception {
+        clock.setInstant(NOW.plus(31, ChronoUnit.DAYS).plusNanos(700_000));
+
+        String taskId = given()
+            .queryParam("action", "purge")
+        .when()
+            .post("/unsentMails")
+            .jsonPath()
+            .get("taskId");
+
+        assertThatJson(awaitPurge(taskId)).inPath("additionalInformation.createdBefore")
+            .isEqualTo("\"2026-08-28T10:00:00Z\"");
     }
 
     @Test

@@ -2465,7 +2465,7 @@ selection of mails.
 
 **Status codes**:
 - `204`: the mails had been deleted
-- `400`: `DELETE /unsentMails` was called with a `sender`, `recipient` or `limit` query parameter
+- `400`: `DELETE /unsentMails` was called with a `sender`, `recipient`, `limit` or `olderThan` query parameter
 
 ### Deleting unsent mails as a task
 
@@ -2520,8 +2520,9 @@ POST /unsentMails?action=purge&olderThan=15d
 ```
 
 Schedules a task deleting, **without sending them**, the unsent mails created more than `olderThan` ago. `olderThan`
-is optional and defaults to `30d`; it takes a duration (`s`, `m`, `h`, `d`... units), a bare number being read as days.
-The cutoff (`now - olderThan`) is computed when the task is submitted.
+is optional and defaults to `30d`; it takes a duration (`s`, `m`, `h`, `d`... units) of at most 36500 days, a bare
+number being read as days. The cutoff (`now - olderThan`, truncated to the millisecond) is computed when the task is
+submitted. `olderThan` is refused by the other unsent mails routes.
 
 Unsent mails hold meeting details and the addresses of their recipients: this route bounds how long they are kept.
 It is meant to be called periodically, for instance by a Kubernetes `CronJob`.
@@ -2538,7 +2539,7 @@ Returns a task ID for async tracking:
 
 **Status codes**:
 - `201`: Task successfully submitted
-- `400`: `olderThan` is not a strictly positive duration, or a `sender`, `recipient` or `limit` query parameter was given
+- `400`: `olderThan` is not a strictly positive duration of at most 36500 days, or a `sender`, `recipient` or `limit` query parameter was given
 
 #### Task details
 

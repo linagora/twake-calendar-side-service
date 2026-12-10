@@ -76,6 +76,9 @@ public class UnsentMailRoutes implements Routes {
     private static final String LIMIT_PARAMETER = "limit";
     private static final String OLDER_THAN_PARAMETER = "olderThan";
     private static final List<String> FILTER_PARAMETERS = List.of(SENDER_PARAMETER, RECIPIENT_PARAMETER, LIMIT_PARAMETER);
+    private static final List<String> DELETE_ALL_REFUSED_PARAMETERS = List.of(SENDER_PARAMETER, RECIPIENT_PARAMETER, LIMIT_PARAMETER, OLDER_THAN_PARAMETER);
+    // Keeps the cutoff far within the range of a java.util.Date
+    private static final Duration MAX_PURGE_RETENTION = Duration.ofDays(36500);
 
     public record UnsentMailIdResponse(String id) {
         static UnsentMailIdResponse from(UnsentMailId id) {
@@ -182,12 +185,12 @@ public class UnsentMailRoutes implements Routes {
     }
 
     private void rejectFilterParameters(Request request) {
-        rejectFilterParameters(request, parameterName -> ("'DELETE %s' deletes every unsent mail and does not support the query parameter '%s'. "
+        rejectParameters(request, DELETE_ALL_REFUSED_PARAMETERS, parameterName -> ("'DELETE %s' deletes every unsent mail and does not support the query parameter '%s'. "
             + "Use 'POST %s?action=delete' to delete a selection of unsent mails").formatted(BASE_PATH, parameterName, BASE_PATH));
     }
 
-    private void rejectFilterParameters(Request request, Function<String, String> message) {
-        FILTER_PARAMETERS.stream()
+    private void rejectParameters(Request request, List<String> refusedParameters, Function<String, String> message) {
+        refusedParameters.stream()
             .filter(parameterName -> request.queryParams(parameterName) != null)
             .findFirst()
             .ifPresent(parameterName -> {
@@ -209,10 +212,12 @@ public class UnsentMailRoutes implements Routes {
     }
 
     private UnsentMailPurgeTask purgeTask(Request request) {
-        rejectFilterParameters(request, parameterName -> ("'POST %s?action=purge' deletes the unsent mails older than '%s' "
+        rejectParameters(request, FILTER_PARAMETERS, parameterName -> ("'POST %s?action=purge' deletes the unsent mails older than '%s' "
             + "and does not support the query parameter '%s'. Use 'POST %s?action=delete' to delete a selection of unsent mails")
             .formatted(BASE_PATH, OLDER_THAN_PARAMETER, parameterName, BASE_PATH));
-        return new UnsentMailPurgeTask(deletionService, clock.instant().minus(extractOlderThan(request)));
+        // MongoDB stores dates to the millisecond: a truncated cutoff gives the same result on every backend
+        return new UnsentMailPurgeTask(deletionService,
+            clock.instant().minus(extractOlderThan(request)).truncatedTo(ChronoUnit.MILLIS));
     }
 
     private Duration extractOlderThan(Request request) {
@@ -221,12 +226,15 @@ public class UnsentMailRoutes implements Routes {
                 try {
                     Duration olderThan = DurationParser.parse(value, ChronoUnit.DAYS);
                     Preconditions.checkArgument(olderThan.isPositive(), "Query parameter '%s' must be strictly positive", OLDER_THAN_PARAMETER);
+                    Preconditions.checkArgument(olderThan.compareTo(MAX_PURGE_RETENTION) <= 0, "Query parameter '%s' must not exceed %s days",
+                        OLDER_THAN_PARAMETER, MAX_PURGE_RETENTION.toDays());
                     return olderThan;
-                } catch (IllegalArgumentException e) {
+                } catch (IllegalArgumentException | ArithmeticException e) {
                     throw ErrorResponder.builder()
                         .statusCode(HttpStatus.BAD_REQUEST_400)
                         .type(ErrorResponder.ErrorType.INVALID_ARGUMENT)
-                        .message("Invalid value supplied for query parameter '%s', expecting a strictly positive duration, e.g. '30d'".formatted(OLDER_THAN_PARAMETER))
+                        .message("Invalid value supplied for query parameter '%s', expecting a strictly positive duration of at most %d days, e.g. '30d'"
+                            .formatted(OLDER_THAN_PARAMETER, MAX_PURGE_RETENTION.toDays()))
                         .cause(e)
                         .haltError();
                 }
@@ -243,6 +251,8 @@ public class UnsentMailRoutes implements Routes {
     }
 
     private UnsentMailQuery extractQuery(Request request) {
+        rejectParameters(request, List.of(OLDER_THAN_PARAMETER), parameterName ->
+            "The query parameter '%s' is only supported by 'POST %s?action=purge'".formatted(parameterName, BASE_PATH));
         return UnsentMailQuery.builder()
             .sender(extractMailAddress(request, SENDER_PARAMETER))
             .recipient(extractMailAddress(request, RECIPIENT_PARAMETER))
