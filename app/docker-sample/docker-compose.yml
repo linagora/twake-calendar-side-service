@@ -18,6 +18,14 @@ services:
       - tcalendar-side-service
       - web-proxy
 
+  tcontacts-frontend:
+    image: linagora/twake-contacts-web:1.1.2
+    volumes:
+      - ./frontend/contacts/appList.js:/usr/share/nginx/html/appList.js:ro
+      - ./frontend/contacts/env.js:/usr/share/nginx/html/.env.js:ro
+    networks:
+      - tcalendar
+
   tcalendar-side-service:
 #    image: linagora/twake-calendar-side-service:latest
     image: linagora/twake-calendar-side-service:2.6.1
@@ -159,6 +167,7 @@ services:
       - SABRE_IMPERSONATION_ENABLED=true
     volumes:
       - ./conf-side-service/jwt_publickey:/var/www/config/esn.key.pub
+      - ./sabre/99-demo.ini:/etc/php/8.4/fpm/conf.d/99-demo.ini:ro
     depends_on:
       mongo:
         condition: service_healthy

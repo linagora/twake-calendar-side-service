@@ -29,3 +29,8 @@ printf "%s\n" "$USERS" | while IFS=',' read email firstname lastname; do
 
   echo ""
 done
+
+# Initialize the shared directory after the demo users have created the domain.
+curl --fail-with-body --show-error -X PATCH "$SERVER_URL/domains/linagora.local/settings" \
+  -H "Content-Type: application/json" \
+  -d '{"userSearchMode":"enabled"}'
