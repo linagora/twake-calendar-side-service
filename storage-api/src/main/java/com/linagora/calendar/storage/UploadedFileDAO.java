@@ -36,7 +36,7 @@ public interface UploadedFileDAO {
     Flux<UploadedFile> listFiles(Username username);
 
     /**
-     * Moves every uploaded file of {@code previous} to {@code renamed}, keeping their ids, upon a change of the user address.
+     * Deletes every uploaded file of {@code username}. Uploads are short lived, pending an import.
      */
-    Mono<Void> reassign(Username previous, Username renamed);
+    Mono<Void> deleteFiles(Username username);
 }

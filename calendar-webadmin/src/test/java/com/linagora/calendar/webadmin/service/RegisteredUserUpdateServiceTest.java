@@ -23,6 +23,7 @@ import static com.linagora.calendar.storage.booking.BookingLinkDAOContract.INSER
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -48,6 +49,8 @@ import com.linagora.calendar.storage.OpenPaaSDomain;
 import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.booking.BookingLink;
 import com.linagora.calendar.storage.booking.BookingLinkDeletionTaskStep;
+import com.linagora.calendar.storage.model.Upload;
+import com.linagora.calendar.storage.model.UploadedMimeType;
 import com.linagora.calendar.storage.mongodb.MongoDBBookingLinkDAO;
 import com.linagora.calendar.storage.mongodb.MongoDBDomainSettingsDAO;
 import com.linagora.calendar.storage.mongodb.MongoDBOpenPaaSDomainDAO;
@@ -64,6 +67,7 @@ class RegisteredUserUpdateServiceTest {
     private OpenPaaSDomain domain;
     private MongoDBOpenPaaSUserDAO userDAO;
     private MongoDBBookingLinkDAO bookingLinkDAO;
+    private MongoDBUploadedFileDAO uploadedFileDAO;
     private CardDavClient cardDavClient;
     private RegisteredUserUpdateService testee;
 
@@ -80,8 +84,8 @@ class RegisteredUserUpdateServiceTest {
         cardDavClient = new CardDavClient(sabreDavExtension.dockerSabreDavSetup().davConfiguration(), TECHNICAL_TOKEN_SERVICE_TESTING);
         DomainSettingsResolver domainSettingsResolver = new DomainSettingsResolver(new MongoDBDomainSettingsDAO(mongoDB),
             Set.of(), Set.of(), new MapConfiguration(Map.of()));
-        testee = new RegisteredUserUpdateService(userDAO, bookingLinkDAO,
-            new MongoDBUploadedFileDAO(mongoDB, FileUploadConfiguration.DEFAULT),
+        uploadedFileDAO = new MongoDBUploadedFileDAO(mongoDB, FileUploadConfiguration.DEFAULT);
+        testee = new RegisteredUserUpdateService(userDAO, bookingLinkDAO, uploadedFileDAO,
             new DomainMemberCardRenaming(cardDavClient, domainDAO, domainSettingsResolver));
     }
 
@@ -131,6 +135,20 @@ class RegisteredUserUpdateServiceTest {
         new BookingLinkDeletionTaskStep(bookingLinkDAO).deleteUserData(renamed).block();
 
         assertThat(bookingLinkDAO.findByPublicId(bookingLink.publicId()).blockOptional()).isEmpty();
+    }
+
+    @Test
+    void updateShouldDeleteTheUploadedFilesOfThePreviousAddress() {
+        OpenPaaSUser user = sabreDavExtension.newTestUser();
+        byte[] data = "BEGIN:VCALENDAR".getBytes();
+        uploadedFileDAO.saveFile(user.username(),
+            new Upload("events.ics", UploadedMimeType.TEXT_CALENDAR, Instant.now(), (long) data.length, data)).block();
+        Username renamed = renamedAddress();
+
+        testee.update(user.id(), renamed, user.firstname(), user.lastname()).block();
+
+        assertThat(uploadedFileDAO.listFiles(user.username()).collectList().block()).isEmpty();
+        assertThat(uploadedFileDAO.listFiles(renamed).collectList().block()).isEmpty();
     }
 
     @Test

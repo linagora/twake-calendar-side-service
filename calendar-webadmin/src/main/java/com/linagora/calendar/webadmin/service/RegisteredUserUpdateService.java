@@ -33,7 +33,8 @@ import reactor.core.publisher.Mono;
 
 /**
  * Updates a registered user. Upon a change of their address, the records of the side service naming the user by
- * address follow: booking links, uploaded files and domain member card. See issue #1732.
+ * address follow: booking links and domain member card. Uploaded files, short lived pending an import, are dropped.
+ * See issue #1732.
  */
 public class RegisteredUserUpdateService {
     private final OpenPaaSUserDAO userDAO;
@@ -63,7 +64,7 @@ public class RegisteredUserUpdateService {
             return Mono.empty();
         }
         return bookingLinkDAO.reassign(previous, updated.username())
-            .then(uploadedFileDAO.reassign(previous, updated.username()))
+            .then(uploadedFileDAO.deleteFiles(previous))
             .then(domainMemberCardRenaming.rename(previous, updated));
     }
 }
