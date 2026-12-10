@@ -128,6 +128,13 @@ public class MongoDBUnsentMailRepository implements UnsentMailRepository {
     }
 
     @Override
+    public Mono<Void> removeRecipient(UnsentMailId id, MailAddress recipient) {
+        return Mono.from(collection.updateOne(eq(FIELD_ID, id.value()), Updates.pull(FIELD_RCPT_TO, recipient.asString())))
+            .then(Mono.from(collection.deleteOne(Filters.and(eq(FIELD_ID, id.value()), Filters.size(FIELD_RCPT_TO, 0)))))
+            .then();
+    }
+
+    @Override
     public Mono<Long> count(UnsentMailQuery query) {
         return Mono.from(collection.countDocuments(toFilter(query),
             query.limit().map(limit -> new CountOptions().limit(limit))

@@ -81,6 +81,16 @@ public interface UnsentMailRepository {
             sendingTrials = ImmutableList.copyOf(sendingTrials);
         }
 
+        public Optional<UnsentMail> withoutRecipient(MailAddress recipient) {
+            List<MailAddress> remainingRecipients = rcptTo.stream()
+                .filter(address -> !address.equals(recipient))
+                .collect(ImmutableList.toImmutableList());
+
+            return Optional.of(remainingRecipients)
+                .filter(addresses -> !addresses.isEmpty())
+                .map(addresses -> new UnsentMail(id, mailFrom, addresses, mimeMessage, createdAt, sendingTrials));
+        }
+
         public UnsentMail withTrial(SendingTrial trial) {
             List<SendingTrial> trials = ImmutableList.<SendingTrial>builder()
                 .addAll(sendingTrials)
@@ -174,6 +184,11 @@ public interface UnsentMailRepository {
     Mono<Void> delete(UnsentMailId id);
 
     Mono<Void> deleteAll();
+
+    /**
+     * Removes the recipient from the envelope of the mail, and deletes the mail when it was its last recipient.
+     */
+    Mono<Void> removeRecipient(UnsentMailId id, MailAddress recipient);
 
     Mono<Long> count(UnsentMailQuery query);
 }

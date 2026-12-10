@@ -226,4 +226,36 @@ public interface UserConfigurationDAOContract {
         }
     }
 
+    @Test
+    default void deleteShouldRemoveTheConfigurationOfTheUser() {
+        testee().persistConfiguration(Set.of(ConfigurationEntry.of("core", "language", new TextNode("vi"))), MAILBOX_SESSION).block();
+
+        testee().delete(USERNAME).block();
+
+        assertThat(testee().retrieveConfiguration(MAILBOX_SESSION).collectList().block()).isEmpty();
+    }
+
+    @Test
+    default void deleteShouldNotAffectOtherUsers() {
+        ConfigurationEntry otherUserEntry = ConfigurationEntry.of("core", "language", new TextNode("en"));
+        testee().persistConfiguration(Set.of(ConfigurationEntry.of("core", "language", new TextNode("vi"))), MAILBOX_SESSION).block();
+        testee().persistConfiguration(Set.of(otherUserEntry), MAILBOX_SESSION_2).block();
+
+        testee().delete(USERNAME).block();
+
+        assertThat(testee().retrieveConfiguration(MAILBOX_SESSION_2).collectList().block())
+            .containsExactly(otherUserEntry);
+    }
+
+    @Test
+    default void deleteShouldNotFailWhenTheUserHasNoConfiguration() {
+        Assertions.assertThatCode(() -> testee().delete(USERNAME).block())
+            .doesNotThrowAnyException();
+    }
+
+    @Test
+    default void deleteShouldNotFailWhenTheUserDoesNotExist() {
+        Assertions.assertThatCode(() -> testee().delete(Username.fromLocalPartWithDomain("unknown", DOMAIN)).block())
+            .doesNotThrowAnyException();
+    }
 }
