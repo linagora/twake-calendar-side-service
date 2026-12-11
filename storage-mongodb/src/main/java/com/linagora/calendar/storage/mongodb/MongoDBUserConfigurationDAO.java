@@ -27,6 +27,7 @@ import java.util.stream.Collectors;
 import jakarta.inject.Inject;
 import jakarta.inject.Singleton;
 
+import org.apache.james.core.Username;
 import org.apache.james.mailbox.MailboxSession;
 import org.bson.Document;
 import org.bson.conversions.Bson;
@@ -130,6 +131,14 @@ public class MongoDBUserConfigurationDAO implements UserConfigurationDAO {
             .flatMap(this::getModulesByDomainId)
             .map(MongoDBUserConfigurationDAO::toConfigurationEntry)
             .flatMapMany(Flux::fromIterable);
+    }
+
+    @Override
+    public Mono<Void> delete(Username username) {
+        return userDAO.retrieve(username)
+            .flatMap(user -> Mono.from(database.getCollection(COLLECTION)
+                .deleteMany(Filters.eq(FIELD_USER_ID, new ObjectId(user.id().value())))))
+            .then();
     }
 
     private Mono<CombineId> getCombineId(MailboxSession mailboxSession) {

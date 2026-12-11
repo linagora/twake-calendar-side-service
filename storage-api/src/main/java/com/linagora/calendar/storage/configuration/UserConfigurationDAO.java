@@ -20,6 +20,7 @@ package com.linagora.calendar.storage.configuration;
 
 import java.util.Set;
 
+import org.apache.james.core.Username;
 import org.apache.james.mailbox.MailboxSession;
 
 import reactor.core.publisher.Flux;
@@ -29,4 +30,6 @@ public interface UserConfigurationDAO {
     Mono<Void> persistConfiguration(Set<ConfigurationEntry> configurationEntries, MailboxSession userSession);
 
     Flux<ConfigurationEntry> retrieveConfiguration(MailboxSession mailboxSession);
+
+    Mono<Void> delete(Username username);
 }

@@ -112,6 +112,14 @@ public class MongoDBSecretLinkStore implements SecretLinkStore {
             .map(OpenPaaSUser::username);
     }
 
+    @Override
+    public Mono<Void> deleteAll(Username username) {
+        return userDAO.retrieve(username)
+            .flatMap(user -> Mono.from(database.getCollection(COLLECTION)
+                .deleteMany(Filters.eq(FIELD_USER_ID, new ObjectId(user.id().value())))))
+            .then();
+    }
+
     private Mono<Document> getSecretLinkDocument(CalendarURL url, OpenPaaSId userId) {
         return Mono.from(database.getCollection(COLLECTION)
             .find(Filters.and(

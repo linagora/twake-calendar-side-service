@@ -91,6 +91,7 @@ import com.linagora.calendar.storage.OpenPaaSUserDeletionTaskStep;
 import com.linagora.calendar.storage.TechnicalUserTokenModule;
 import com.linagora.calendar.storage.booking.BookingLinkDeletionTaskStep;
 import com.linagora.calendar.storage.configuration.ReadOnlyPropertyProviderModule;
+import com.linagora.calendar.storage.configuration.UserConfigurationDeletionTaskStep;
 import com.linagora.calendar.storage.eventsearch.CalendarSearchDeletionTaskStep;
 import com.linagora.calendar.storage.eventsearch.MemoryCalendarSearchService;
 import com.linagora.calendar.storage.ldap.LdapStorageModule;
@@ -99,6 +100,8 @@ import com.linagora.calendar.storage.opensearch.OpensearchCalendarSearchModule;
 import com.linagora.calendar.storage.redis.RedisCommonModule;
 import com.linagora.calendar.storage.redis.RedisEventBusModule;
 import com.linagora.calendar.storage.redis.RedisOIDCModule;
+import com.linagora.calendar.storage.secretlink.SecretLinkDeletionTaskStep;
+import com.linagora.calendar.storage.unsent.UnsentMailDeletionTaskStep;
 import com.linagora.calendar.twakeactivity.TwakeActivityModule;
 import com.linagora.calendar.twakespace.TwakeSpaceModule;
 import com.linagora.calendar.webadmin.CalendarRoutesModule;
@@ -126,6 +129,9 @@ public class TwakeCalendarMain {
             multibinder.addBinding().to(OpenPaaSUserDeletionTaskStep.class);
             multibinder.addBinding().to(CalendarSearchDeletionTaskStep.class);
             multibinder.addBinding().to(BookingLinkDeletionTaskStep.class);
+            multibinder.addBinding().to(UserConfigurationDeletionTaskStep.class);
+            multibinder.addBinding().to(SecretLinkDeletionTaskStep.class);
+            multibinder.addBinding().to(UnsentMailDeletionTaskStep.class);
         },
         binder -> MapBinder.newMapBinder(binder, String.class, UserCondition.class),
         binder -> binder.bind(UserEntityValidator.class).toInstance(UserEntityValidator.NOOP),
