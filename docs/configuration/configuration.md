@@ -164,6 +164,7 @@ cancellation message (`"enabled": false`) provisions nothing.
 |---------------------|-------------|---------|
 | twp.saas.subscription.exchange | Optional. Defaults to `saas.subscription`. Exchange the user subscription messages are consumed from. | twp.saas.subscription.exchange=saas.subscription |
 | twp.saas.subscription.routingKey | Optional. Defaults to `saas.subscription.routingKey`. Routing key bound for user subscription messages. | twp.saas.subscription.routingKey=saas.subscription.routingKey |
+| twp.saas.subscription.overrideRemoved.routingKey | Optional. Defaults to `subscription.override.removed`. Routing key bound for the messages removing the plan override of a user, which Calendar ignores. | twp.saas.subscription.overrideRemoved.routingKey=subscription.override.removed |
 | twp.saas.domain.subscription.routingKey | Optional. Defaults to `domain.subscription.changed`. Routing key bound for domain subscription messages. | twp.saas.domain.subscription.routingKey=domain.subscription.changed |
 | twp.saas.configuration.exchange | Optional. Defaults to `configuration`. Exchange the domain configuration messages are consumed from. | twp.saas.configuration.exchange=configuration |
 | twp.saas.configuration.routingKey | Optional. Defaults to `domain.dns.configuration.status`. Routing key bound for domain DNS configuration status messages. | twp.saas.configuration.routingKey=domain.dns.configuration.status |

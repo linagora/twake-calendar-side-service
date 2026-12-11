@@ -79,6 +79,7 @@ class SaaSSubscriptionIntegrationTest {
     private static final String SUBSCRIPTION_EXCHANGE = "saas.subscription";
     private static final String USER_ROUTING_KEY = "saas.subscription.routingKey";
     private static final String DOMAIN_ROUTING_KEY = "domain.subscription.changed";
+    private static final String OVERRIDE_REMOVED_ROUTING_KEY = "subscription.override.removed";
 
     public static class SaaSSubscriptionProbe implements GuiceProbe {
         @Inject
@@ -254,6 +255,29 @@ class SaaSSubscriptionIntegrationTest {
     }
 
     @Test
+    void shouldIgnoreSubscriptionOverrideRemoved(TwakeCalendarGuiceServer server) {
+        String domainName = "override-removed-" + UUID.randomUUID() + ".tld";
+        String userEmail = "bob@" + domainName;
+        publishDomainSubscriptionMessage(createDomainSubscriptionMessage(domainName));
+        awaitAtMost.untilAsserted(() ->
+            assertThat(server.getProbe(CalendarDataProbe.class).domainId(Domain.of(domainName))).isNotNull());
+
+        publishOverrideRemovedMessage("""
+            {
+                "internalEmail": "%s"
+            }
+            """.formatted(userEmail));
+        publishUserSubscriptionMessage(createUserSubscriptionMessage(userEmail));
+
+        awaitAtMost.untilAsserted(() ->
+            assertThat(server.getProbe(CalendarDataProbe.class).getUser(Username.of(userEmail))).isNotNull());
+        given(webadminRequestSpecification)
+            .get("/healthcheck")
+            .then()
+            .body("checks.find { it.componentName == 'RabbitMQDeadLetterQueues' }.status", equalTo("healthy"));
+    }
+
+    @Test
     void shouldExposeWebAdminHealthcheck() {
         awaitAtMost.untilAsserted(() -> {
             String body = given(webadminRequestSpecification)
@@ -352,6 +376,11 @@ class SaaSSubscriptionIntegrationTest {
 
     private void publishUserSubscriptionMessage(String message) {
         sender.send(Mono.just(new OutboundMessage(SUBSCRIPTION_EXCHANGE, USER_ROUTING_KEY, message.getBytes(UTF_8))))
+            .block();
+    }
+
+    private void publishOverrideRemovedMessage(String message) {
+        sender.send(Mono.just(new OutboundMessage(SUBSCRIPTION_EXCHANGE, OVERRIDE_REMOVED_ROUTING_KEY, message.getBytes(UTF_8))))
             .block();
     }
 
