@@ -34,4 +34,9 @@ public interface UploadedFileDAO {
     Mono<Void> deleteFile(Username username, OpenPaaSId id);
 
     Flux<UploadedFile> listFiles(Username username);
+
+    /**
+     * Deletes every uploaded file of {@code username}. Uploads are short lived, pending an import.
+     */
+    Mono<Void> deleteFiles(Username username);
 }

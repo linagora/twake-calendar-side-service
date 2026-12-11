@@ -87,6 +87,13 @@ public class EventBusBookingLinkDAO implements BookingLinkDAO {
             .then(notifyOwner(username));
     }
 
+    @Override
+    public Mono<Void> reassign(Username previous, Username renamed) {
+        return delegate.reassign(previous, renamed)
+            .then(notifyOwner(previous))
+            .then(notifyOwner(renamed));
+    }
+
     private Mono<Void> notifyOwner(Username username) {
         return Mono.from(eventBus.dispatch(BookingLinkStateChangedEvent.of(username),
             new UsernameRegistrationKey(username)));

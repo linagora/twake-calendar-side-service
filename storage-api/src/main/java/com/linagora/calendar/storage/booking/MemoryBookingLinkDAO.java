@@ -153,4 +153,16 @@ public class MemoryBookingLinkDAO implements BookingLinkDAO {
     public Mono<Void> deleteAll(Username username) {
         return Mono.fromRunnable(() -> store.row(username).clear());
     }
+
+    @Override
+    public Mono<Void> reassign(Username previous, Username renamed) {
+        return Mono.fromRunnable(() -> {
+            synchronized (store) {
+                Map<BookingLinkPublicId, BookingLink> previousLinks = Map.copyOf(store.row(previous));
+                store.row(previous).clear();
+                previousLinks.forEach((publicId, bookingLink) ->
+                    store.put(renamed, publicId, bookingLink.toBuilder().username(renamed).build()));
+            }
+        });
+    }
 }
