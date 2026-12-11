@@ -520,3 +520,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, 2026-12-11 session (origin/main broken by linagora/tmail-backend@f6d4ea3060)
 - Why: tmail made that handler mandatory. It drops the storage quota and the rate limits of the user, which Calendar does not have.
 - Scope: `twake/saas-rabbitmq` `TWPCalendarSubscriptionModule`.
+
+## 2026-12-11, [Infra] The tmail-backend version is pinned by a git submodule
+
+- Decision: the CI builds the tmail snapshots from the `tmail-backend` submodule, no longer from the latest `master`. The `update-tmail-submodule.yml` GitHub action opens a pull request when tmail moves, daily or on demand. The submodule is for the CI: developers and agents initialize it only when the compilation fails on a tmail incompatibility.
+- Decided by: chibenwa, 2026-12-11 session; the daily schedule chosen by agent, to be confirmed by chibenwa
+- Why: a change of tmail broke `main`, the release tags and every pull request at once; now only the update pull request breaks. Tags become rebuildable against the tmail they were released with (not those before this decision).
+- Scope: `.gitmodules`, `Jenkinsfile`, `.github/workflows/update-tmail-submodule.yml`, `AGENTS.md`, `docs/run/run-cli.md`.

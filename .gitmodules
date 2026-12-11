@@ -1,0 +1,5 @@
+[submodule "tmail-backend"]
+	path = tmail-backend
+	url = https://github.com/linagora/tmail-backend.git
+	branch = master
+	shallow = true
