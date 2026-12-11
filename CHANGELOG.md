@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 
 ### Fixes
 
+ - ISSUE-1734 GDPR: the user data deletion task also deletes the user's settings, the secret links of their ICS feeds and their unsent mails (`UserConfigurationDeletionTaskStep`, `SecretLinkDeletionTaskStep`, `UnsentMailDeletionTaskStep`)
  - ISSUE-1711 OIDC: a user whose domain is not provisioned in Calendar gets `403` with error type `DomainNotProvisioned` instead of a generic `500`
  - ISSUE-1713 OIDC: `POST /ws/ticket` and `DELETE /ws/ticket/{ticket}` also answer `403` `DomainNotProvisioned` for a user whose domain is not provisioned in Calendar, instead of a generic `500`
  - ISSUE-1646 Keep LDAP and SaaS domain-members contacts synchronized regardless of user search mode, with access controlled by ACLs

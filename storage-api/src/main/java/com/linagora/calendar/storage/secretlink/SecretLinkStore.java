@@ -32,4 +32,6 @@ public interface SecretLinkStore {
     Mono<SecretLinkToken> getSecretLink(CalendarURL url, MailboxSession session);
 
     Mono<Username> checkSecretLink(CalendarURL url, SecretLinkToken token);
+
+    Mono<Void> deleteAll(Username username);
 }

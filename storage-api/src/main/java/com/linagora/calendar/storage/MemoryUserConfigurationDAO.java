@@ -67,4 +67,9 @@ public class MemoryUserConfigurationDAO implements UserConfigurationDAO {
                 .map(ImmutableSet::copyOf)
                 .flatMapMany(Flux::fromIterable));
     }
+
+    @Override
+    public Mono<Void> delete(Username username) {
+        return Mono.fromRunnable(() -> configurationStore.remove(username));
+    }
 }

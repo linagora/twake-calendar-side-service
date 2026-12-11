@@ -68,4 +68,9 @@ public class MemorySecretLinkStore implements SecretLinkStore {
             .next();
     }
 
+    @Override
+    public Mono<Void> deleteAll(Username username) {
+        return Mono.fromRunnable(() -> store.row(username).clear());
+    }
+
 }

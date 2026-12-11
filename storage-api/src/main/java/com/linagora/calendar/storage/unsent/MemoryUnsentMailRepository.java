@@ -95,6 +95,14 @@ public class MemoryUnsentMailRepository implements UnsentMailRepository {
     }
 
     @Override
+    public Mono<Void> removeRecipient(UnsentMailId id, MailAddress recipient) {
+        return Mono.fromRunnable(() -> store.computeIfPresent(id,
+            (key, entry) -> entry.unsentMail().withoutRecipient(recipient)
+                .map(unsentMail -> new Entry(entry.sequence(), unsentMail))
+                .orElse(null)));
+    }
+
+    @Override
     public Mono<Long> count(UnsentMailQuery query) {
         return Mono.fromCallable(() -> matching(query)
             .limit(query.limit().map(Integer::longValue).orElse(Long.MAX_VALUE))

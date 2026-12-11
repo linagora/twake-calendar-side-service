@@ -20,6 +20,7 @@ package com.linagora.calendar.storage.configuration;
 
 import java.util.Set;
 
+import org.apache.james.core.Username;
 import org.apache.james.mailbox.MailboxSession;
 
 import reactor.core.publisher.Flux;
@@ -34,5 +35,10 @@ public class FakeUserConfigurationDAO implements UserConfigurationDAO {
     @Override
     public Flux<ConfigurationEntry> retrieveConfiguration(MailboxSession mailboxSession) {
         return Flux.empty();
+    }
+
+    @Override
+    public Mono<Void> delete(Username username) {
+        return Mono.empty();
     }
 }
