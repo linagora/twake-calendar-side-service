@@ -63,12 +63,12 @@ public class EventTokenAttendees {
         this.configuration = configuration;
     }
 
-    public Mono<Void> add(EventTokenId id, MailAddress email, Optional<String> displayName) {
+    public Mono<Void> add(EventTokenId id, MailAddress email, Optional<String> displayName, PartStat partStat) {
         return eventTokenDAO.findById(id)
             .switchIfEmpty(Mono.error(NotFoundException::new))
             .filter(eventToken -> eventToken.right() == EventTokenRight.ADD_ATTENDEE)
             .switchIfEmpty(Mono.error(() -> new ForbiddenException("Event token does not allow to add attendees")))
-            .flatMap(eventToken -> addCountedAttendee(eventToken, new AddAttendeePatch(email, displayName, PartStat.NEEDS_ACTION)))
+            .flatMap(eventToken -> addCountedAttendee(eventToken, new AddAttendeePatch(email, displayName, partStat)))
             .onErrorMap(CalendarEventNotFoundException.class, e -> new NotFoundException())
             .onErrorMap(DavResponseException.class, EventTokenSharing::davRefusal);
     }

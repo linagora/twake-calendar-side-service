@@ -225,7 +225,8 @@ The `eventJSON` field contains the event in jCal format (RFC 7265).
 
 - No authentication required
 
-Add an attendee to the event an event token points to, with `PARTSTAT=NEEDS-ACTION`.
+Add an attendee to the event an event token points to, with the given `participationStatus` as `PARTSTAT`
+(`NEEDS-ACTION` when absent). The invitation is mailed to the attendee whatever that status.
 The token must have the `ADD_ATTENDEE` right. The event is updated on behalf of the creator of the token, who must still
 be allowed to write it, and the DAV server schedules the invitation of the new attendee.
 
@@ -242,10 +243,11 @@ adding an address which is already an attendee does not count.
 
 **Request body**
 
-| Field         | Required | Description                     |
-|---------------|----------|---------------------------------|
-| `mailAddress` | yes      | Mail address of the attendee    |
-| `displayName` | no       | Display name of the attendee    |
+| Field                 | Required | Description                                                          |
+|-----------------------|----------|----------------------------------------------------------------------|
+| `mailAddress`         | yes      | Mail address of the attendee                                         |
+| `displayName`         | no       | Display name of the attendee                                         |
+| `participationStatus` | no       | `NEEDS-ACTION` (default), `ACCEPTED` or `TENTATIVE`                  |
 
 **Sample request**
 ```
@@ -254,7 +256,8 @@ Content-Type: application/json
 
 {
     "mailAddress": "external@domain.com",
-    "displayName": "External Unauthenticated User"
+    "displayName": "External Unauthenticated User",
+    "participationStatus": "ACCEPTED"
 }
 ```
 
@@ -267,6 +270,6 @@ HTTP/1.1 204 No Content
 
 | Status | Cause                                                                                 |
 |--------|---------------------------------------------------------------------------------------|
-| 400    | `eventToken` is missing or not a UUID, missing or invalid body, missing or invalid `mailAddress` |
+| 400    | `eventToken` is missing or not a UUID, missing or invalid body, missing or invalid `mailAddress`, `participationStatus` other than the listed values |
 | 403    | The token does not have the `ADD_ATTENDEE` right, the maximum count of attendees were already added through it, or its creator is no longer allowed to write the event |
 | 404    | Token not found or expired, event deleted, cancelled or no longer reachable by the creator of the token |
