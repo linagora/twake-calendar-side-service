@@ -40,14 +40,18 @@ import com.google.inject.util.Modules;
 import com.linagora.calendar.storage.OpenPaaSDomainDAO;
 import com.linagora.tmail.saas.rabbitmq.TWPCommonRabbitMQConfiguration;
 import com.linagora.tmail.saas.rabbitmq.subscription.SaaSDomainSubscriptionConsumer;
+import com.linagora.tmail.saas.rabbitmq.subscription.SaaSMessageHandler;
 import com.linagora.tmail.saas.rabbitmq.subscription.SaaSSubscriptionConsumer;
 import com.linagora.tmail.saas.rabbitmq.subscription.SaaSSubscriptionModule;
 import com.linagora.tmail.saas.rabbitmq.subscription.SaaSSubscriptionRabbitMQConfiguration;
 
+import reactor.core.publisher.Mono;
+
 public class TWPCalendarSubscriptionModule extends AbstractModule {
     public static final SaaSSubscriptionConsumer.SubscriptionConsumerConfig SUBSCRIPTION_CONSUMER_CONFIG = new SaaSSubscriptionConsumer.SubscriptionConsumerConfig("tcalendar-saas-subscription", "tcalendar-saas-subscription-dead-letter");
     public static final SaaSDomainSubscriptionConsumer.DomainSubscriptionConsumerConfig DOMAIN_SUBSCRIPTION_CONSUMER_CONFIG = new SaaSDomainSubscriptionConsumer.DomainSubscriptionConsumerConfig("tcalendar-saas-domain-subscription", "tcalendar-saas-domain-subscription-dead-letter");
-
+    // Removing a plan override resets a storage quota and rate limits, which Calendar does not have
+    private static final SaaSMessageHandler IGNORE_OVERRIDE_REMOVED = message -> Mono.empty();
 
     public static final Module TWP_CALENDAR_SUBSCRIPTION_AGGREGATE_MODULE = Modules.override(new SaaSSubscriptionModule())
         .with(new TWPCalendarSubscriptionModule());
@@ -62,6 +66,7 @@ public class TWPCalendarSubscriptionModule extends AbstractModule {
         return new SaaSSubscriptionConsumer(channelPool, rabbitMQConfiguration, twpCommonRabbitMQConfiguration,
             saaSSubscriptionRabbitMQConfiguration,
             new SaaSUserSubscriptionHandler(userProvisioner),
+            IGNORE_OVERRIDE_REMOVED,
             SUBSCRIPTION_CONSUMER_CONFIG);
     }
 

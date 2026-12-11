@@ -513,3 +513,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, [issue #1733](https://github.com/linagora/twake-calendar-side-service/issues/1733), in place of the TTL index of PR #1736
 - Why: the expiry must not piggyback on existing operations (startup, reads); a dedicated task is visible, auditable (deleted count in its details) and scheduled by the deployment.
 - Scope: `storage-api` `UnsentMailQuery.createdBefore`; `storage-mongodb` `MongoDBUnsentMailRepository`; `calendar-webadmin` `UnsentMailRoutes`, `UnsentMailPurgeTask`.
+
+## 2026-12-11, [Tech] Calendar ignores the removal of a SaaS plan override
+
+- Decision: `TWPCalendarSubscriptionModule` gives tmail's `SaaSSubscriptionConsumer` a handler that acknowledges and ignores the `subscription.override.removed` messages.
+- Decided by: chibenwa, 2026-12-11 session (origin/main broken by linagora/tmail-backend@f6d4ea3060)
+- Why: tmail made that handler mandatory. It drops the storage quota and the rate limits of the user, which Calendar does not have.
+- Scope: `twake/saas-rabbitmq` `TWPCalendarSubscriptionModule`.
