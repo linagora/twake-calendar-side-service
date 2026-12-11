@@ -58,54 +58,50 @@ pipeline {
         }
         stage('Build tmail backend first') {
             steps {
-                sh 'mkdir .build'
-                dir(".build") {
-                    withCredentials([gitUsernamePassword(credentialsId: 'github')]) {
-                        sh 'git clone --depth 1 https://github.com/linagora/tmail-backend.git'
-                    }
-                    dir("tmail-backend") {
-                        sh 'git submodule update --init --depth 1 james-project'
-                        script {
-                            def tmailBackendModules = [
-                                ':tmail-backend-parent',
-                                ':james-project',
-                                ':james-server-guice',
-                                ':logback-json-classic',
-                                ':logback-jackson',
-                                ':tmail-saas-rabbitmq',
-                                ':jmap-extensions',
-                                ':jmap-extensions-opensearch',
-                                ':tmail-event-bus-redis',
-                                ':apache-james-backends-opensearch',
-                                ':apache-james-backends-rabbitmq',
-                                ':apache-james-backends-redis',
-                                ':james-server-data-ldap',
-                                ':james-server-data-memory',
-                                ':james-server-guice-common',
-                                ':james-server-guice-data-ldap',
-                                ':james-server-guice-opensearch',
-                                ':james-server-guice-webadmin',
-                                ':james-server-testing',
-                                ':james-server-webadmin-data',
-                                ':mock-smtp-server',
-                                ':queue-rabbitmq-guice',
-                                ':testing-base',
-                                ':james-core',
-                                ':james-server-core',
-                                ':james-server-jwt',
-                                ':metrics-api',
-                                ':metrics-tests',
-                                ':event-bus-api',
-                                ':james-server-jmap',
-                                ':james-server-guice-configuration',
-                                ':james-server-webadmin-core',
-                                ':apache-james-mailbox-store',
-                                ':james-server-data-api',
-                                ':james-server-util'
-                            ].join(',')
+                // Pinned by the tmail-backend submodule, see docs/run/run-cli.md
+                sh 'git submodule update --init --depth 1 tmail-backend'
+                dir("tmail-backend") {
+                    sh 'git submodule update --init --depth 1 james-project'
+                    script {
+                        def tmailBackendModules = [
+                            ':tmail-backend-parent',
+                            ':james-project',
+                            ':james-server-guice',
+                            ':logback-json-classic',
+                            ':logback-jackson',
+                            ':tmail-saas-rabbitmq',
+                            ':jmap-extensions',
+                            ':jmap-extensions-opensearch',
+                            ':tmail-event-bus-redis',
+                            ':apache-james-backends-opensearch',
+                            ':apache-james-backends-rabbitmq',
+                            ':apache-james-backends-redis',
+                            ':james-server-data-ldap',
+                            ':james-server-data-memory',
+                            ':james-server-guice-common',
+                            ':james-server-guice-data-ldap',
+                            ':james-server-guice-opensearch',
+                            ':james-server-guice-webadmin',
+                            ':james-server-testing',
+                            ':james-server-webadmin-data',
+                            ':mock-smtp-server',
+                            ':queue-rabbitmq-guice',
+                            ':testing-base',
+                            ':james-core',
+                            ':james-server-core',
+                            ':james-server-jwt',
+                            ':metrics-api',
+                            ':metrics-tests',
+                            ':event-bus-api',
+                            ':james-server-jmap',
+                            ':james-server-guice-configuration',
+                            ':james-server-webadmin-core',
+                            ':apache-james-mailbox-store',
+                            ':james-server-data-api',
+                            ':james-server-util'
+                        ].join(',')
 
-                            sh "mvn clean install -Dmaven.javadoc.skip=true -DskipTests -T1C -pl ${tmailBackendModules} -am"
-                        }
+                        sh "mvn clean install -Dmaven.javadoc.skip=true -DskipTests -T1C -pl ${tmailBackendModules} -am"
                     }
                 }
             }

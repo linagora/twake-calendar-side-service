@@ -1,0 +1,42 @@
+name: Update tmail-backend submodule
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  createPullRequest:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Move the submodule to the latest tmail-backend
+        id: update
+        run: |
+          echo "previous=$(git rev-parse HEAD:tmail-backend)" >> "$GITHUB_OUTPUT"
+          # Not recursive: james-project is not needed to move the pinned commit
+          git submodule update --init --remote --depth 1 tmail-backend
+          echo "latest=$(git -C tmail-backend rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Create the pull request
+        if: ${{ steps.update.outputs.previous != steps.update.outputs.latest }}
+        uses: peter-evans/create-pull-request@v7
+        with:
+          commit-message: Update tmail-backend submodule
+          title: Update tmail-backend submodule to latest version
+          body: |
+            Changes: https://github.com/linagora/tmail-backend/compare/${{ steps.update.outputs.previous }}...${{ steps.update.outputs.latest }}
+
+            If the build fails on a tmail API change, adapt the code in another branch holding this update: this branch is overwritten by the next run.
+          add-paths: tmail-backend
+          branch: update-tmail-submodule
+          base: main
+          draft: true
+          delete-branch: true
