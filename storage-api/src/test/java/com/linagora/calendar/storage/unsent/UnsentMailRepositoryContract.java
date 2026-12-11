@@ -184,6 +184,42 @@ public interface UnsentMailRepositoryContract {
     }
 
     @Test
+    default void listShouldFilterByCreationDate() {
+        UnsentMailId old = store("sender@linagora.com", "recipient@linagora.com");
+        clock().setInstant(NOW.plus(2, ChronoUnit.DAYS));
+        store("sender@linagora.com", "recipient@linagora.com");
+
+        assertThat(testee().list(UnsentMailQuery.builder()
+                .createdBefore(NOW.plus(1, ChronoUnit.DAYS))
+                .build())
+            .collectList().block())
+            .containsExactly(old);
+    }
+
+    @Test
+    default void createdBeforeShouldBeExclusive() {
+        store("sender@linagora.com", "recipient@linagora.com");
+
+        assertThat(testee().list(UnsentMailQuery.builder()
+                .createdBefore(NOW)
+                .build())
+            .collectList().block())
+            .isEmpty();
+    }
+
+    @Test
+    default void countShouldFilterByCreationDate() {
+        store("sender@linagora.com", "recipient@linagora.com");
+        clock().setInstant(NOW.plus(2, ChronoUnit.DAYS));
+        store("sender@linagora.com", "recipient@linagora.com");
+
+        assertThat(testee().count(UnsentMailQuery.builder()
+                .createdBefore(NOW.plus(1, ChronoUnit.DAYS))
+                .build()).block())
+            .isEqualTo(1L);
+    }
+
+    @Test
     default void searchShouldReturnTheStoredMails() {
         UnsentMailId id = store("sender@linagora.com", "recipient@linagora.com");
 
