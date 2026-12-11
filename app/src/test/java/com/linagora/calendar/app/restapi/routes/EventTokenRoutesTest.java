@@ -1153,6 +1153,32 @@ class EventTokenRoutesTest {
                     """));
         }
 
+        @ParameterizedTest
+        @ValueSource(strings = {"NEEDS-ACTION", "ACCEPTED", "TENTATIVE"})
+        void shouldAddAttendeeWithTheGivenParticipationStatusAndMailTheInvitation(String participationStatus) {
+            // Given a token allowing to add attendees to the owner's meeting
+            String token = createAddAttendeeToken();
+
+            // When an anonymous client adds an external attendee through it, giving the participation status the attendee registers with
+            given(anonymousSpecification)
+                .queryParam("eventToken", token)
+                .body("""
+                    { "mailAddress": "cedric@external.org", "displayName": "Cedric", "participationStatus": "%s" }
+                    """.formatted(participationStatus))
+            .when()
+                .post("/api/events/addAttendee")
+            .then()
+                .statusCode(HttpStatus.SC_NO_CONTENT);
+
+            // Then the attendee is added with that participation status, and is still mailed the invitation
+            assertThatJson(eventJCal(token))
+                .withOptions(Option.IGNORING_ARRAY_ORDER, Option.IGNORING_EXTRA_FIELDS)
+                .isEqualTo(expectedEventJCal("""
+                    ["attendee", {"cn": "Cedric", "partstat": "%s", "role": "REQ-PARTICIPANT", "rsvp": "TRUE", "cutype": "INDIVIDUAL"}, "cal-address", "mailto:cedric@external.org"]
+                    """.formatted(participationStatus)));
+            CALMLY_AWAIT.untilAsserted(() -> assertThat(smtpMailRecipients()).containsExactly("cedric@external.org"));
+        }
+
         @Test
         void shouldNotDuplicateTheAttendeeWhenAddedTwice() {
             // Given an external attendee added through a token
@@ -1330,13 +1356,15 @@ class EventTokenRoutesTest {
         @ValueSource(strings = {
             "{}",
             "{ \"mailAddress\": \"not an address\" }",
+            "{ \"mailAddress\": \"cedric@external.org\", \"participationStatus\": \"DECLINED\" }",
+            "{ \"mailAddress\": \"cedric@external.org\", \"participationStatus\": \"accepted\" }",
             "not json"
         })
         void shouldReturn400WhenBodyIsInvalid(String body) {
             // Given a token allowing to add attendees to the owner's meeting
             String token = createAddAttendeeToken();
 
-            // When an anonymous client adds an attendee with a missing or invalid address
+            // When an anonymous client adds an attendee with a missing or invalid address, or an unsupported participation status
             // Then the request is rejected
             given(anonymousSpecification)
                 .queryParam("eventToken", token)

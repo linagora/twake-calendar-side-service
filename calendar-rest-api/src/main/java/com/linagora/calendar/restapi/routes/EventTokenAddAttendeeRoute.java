@@ -21,6 +21,7 @@ package com.linagora.calendar.restapi.routes;
 import static com.linagora.calendar.restapi.RestApiConstants.OBJECT_MAPPER_DEFAULT;
 
 import java.util.Optional;
+import java.util.Set;
 
 import jakarta.inject.Inject;
 import jakarta.mail.internet.AddressException;
@@ -31,22 +32,27 @@ import org.apache.james.metrics.api.MetricFactory;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.google.common.base.Preconditions;
+import com.google.common.collect.ImmutableSet;
 import com.linagora.calendar.restapi.routes.BoundedRequestBody.PayloadTooLargeException;
 
 import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.HttpResponseStatus;
+import net.fortuna.ical4j.model.parameter.PartStat;
 import reactor.core.publisher.Mono;
 import reactor.netty.http.server.HttpServerRequest;
 import reactor.netty.http.server.HttpServerResponse;
 
 /**
- * Anyone holding the event token adds an attendee. The address being unverified, the attendee is added as needing
- * action, so that the owner of the address confirms by answering the invitation.
+ * Anyone holding the event token adds an attendee, as needing action unless the request gives the participation status
+ * the attendee registers with. The address being unverified, the invitation is mailed to it whatever that status.
  */
 public class EventTokenAddAttendeeRoute extends PublicRoute {
 
     public record AddAttendeeRequestDTO(@JsonProperty("mailAddress") String mailAddress,
-                                        @JsonProperty("displayName") Optional<String> displayName) {
+                                        @JsonProperty("displayName") Optional<String> displayName,
+                                        @JsonProperty("participationStatus") Optional<String> participationStatus) {
+
+        private static final Set<PartStat> ALLOWED_PARTICIPATION_STATUSES = ImmutableSet.of(PartStat.NEEDS_ACTION, PartStat.ACCEPTED, PartStat.TENTATIVE);
 
         MailAddress parsedMailAddress() {
             Preconditions.checkArgument(mailAddress != null, "'mailAddress' is required");
@@ -57,6 +63,15 @@ public class EventTokenAddAttendeeRoute extends PublicRoute {
             }
         }
 
+        PartStat parsedParticipationStatus() {
+            return Optional.ofNullable(participationStatus).flatMap(value -> value)
+                .map(value -> ALLOWED_PARTICIPATION_STATUSES.stream()
+                    .filter(partStat -> partStat.getValue().equals(value))
+                    .findAny()
+                    .orElseThrow(() -> new IllegalArgumentException("Invalid 'participationStatus': " + value)))
+                .orElse(PartStat.NEEDS_ACTION);
+        }
+
         Optional<String> normalizedDisplayName() {
             return Optional.ofNullable(displayName).flatMap(value -> value)
                 .map(String::trim)
@@ -64,7 +79,7 @@ public class EventTokenAddAttendeeRoute extends PublicRoute {
         }
     }
 
-    // The route is anonymous: its body, a mail address and a display name, is read into memory only up to that size.
+    // The route is anonymous: its body, a mail address, a display name and a participation status, is read into memory only up to that size.
     private static final BoundedRequestBody REQUEST_BODY = new BoundedRequestBody(64 * 1024);
 
     private final EventTokenAttendees eventTokenAttendees;
@@ -87,7 +102,7 @@ public class EventTokenAddAttendeeRoute extends PublicRoute {
                 .filter(body -> body.length > 0)
                 .switchIfEmpty(Mono.error(() -> new IllegalArgumentException("Request body must not be empty")))
                 .map(this::parseRequest)
-                .flatMap(dto -> eventTokenAttendees.add(eventTokenId, dto.parsedMailAddress(), dto.normalizedDisplayName())))
+                .flatMap(dto -> eventTokenAttendees.add(eventTokenId, dto.parsedMailAddress(), dto.normalizedDisplayName(), dto.parsedParticipationStatus())))
             .then(response.status(HttpResponseStatus.NO_CONTENT).send())
             .onErrorResume(PayloadTooLargeException.class,
                 exception -> ErrorResponseHandler.handle(response, HttpResponseStatus.REQUEST_ENTITY_TOO_LARGE, exception));
