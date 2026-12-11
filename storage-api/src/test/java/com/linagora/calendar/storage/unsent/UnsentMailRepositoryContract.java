@@ -148,6 +148,38 @@ public interface UnsentMailRepositoryContract {
     }
 
     @Test
+    default void listShouldIgnoreTheCaseOfTheSender() {
+        UnsentMailId matching = store("Alice@Linagora.com", "recipient@linagora.com");
+
+        assertThat(testee().list(UnsentMailQuery.builder()
+                .sender(mailAddress("alice@linagora.com"))
+                .build())
+            .collectList().block())
+            .containsExactly(matching);
+    }
+
+    @Test
+    default void listShouldIgnoreTheCaseOfTheRecipient() {
+        UnsentMailId matching = store("sender@linagora.com", "Alice@Linagora.com");
+
+        assertThat(testee().list(UnsentMailQuery.builder()
+                .recipient(mailAddress("alice@linagora.com"))
+                .build())
+            .collectList().block())
+            .containsExactly(matching);
+    }
+
+    @Test
+    default void countShouldIgnoreTheCaseOfTheSender() {
+        store("Alice@Linagora.com", "recipient@linagora.com");
+
+        assertThat(testee().count(UnsentMailQuery.builder()
+                .sender(mailAddress("alice@linagora.com"))
+                .build()).block())
+            .isEqualTo(1L);
+    }
+
+    @Test
     default void listShouldMatchAnyRecipientOfTheEnvelope() {
         UnsentMailId id = testee().store(Optional.of(mailAddress("sender@linagora.com")),
             ImmutableList.of(mailAddress("a@linagora.com"), mailAddress("b@linagora.com")),
@@ -298,5 +330,51 @@ public interface UnsentMailRepositoryContract {
         testee().deleteAll().block();
 
         assertThat(testee().list(UnsentMailQuery.ALL).collectList().block()).isEmpty();
+    }
+
+    @Test
+    default void removeRecipientShouldKeepTheOtherRecipients() {
+        UnsentMailId id = testee().store(Optional.of(mailAddress("sender@linagora.com")),
+            ImmutableList.of(mailAddress("bob@linagora.com"), mailAddress("alice@linagora.com")),
+            MIME_MESSAGE, trial("Connection refused")).block();
+
+        testee().removeRecipient(id, mailAddress("bob@linagora.com")).block();
+
+        assertThat(testee().read(id).block().rcptTo()).containsExactly(mailAddress("alice@linagora.com"));
+    }
+
+    @Test
+    default void removeRecipientShouldDeleteTheMailWhenItWasTheLastRecipient() {
+        UnsentMailId id = store("sender@linagora.com", "bob@linagora.com");
+
+        testee().removeRecipient(id, mailAddress("bob@linagora.com")).block();
+
+        assertThat(testee().read(id).blockOptional()).isEmpty();
+    }
+
+    @Test
+    default void removeRecipientShouldIgnoreTheCaseOfTheRecipient() {
+        UnsentMailId id = testee().store(Optional.of(mailAddress("sender@linagora.com")),
+            ImmutableList.of(mailAddress("Bob@Linagora.com"), mailAddress("alice@linagora.com")),
+            MIME_MESSAGE, trial("Connection refused")).block();
+
+        testee().removeRecipient(id, mailAddress("bob@linagora.com")).block();
+
+        assertThat(testee().read(id).block().rcptTo()).containsExactly(mailAddress("alice@linagora.com"));
+    }
+
+    @Test
+    default void removeRecipientShouldNotModifyTheMailWhenNotARecipient() {
+        UnsentMailId id = store("sender@linagora.com", "bob@linagora.com");
+
+        testee().removeRecipient(id, mailAddress("alice@linagora.com")).block();
+
+        assertThat(testee().read(id).block().rcptTo()).containsExactly(mailAddress("bob@linagora.com"));
+    }
+
+    @Test
+    default void removeRecipientShouldNotThrowWhenNoSuchMail() {
+        assertThatCode(() -> testee().removeRecipient(UnsentMailId.generate(), mailAddress("bob@linagora.com")).block())
+            .doesNotThrowAnyException();
     }
 }

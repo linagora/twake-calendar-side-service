@@ -42,6 +42,7 @@ import com.linagora.calendar.storage.exception.DomainNotFoundException;
 import com.linagora.calendar.storage.exception.UserConflictException;
 import com.linagora.calendar.storage.exception.UserNotFoundException;
 import com.linagora.calendar.webadmin.service.RegisteredUserDeletionService;
+import com.linagora.calendar.webadmin.service.RegisteredUserUpdateService;
 import com.linagora.calendar.webadmin.task.AddMissingFieldsTask;
 
 import reactor.core.publisher.Mono;
@@ -104,15 +105,17 @@ public class CalendarUserRoutes implements Routes {
 
     private final OpenPaaSUserDAO userDAO;
     private final RegisteredUserDeletionService userDeletionService;
+    private final RegisteredUserUpdateService userUpdateService;
     private final TaskManager taskManager;
     private final JsonTransformer jsonTransformer;
     private final JsonExtractor<CalendarUserDTO> jsonExtractor;
 
     @Inject
     public CalendarUserRoutes(OpenPaaSUserDAO userDAO, RegisteredUserDeletionService userDeletionService,
-                              TaskManager taskManager, JsonTransformer jsonTransformer) {
+                              RegisteredUserUpdateService userUpdateService, TaskManager taskManager, JsonTransformer jsonTransformer) {
         this.userDAO = userDAO;
         this.userDeletionService = userDeletionService;
+        this.userUpdateService = userUpdateService;
         this.taskManager = taskManager;
         this.jsonTransformer = jsonTransformer;
         this.jsonExtractor = new JsonExtractor<>(CalendarUserDTO.class);
@@ -259,7 +262,7 @@ public class CalendarUserRoutes implements Routes {
 
         try {
             OpenPaaSId openPaaSId = new OpenPaaSId(id);
-            userDAO.update(openPaaSId, dto.username(), dto.firstname(), dto.lastname()).block();
+            userUpdateService.update(openPaaSId, dto.username(), dto.firstname(), dto.lastname()).block();
             response.status(HttpStatus.NO_CONTENT_204);
             return Constants.EMPTY_BODY;
         } catch (DomainNotFoundException | UserNotFoundException e) {

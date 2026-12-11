@@ -182,4 +182,29 @@ public interface UploadedFileDAOContract {
             .untilAsserted(() ->
                 assertThat(testee().listFiles(USER_1).collectList().block()).containsExactly(UploadedFile.fromUpload(USER_1, validId, validUpload)));
     }
+
+    @Test
+    default void deleteFilesShouldDeleteEveryFileOfTheUser() {
+        Instant created = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        Upload upload = new Upload(FILE_NAME, UploadedMimeType.TEXT_CALENDAR, created, (long) DATA.length, DATA);
+        testee().saveFile(USER_1, upload).block();
+        testee().saveFile(USER_1, upload).block();
+
+        testee().deleteFiles(USER_1).block();
+
+        assertThat(testee().listFiles(USER_1).collectList().block()).isEmpty();
+    }
+
+    @Test
+    default void deleteFilesShouldNotDeleteTheFilesOfOtherUsers() {
+        Instant created = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        Upload upload = new Upload(FILE_NAME, UploadedMimeType.TEXT_CALENDAR, created, (long) DATA.length, DATA);
+        testee().saveFile(USER_1, upload).block();
+        OpenPaaSId otherId = testee().saveFile(USER_2, upload).block();
+
+        testee().deleteFiles(USER_1).block();
+
+        assertThat(testee().listFiles(USER_2).collectList().block())
+            .containsExactly(UploadedFile.fromUpload(USER_2, otherId, upload));
+    }
 }

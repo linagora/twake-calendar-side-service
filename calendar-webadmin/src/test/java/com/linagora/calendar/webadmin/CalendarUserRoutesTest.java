@@ -29,9 +29,12 @@ import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
+import org.apache.commons.configuration2.MapConfiguration;
 import org.apache.james.core.Username;
 import org.apache.james.json.DTOConverter;
 import org.apache.james.server.task.json.dto.AdditionalInformationDTO;
@@ -49,17 +52,26 @@ import org.junit.jupiter.api.Test;
 
 import com.google.common.collect.ImmutableSet;
 import com.linagora.calendar.dav.CalDavClient;
+import com.linagora.calendar.dav.CardDavClient;
 import com.linagora.calendar.dav.dto.CalendarListResponse;
+import com.linagora.calendar.storage.DomainSettingsResolver;
+import com.linagora.calendar.storage.FileUploadConfiguration;
+import com.linagora.calendar.storage.MemoryDomainSettingsDAO;
 import com.linagora.calendar.storage.MemoryOpenPaaSDomainDAO;
 import com.linagora.calendar.storage.MemoryOpenPaaSUserDAO;
+import com.linagora.calendar.storage.MemoryUploadedFileDAO;
 import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
+import com.linagora.calendar.storage.booking.MemoryBookingLinkDAO;
+import com.linagora.calendar.webadmin.service.DomainMemberCardRenaming;
 import com.linagora.calendar.webadmin.service.RegisteredUserDeletionService;
+import com.linagora.calendar.webadmin.service.RegisteredUserUpdateService;
 import com.linagora.calendar.webadmin.task.AddMissingFieldsTaskAdditionalInformationDTO;
 
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
 import net.javacrumbs.jsonunit.core.Option;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 class CalendarUserRoutesTest {
@@ -72,7 +84,7 @@ class CalendarUserRoutesTest {
     void setUp() {
         userDAO = new MemoryOpenPaaSUserDAO();
         taskManager = new MemoryTaskManager(Hostname.fromLocalHostname());
-        webAdminServer = WebAdminUtils.createWebAdminServer(new CalendarUserRoutes(userDAO, userDeletionService(userDAO), taskManager, new JsonTransformer()),
+        webAdminServer = WebAdminUtils.createWebAdminServer(new CalendarUserRoutes(userDAO, userDeletionService(userDAO), userUpdateService(userDAO), taskManager, new JsonTransformer()),
             new TasksRoutes(taskManager, new JsonTransformer(),
                 new DTOConverter<>(ImmutableSet.<AdditionalInformationDTOModule<? extends TaskExecutionDetails.AdditionalInformation, ? extends AdditionalInformationDTO>>builder()
                     .add(AddMissingFieldsTaskAdditionalInformationDTO.module())
@@ -587,5 +599,15 @@ class CalendarUserRoutesTest {
         CalDavClient calDavClient = mock(CalDavClient.class);
         when(calDavClient.findUserCalendars(any(), any(), anyMap())).thenReturn(Mono.just(new CalendarListResponse(Map.of())));
         return new RegisteredUserDeletionService(userDAO, new MemoryOpenPaaSDomainDAO(), calDavClient);
+    }
+
+    static RegisteredUserUpdateService userUpdateService(OpenPaaSUserDAO userDAO) {
+        CardDavClient cardDavClient = mock(CardDavClient.class);
+        when(cardDavClient.findContactsDomainMembersByEmail(any(), any())).thenReturn(Flux.empty());
+        DomainSettingsResolver domainSettingsResolver = new DomainSettingsResolver(new MemoryDomainSettingsDAO(),
+            Set.of(), Set.of(), new MapConfiguration(Map.of()));
+        return new RegisteredUserUpdateService(userDAO, new MemoryBookingLinkDAO(Clock.systemUTC()),
+            new MemoryUploadedFileDAO(Clock.systemUTC(), FileUploadConfiguration.DEFAULT),
+            new DomainMemberCardRenaming(cardDavClient, new MemoryOpenPaaSDomainDAO(), domainSettingsResolver));
     }
 }

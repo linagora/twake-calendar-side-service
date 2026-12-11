@@ -42,6 +42,7 @@ import com.linagora.calendar.storage.exception.DomainNotFoundException;
 import com.linagora.calendar.storage.exception.UserConflictException;
 import com.linagora.calendar.storage.exception.UserNotFoundException;
 import com.linagora.calendar.webadmin.service.RegisteredUserDeletionService;
+import com.linagora.calendar.webadmin.service.RegisteredUserUpdateService;
 
 import reactor.core.publisher.Mono;
 import spark.Request;
@@ -57,15 +58,18 @@ public class DomainRegisteredUsersRoutes implements Routes {
     private final OpenPaaSUserDAO userDAO;
     private final OpenPaaSDomainDAO domainDAO;
     private final RegisteredUserDeletionService userDeletionService;
+    private final RegisteredUserUpdateService userUpdateService;
     private final JsonTransformer jsonTransformer;
     private final JsonExtractor<CalendarUserRoutes.CalendarUserDTO> jsonExtractor;
 
     @Inject
     public DomainRegisteredUsersRoutes(OpenPaaSUserDAO userDAO, OpenPaaSDomainDAO domainDAO,
-                                       RegisteredUserDeletionService userDeletionService, JsonTransformer jsonTransformer) {
+                                       RegisteredUserDeletionService userDeletionService, RegisteredUserUpdateService userUpdateService,
+                                       JsonTransformer jsonTransformer) {
         this.userDAO = userDAO;
         this.domainDAO = domainDAO;
         this.userDeletionService = userDeletionService;
+        this.userUpdateService = userUpdateService;
         this.jsonTransformer = jsonTransformer;
         this.jsonExtractor = new JsonExtractor<>(CalendarUserRoutes.CalendarUserDTO.class);
     }
@@ -213,7 +217,7 @@ public class DomainRegisteredUsersRoutes implements Routes {
         requireUserInDomain(openPaaSId, id, domain);
 
         try {
-            userDAO.update(openPaaSId, username, dto.firstname(), dto.lastname()).block();
+            userUpdateService.update(openPaaSId, username, dto.firstname(), dto.lastname()).block();
             response.status(HttpStatus.NO_CONTENT_204);
             return Constants.EMPTY_BODY;
         } catch (DomainNotFoundException | UserNotFoundException e) {
