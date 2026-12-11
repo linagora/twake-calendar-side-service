@@ -80,6 +80,15 @@ public abstract class DavClient {
             headers.add(HttpHeaderNames.AUTHORIZATION, authenticationToken(username.asString())));
     }
 
+    /**
+     * Authenticated with the admin credentials alone, without impersonating anybody: only the Sabre routes
+     * reserved to the admin accept it.
+     */
+    protected HttpClient httpClientWithAdminCredentials() {
+        return client.headers(headers -> headers.add(HttpHeaderNames.AUTHORIZATION,
+            HttpUtils.createBasicAuthenticationToken(config.adminCredential())));
+    }
+
     protected Mono<HttpClient> httpClientWithTechnicalToken(OpenPaaSId domainId) {
         return technicalTokenService.generate(domainId)
             .map(token -> client.headers(headers -> headers

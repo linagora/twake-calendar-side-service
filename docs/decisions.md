@@ -528,6 +528,13 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: a change of tmail broke `main`, the release tags and every pull request at once; now only the update pull request breaks. Tags become rebuildable against the tmail they were released with (not those before this decision).
 - Scope: `.gitmodules`, `Jenkinsfile`, `.github/workflows/update-tmail-submodule.yml`, `AGENTS.md`, `docs/run/run-cli.md`.
 
+## 2026-12-10, [Tech] The sync change logs are pruned by a WebAdmin task calling a global Sabre route
+
+- Decision: `POST /syncChanges?action=prune` submits a `prune-sync-changes` task making one call to Sabre's `POST /changelogs?action=prune`, authenticated with the DAV admin credentials alone (no impersonation, `SyncChangeLogClient`), which prunes every calendar and address book. Sabre owns the retention (`SABRE_CALENDAR_CHANGES_RETENTION_IN_DAYS`, `SABRE_ADDRESSBOOK_CHANGES_RETENTION_IN_DAYS`, 90 days by default) and the watermark that makes stale sync tokens resync. The task fails when Sabre fails. Deployments call the route periodically (a CronJob of the Helm chart).
+- Decided by: chibenwa (an explicit route on Sabre, proxied by a WebAdmin task, rather than the periodic loop of esn-sabre#999; a global route with the admin credentials rather than one call per user, which covered neither domain, resource nor team calendar collections)
+- Why: change logs name the items of the collections; bounding their retention must not piggyback on Sabre startup, and is scheduled and audited (task details) like the other WebAdmin maintenance.
+- Scope: `calendar-dav` `DavClient`, `SyncChangeLogClient`, `DavModule`; `calendar-webadmin` `SyncChangeLogRoutes`, `SyncChangeLogPruneTask`.
+
 ## 2026-12-10, [Product] A change of a registered user's address follows to their booking links, uploads and domain member card
 
 - Decision: the WebAdmin `PATCH /registeredUsers?id=` and `PATCH /domains/{domain}/registeredUsers?id=` go through `RegisteredUserUpdateService`: when the address changes, the booking links (`booking_links.username`, public ids kept) of the previous address are moved to the new one, its uploaded files (`twake_calendar_uploaded_files`, short lived pending an import) are deleted rather than moved, and the domain member cards of the previous address are replaced by a single card of the new address, carrying the names of the edit and keeping the telephone and extended properties of the previous card (written before the previous cards are deleted; a user without card keeps having none). Booking links stay keyed by address (option 1 of the issue), not by OpenPaaS id.

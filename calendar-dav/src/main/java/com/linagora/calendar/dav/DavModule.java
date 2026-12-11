@@ -59,4 +59,11 @@ public class DavModule extends AbstractModule {
                                               TechnicalTokenService technicalTokenService) throws SSLException {
         return new CardDavClient(configuration, technicalTokenService);
     }
+
+    @Provides
+    @Singleton
+    public SyncChangeLogClient provideSyncChangeLogClient(DavConfiguration configuration,
+                                                          TechnicalTokenService technicalTokenService) throws SSLException {
+        return new SyncChangeLogClient(configuration, technicalTokenService);
+    }
 }
