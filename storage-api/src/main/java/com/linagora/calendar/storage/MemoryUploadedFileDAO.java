@@ -75,6 +75,11 @@ public class MemoryUploadedFileDAO implements UploadedFileDAO {
             .filter(uploadedFile -> notExpired(uploadedFile, now));
     }
 
+    @Override
+    public Mono<Void> deleteFiles(Username username) {
+        return Mono.fromRunnable(() -> table.row(username).clear());
+    }
+
     private boolean notExpired(UploadedFile file, Instant now) {
         return file.created().plus(fileExpiration).isAfter(now);
     }

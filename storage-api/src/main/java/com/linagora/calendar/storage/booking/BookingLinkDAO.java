@@ -39,4 +39,10 @@ public interface BookingLinkDAO {
     Mono<Void> delete(Username username, BookingLinkPublicId publicId);
 
     Mono<Void> deleteAll(Username username);
+
+    /**
+     * Moves every booking link of {@code previous} to {@code renamed}, keeping their public ids, upon a change of the
+     * user address.
+     */
+    Mono<Void> reassign(Username previous, Username renamed);
 }

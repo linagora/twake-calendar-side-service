@@ -926,4 +926,40 @@ public interface BookingLinkDAOContract {
         assertThatCode(() -> testee().deleteAll(USER_1).block())
             .doesNotThrowAnyException();
     }
+
+    @Test
+    default void reassignShouldMoveBookingLinksToTheRenamedUser() {
+        BookingLink link = testee().insert(USER_1, INSERT_REQUEST).block();
+
+        testee().reassign(USER_1, USER_2).block();
+
+        BookingLink expected = link.toBuilder().username(USER_2).build();
+        assertThat(testee().findByUsername(USER_2).collectList().block()).containsExactly(expected);
+        assertThat(testee().findByUsername(USER_1).collectList().block()).isEmpty();
+    }
+
+    @Test
+    default void reassignShouldKeepThePublicIdResolvable() {
+        BookingLink link = testee().insert(USER_1, INSERT_REQUEST).block();
+
+        testee().reassign(USER_1, USER_2).block();
+
+        assertThat(testee().findByPublicId(link.publicId()).block().username()).isEqualTo(USER_2);
+    }
+
+    @Test
+    default void deleteAllShouldRemoveReassignedBookingLinks() {
+        BookingLink link = testee().insert(USER_1, INSERT_REQUEST).block();
+        testee().reassign(USER_1, USER_2).block();
+
+        testee().deleteAll(USER_2).block();
+
+        assertThat(testee().findByPublicId(link.publicId()).blockOptional()).isEmpty();
+    }
+
+    @Test
+    default void reassignShouldSucceedWhenUserHasNoBookingLink() {
+        assertThatCode(() -> testee().reassign(USER_1, USER_2).block())
+            .doesNotThrowAnyException();
+    }
 }

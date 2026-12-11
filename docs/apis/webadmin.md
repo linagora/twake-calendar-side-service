@@ -2360,6 +2360,9 @@ The deletion task executes the following steps in priority order:
 | `DavSyncChangeLogDeletionTaskStep` | 4 | Deletes the sync change logs Sabre keeps for the user's calendars and address books (`DELETE /changelogs/{userId}` on Sabre) |
 | `CalendarSearchDeletionTaskStep` | 10 | Removes indexed calendar events from OpenSearch |
 | `BookingLinkDeletionTaskStep` | 20 | Deletes user's booking links |
+| `UserConfigurationDeletionTaskStep` | 30 | Deletes user's settings (language, timezone, business hours...) |
+| `SecretLinkDeletionTaskStep` | 40 | Deletes the secret links of user's private ICS feeds |
+| `UnsentMailDeletionTaskStep` | 50 | Deletes the unsent mails the user sent, and removes the user from the recipients of the others (a mail left without recipient is deleted) |
 | `OpenPaaSUserDeletionTaskStep` | 1000 | Deletes user from the OpenPaaS user database |
 
 ### Running from a specific step

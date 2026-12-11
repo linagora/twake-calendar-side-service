@@ -19,6 +19,7 @@
 package com.linagora.calendar.storage.secretlink;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.UUID;
@@ -121,4 +122,30 @@ public interface SecretLinkStoreContract {
         assertThat(testee().checkSecretLink(CALENDAR_URL_2, secretLinkToken).blockOptional()).isEmpty();
     }
 
+    @Test
+    default void deleteAllShouldRemoveEverySecretLinkOfTheUser() {
+        SecretLinkToken token = testee().generateSecretLink(CALENDAR_URL, SESSION).block();
+        SecretLinkToken token2 = testee().generateSecretLink(CALENDAR_URL_2, SESSION).block();
+
+        testee().deleteAll(USERNAME).block();
+
+        assertThat(testee().checkSecretLink(CALENDAR_URL, token).blockOptional()).isEmpty();
+        assertThat(testee().checkSecretLink(CALENDAR_URL_2, token2).blockOptional()).isEmpty();
+    }
+
+    @Test
+    default void deleteAllShouldNotAffectOtherUsers() {
+        testee().generateSecretLink(CALENDAR_URL, SESSION).block();
+        SecretLinkToken otherUserToken = testee().generateSecretLink(CALENDAR_URL, SESSION_2).block();
+
+        testee().deleteAll(USERNAME).block();
+
+        assertThat(testee().checkSecretLink(CALENDAR_URL, otherUserToken).block()).isEqualTo(USERNAME_2);
+    }
+
+    @Test
+    default void deleteAllShouldNotFailWhenTheUserHasNoSecretLink() {
+        assertThatCode(() -> testee().deleteAll(USERNAME).block())
+            .doesNotThrowAnyException();
+    }
 }

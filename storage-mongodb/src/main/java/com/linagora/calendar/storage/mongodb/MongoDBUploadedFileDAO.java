@@ -99,6 +99,12 @@ public class MongoDBUploadedFileDAO implements UploadedFileDAO {
         ).map(this::toUploadedFile);
     }
 
+    @Override
+    public Mono<Void> deleteFiles(Username username) {
+        return Mono.from(collection.deleteMany(eq("username", username.asString())))
+            .then();
+    }
+
     private UploadedFile toUploadedFile(Document doc) {
         return new UploadedFile(
             new OpenPaaSId(doc.getObjectId("_id").toHexString()),

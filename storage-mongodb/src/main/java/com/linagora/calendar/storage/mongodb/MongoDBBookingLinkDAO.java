@@ -60,6 +60,7 @@ import com.mongodb.client.model.IndexOptions;
 import com.mongodb.client.model.Indexes;
 import com.mongodb.client.model.ReturnDocument;
 import com.mongodb.client.model.Sorts;
+import com.mongodb.client.model.Updates;
 import com.mongodb.reactivestreams.client.MongoCollection;
 import com.mongodb.reactivestreams.client.MongoDatabase;
 
@@ -220,6 +221,14 @@ public class MongoDBBookingLinkDAO implements BookingLinkDAO {
     public Mono<Void> deleteAll(Username username) {
         return Mono.from(database.getCollection(COLLECTION)
                 .deleteMany(Filters.eq(FIELD_USERNAME, username.asString())))
+            .then();
+    }
+
+    @Override
+    public Mono<Void> reassign(Username previous, Username renamed) {
+        return Mono.from(database.getCollection(COLLECTION)
+                .updateMany(Filters.eq(FIELD_USERNAME, previous.asString()),
+                    Updates.set(FIELD_USERNAME, renamed.asString())))
             .then();
     }
 
