@@ -44,6 +44,8 @@ import com.linagora.tmail.saas.rabbitmq.subscription.SaaSSubscriptionConsumer;
 import com.linagora.tmail.saas.rabbitmq.subscription.SaaSSubscriptionModule;
 import com.linagora.tmail.saas.rabbitmq.subscription.SaaSSubscriptionRabbitMQConfiguration;
 
+import reactor.core.publisher.Mono;
+
 public class TWPCalendarSubscriptionModule extends AbstractModule {
     public static final SaaSSubscriptionConsumer.SubscriptionConsumerConfig SUBSCRIPTION_CONSUMER_CONFIG = new SaaSSubscriptionConsumer.SubscriptionConsumerConfig("tcalendar-saas-subscription", "tcalendar-saas-subscription-dead-letter");
     public static final SaaSDomainSubscriptionConsumer.DomainSubscriptionConsumerConfig DOMAIN_SUBSCRIPTION_CONSUMER_CONFIG = new SaaSDomainSubscriptionConsumer.DomainSubscriptionConsumerConfig("tcalendar-saas-domain-subscription", "tcalendar-saas-domain-subscription-dead-letter");
@@ -62,6 +64,8 @@ public class TWPCalendarSubscriptionModule extends AbstractModule {
         return new SaaSSubscriptionConsumer(channelPool, rabbitMQConfiguration, twpCommonRabbitMQConfiguration,
             saaSSubscriptionRabbitMQConfiguration,
             new SaaSUserSubscriptionHandler(userProvisioner),
+            // Calendar stores no per-user subscription override to clear when the organization plan applies again.
+            message -> Mono.empty(),
             SUBSCRIPTION_CONSUMER_CONFIG);
     }
 
