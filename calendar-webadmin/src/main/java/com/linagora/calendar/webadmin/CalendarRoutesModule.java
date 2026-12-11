@@ -47,6 +47,7 @@ import com.linagora.calendar.webadmin.task.CalendarImportTaskAdditionalInformati
 import com.linagora.calendar.webadmin.task.DomainAddressBookClearTaskAdditionalInformationDTO;
 import com.linagora.calendar.webadmin.task.DomainAddressBookImportTaskAdditionalInformationDTO;
 import com.linagora.calendar.webadmin.task.DomainCalendarImportTaskAdditionalInformationDTO;
+import com.linagora.calendar.webadmin.task.SyncChangeLogPruneTaskAdditionalInformationDTO;
 import com.linagora.calendar.webadmin.task.UnsentMailDeletionTaskAdditionalInformationDTO;
 import com.linagora.calendar.webadmin.task.UnsentMailPurgeTaskAdditionalInformationDTO;
 import com.linagora.calendar.webadmin.task.UnsentMailResendTaskAdditionalInformationDTO;
@@ -73,6 +74,7 @@ public class CalendarRoutesModule extends AbstractModule {
         routesMultibinder.addBinding().to(DomainAddressBookRoutes.class);
         routesMultibinder.addBinding().to(BookingLinkUserRoutes.class);
         routesMultibinder.addBinding().to(UnsentMailRoutes.class);
+        routesMultibinder.addBinding().to(SyncChangeLogRoutes.class);
 
         bind(MemoryTaskManager.class).in(Scopes.SINGLETON);
         bind(TaskManager.class).to(MemoryTaskManager.class);
@@ -142,6 +144,12 @@ public class CalendarRoutesModule extends AbstractModule {
     @ProvidesIntoSet
     public AdditionalInformationDTOModule<? extends TaskExecutionDetails.AdditionalInformation, ? extends AdditionalInformationDTO> unsentMailPurgeTaskAdditionalInformation() {
         return UnsentMailPurgeTaskAdditionalInformationDTO.module();
+    }
+
+    @Named(DTOModuleInjections.WEBADMIN_DTO)
+    @ProvidesIntoSet
+    public AdditionalInformationDTOModule<? extends TaskExecutionDetails.AdditionalInformation, ? extends AdditionalInformationDTO> syncChangeLogPruneTaskAdditionalInformation() {
+        return SyncChangeLogPruneTaskAdditionalInformationDTO.module();
     }
 
     @Named(DTOModuleInjections.WEBADMIN_DTO)

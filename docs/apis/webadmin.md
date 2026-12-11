@@ -2357,6 +2357,7 @@ The deletion task executes the following steps in priority order:
 | `DavCalendarDeletionTaskStep` | 1 | Deletes user's calendars and calendar events |
 | `DavContactDeletionTaskStep` | 2 | Deletes user's contacts and address books |
 | `DavDomainMemberDeletionTaskStep` | 3 | Deletes user's cards from the domain member address book of their domain |
+| `DavSyncChangeLogDeletionTaskStep` | 4 | Deletes the sync change logs Sabre keeps for the user's calendars and address books (`DELETE /changelogs/{userId}` on Sabre) |
 | `CalendarSearchDeletionTaskStep` | 10 | Removes indexed calendar events from OpenSearch |
 | `BookingLinkDeletionTaskStep` | 20 | Deletes user's booking links |
 | `UserConfigurationDeletionTaskStep` | 30 | Deletes user's settings (language, timezone, business hours...) |
@@ -2372,7 +2373,51 @@ To skip certain deletion steps, use the `fromStep` parameter:
 POST /users/james@linagora.com?action=deleteData&fromStep=CalendarSearchDeletionTaskStep
 ```
 
-This will skip `DavCalendarDeletionTaskStep`, `DavContactDeletionTaskStep` and `DavDomainMemberDeletionTaskStep`, starting directly from `CalendarSearchDeletionTaskStep`.
+This will skip `DavCalendarDeletionTaskStep`, `DavContactDeletionTaskStep`, `DavDomainMemberDeletionTaskStep` and `DavSyncChangeLogDeletionTaskStep`, starting directly from `CalendarSearchDeletionTaskStep`.
+
+## Sync change logs routes
+
+Sabre keeps, for each calendar and address book, the log of its changes (`calendarchanges`, `addressbookchanges`)
+that `sync-collection` clients synchronize from. Each change names the item it affects: the log is bounded by a
+retention configured on Sabre (`SABRE_CALENDAR_CHANGES_RETENTION_IN_DAYS`, `SABRE_ADDRESSBOOK_CHANGES_RETENTION_IN_DAYS`).
+A client whose sync token is older than the pruned changes resynchronizes in full.
+
+### Pruning the sync change logs
+
+```
+POST /syncChanges?action=prune
+```
+
+Schedules a task that asks Sabre to delete the changes older than the retention, of every calendar and address
+book (`POST /changelogs?action=prune` on Sabre, with the `dav.admin.user` / `dav.admin.password` credentials, without
+impersonation). It is meant to be called periodically, for instance by a Kubernetes `CronJob`. The task ends `failed`
+when Sabre fails.
+
+Returns a task ID for async tracking:
+
+```json
+{
+  "taskId": "464269f0-9314-11ef-a339-d76792bfb514"
+}
+```
+
+**Status codes**:
+- `201`: Task successfully submitted
+- `400`: Missing or invalid action
+
+#### Task details
+
+```json
+{
+  "type": "prune-sync-changes",
+  "additionalInformation": {
+    "type": "prune-sync-changes",
+    "timestamp": "2026-08-27T10:05:00Z",
+    "calendarChangesDeleted": 5321,
+    "addressBookChangesDeleted": 87
+  }
+}
+```
 
 ## Unsent mails routes
 
