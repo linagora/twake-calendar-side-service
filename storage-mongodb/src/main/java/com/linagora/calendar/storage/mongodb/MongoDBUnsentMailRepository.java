@@ -38,10 +38,14 @@ import org.bson.types.Binary;
 import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableList;
 import com.linagora.calendar.storage.unsent.UnsentMailRepository;
+import com.mongodb.client.model.Collation;
+import com.mongodb.client.model.CollationStrength;
 import com.mongodb.client.model.CountOptions;
 import com.mongodb.client.model.Filters;
+import com.mongodb.client.model.IndexOptions;
 import com.mongodb.client.model.Projections;
 import com.mongodb.client.model.PushOptions;
+import com.mongodb.client.model.UpdateOptions;
 import com.mongodb.client.model.Updates;
 import com.mongodb.reactivestreams.client.FindPublisher;
 import com.mongodb.reactivestreams.client.MongoCollection;
@@ -62,6 +66,12 @@ public class MongoDBUnsentMailRepository implements UnsentMailRepository {
     private static final String FIELD_TRIAL_DATE = "date";
     private static final String FIELD_TRIAL_ERROR_MESSAGE = "errorMessage";
 
+    // Mail addresses are stored as received, and compared ignoring their case, as MailAddress::equals does
+    private static final Collation CASE_INSENSITIVE = Collation.builder()
+        .locale("en")
+        .collationStrength(CollationStrength.SECONDARY)
+        .build();
+
     private final MongoCollection<Document> collection;
     private final Clock clock;
 
@@ -74,9 +84,19 @@ public class MongoDBUnsentMailRepository implements UnsentMailRepository {
 
     private Mono<Void> declareIndexes() {
         return Mono.from(collection.createIndex(ascending(FIELD_CREATED_AT)))
-            .then(Mono.from(collection.createIndex(ascending(FIELD_MAIL_FROM))))
-            .then(Mono.from(collection.createIndex(ascending(FIELD_RCPT_TO))))
+            .then(declareCaseInsensitiveIndex(FIELD_MAIL_FROM))
+            .then(declareCaseInsensitiveIndex(FIELD_RCPT_TO))
             .then();
+    }
+
+    /**
+     * Explicitly named: the default name is the one of the case-sensitive index of the former versions, and MongoDB
+     * refuses to redeclare it with another collation.
+     */
+    private Mono<String> declareCaseInsensitiveIndex(String field) {
+        return Mono.from(collection.createIndex(ascending(field), new IndexOptions()
+            .name(field + "_case_insensitive")
+            .collation(CASE_INSENSITIVE)));
     }
 
     @Override
@@ -96,7 +116,7 @@ public class MongoDBUnsentMailRepository implements UnsentMailRepository {
 
     @Override
     public Flux<UnsentMailId> list(UnsentMailQuery query) {
-        return Flux.from(applyLimit(collection.find(toFilter(query))
+        return Flux.from(applyLimit(find(query)
                 .projection(Projections.include(FIELD_ID))
                 .sort(ascending(FIELD_CREATED_AT)), query))
             .map(document -> new UnsentMailId(document.getString(FIELD_ID)));
@@ -104,7 +124,7 @@ public class MongoDBUnsentMailRepository implements UnsentMailRepository {
 
     @Override
     public Flux<UnsentMail> search(UnsentMailQuery query) {
-        return Flux.from(applyLimit(collection.find(toFilter(query))
+        return Flux.from(applyLimit(find(query)
                 .sort(ascending(FIELD_CREATED_AT)), query))
             .map(this::fromDocument);
     }
@@ -129,16 +149,22 @@ public class MongoDBUnsentMailRepository implements UnsentMailRepository {
 
     @Override
     public Mono<Void> removeRecipient(UnsentMailId id, MailAddress recipient) {
-        return Mono.from(collection.updateOne(eq(FIELD_ID, id.value()), Updates.pull(FIELD_RCPT_TO, recipient.asString())))
+        return Mono.from(collection.updateOne(eq(FIELD_ID, id.value()), Updates.pull(FIELD_RCPT_TO, recipient.asString()),
+                new UpdateOptions().collation(CASE_INSENSITIVE)))
             .then(Mono.from(collection.deleteOne(Filters.and(eq(FIELD_ID, id.value()), Filters.size(FIELD_RCPT_TO, 0)))))
             .then();
     }
 
     @Override
     public Mono<Long> count(UnsentMailQuery query) {
+        CountOptions options = new CountOptions().collation(CASE_INSENSITIVE);
         return Mono.from(collection.countDocuments(toFilter(query),
-            query.limit().map(limit -> new CountOptions().limit(limit))
-                .orElseGet(CountOptions::new)));
+            query.limit().map(options::limit).orElse(options)));
+    }
+
+    private FindPublisher<Document> find(UnsentMailQuery query) {
+        return collection.find(toFilter(query))
+            .collation(CASE_INSENSITIVE);
     }
 
     private FindPublisher<Document> applyLimit(FindPublisher<Document> findPublisher, UnsentMailQuery query) {
