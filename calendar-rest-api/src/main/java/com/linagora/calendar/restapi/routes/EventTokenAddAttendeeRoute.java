@@ -44,7 +44,8 @@ import reactor.netty.http.server.HttpServerResponse;
 
 /**
  * Anyone holding the event token adds an attendee, as needing action unless the request gives the participation status
- * the attendee registers with. The address being unverified, the invitation is mailed to it whatever that status.
+ * the attendee registers with. The address being unverified, the invitation is mailed to it whatever that status, and
+ * an address of a domain hosted by the platform is always added as needing action (see {@link EventTokenAttendees}).
  */
 public class EventTokenAddAttendeeRoute extends PublicRoute {
 
