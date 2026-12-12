@@ -227,6 +227,8 @@ The `eventJSON` field contains the event in jCal format (RFC 7265).
 
 Add an attendee to the event an event token points to, with the given `participationStatus` as `PARTSTAT`
 (`NEEDS-ACTION` when absent). The invitation is mailed to the attendee whatever that status.
+Nothing proves the caller owns the address: an address of a domain hosted by the platform (a user or a resource) is
+always added with `PARTSTAT=NEEDS-ACTION`, whatever `participationStatus` says, so that only its owner answers for it.
 The token must have the `ADD_ATTENDEE` right. The event is updated on behalf of the creator of the token, who must still
 be allowed to write it, and the DAV server schedules the invitation of the new attendee.
 
@@ -247,7 +249,7 @@ adding an address which is already an attendee does not count.
 |-----------------------|----------|----------------------------------------------------------------------|
 | `mailAddress`         | yes      | Mail address of the attendee                                         |
 | `displayName`         | no       | Display name of the attendee                                         |
-| `participationStatus` | no       | `NEEDS-ACTION` (default), `ACCEPTED` or `TENTATIVE`                  |
+| `participationStatus` | no       | `NEEDS-ACTION` (default), `ACCEPTED` or `TENTATIVE`; ignored for an address of a hosted domain |
 
 **Sample request**
 ```
