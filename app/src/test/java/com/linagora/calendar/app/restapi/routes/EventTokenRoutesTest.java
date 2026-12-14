@@ -1154,7 +1154,7 @@ class EventTokenRoutesTest {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"NEEDS-ACTION", "ACCEPTED", "TENTATIVE"})
+        @ValueSource(strings = {"NEEDS-ACTION", "ACCEPTED", "TENTATIVE", "DECLINED"})
         void shouldAddAttendeeWithTheGivenParticipationStatusAndMailTheInvitation(String participationStatus) {
             // Given a token allowing to add attendees to the owner's meeting
             String token = createAddAttendeeToken();
@@ -1278,12 +1278,12 @@ class EventTokenRoutesTest {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"ACCEPTED", "TENTATIVE"})
+        @ValueSource(strings = {"ACCEPTED", "TENTATIVE", "DECLINED"})
         void shouldAddAnAttendeeOfTheDomainAsNeedingActionWhateverTheRequestedParticipationStatus(String participationStatus) {
             // Given a token allowing to add attendees to the owner's meeting
             String token = createAddAttendeeToken();
 
-            // When an anonymous client adds a user of the domain through it, claiming they accepted the meeting
+            // When an anonymous client adds a user of the domain through it, claiming they answered the meeting
             given(anonymousSpecification)
                 .queryParam("eventToken", token)
                 .body("""
@@ -1381,7 +1381,7 @@ class EventTokenRoutesTest {
         @ValueSource(strings = {
             "{}",
             "{ \"mailAddress\": \"not an address\" }",
-            "{ \"mailAddress\": \"cedric@external.org\", \"participationStatus\": \"DECLINED\" }",
+            "{ \"mailAddress\": \"cedric@external.org\", \"participationStatus\": \"DELEGATED\" }",
             "{ \"mailAddress\": \"cedric@external.org\", \"participationStatus\": \"accepted\" }",
             "not json"
         })

@@ -249,7 +249,7 @@ adding an address which is already an attendee does not count.
 |-----------------------|----------|----------------------------------------------------------------------|
 | `mailAddress`         | yes      | Mail address of the attendee                                         |
 | `displayName`         | no       | Display name of the attendee                                         |
-| `participationStatus` | no       | `NEEDS-ACTION` (default), `ACCEPTED` or `TENTATIVE`; ignored for an address of a hosted domain |
+| `participationStatus` | no       | `NEEDS-ACTION` (default), `ACCEPTED`, `TENTATIVE` or `DECLINED`; ignored for an address of a hosted domain |
 
 **Sample request**
 ```

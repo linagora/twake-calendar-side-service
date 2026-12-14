@@ -53,7 +53,7 @@ public class EventTokenAddAttendeeRoute extends PublicRoute {
                                         @JsonProperty("displayName") Optional<String> displayName,
                                         @JsonProperty("participationStatus") Optional<String> participationStatus) {
 
-        private static final Set<PartStat> ALLOWED_PARTICIPATION_STATUSES = ImmutableSet.of(PartStat.NEEDS_ACTION, PartStat.ACCEPTED, PartStat.TENTATIVE);
+        private static final Set<PartStat> ALLOWED_PARTICIPATION_STATUSES = ImmutableSet.of(PartStat.NEEDS_ACTION, PartStat.ACCEPTED, PartStat.TENTATIVE, PartStat.DECLINED);
 
         MailAddress parsedMailAddress() {
             Preconditions.checkArgument(mailAddress != null, "'mailAddress' is required");
