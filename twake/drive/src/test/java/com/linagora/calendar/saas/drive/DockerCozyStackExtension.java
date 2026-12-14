@@ -72,7 +72,7 @@ public class DockerCozyStackExtension implements BeforeAllCallback, BeforeEachCa
         .withExposedPorts(5984)
         .waitingFor(Wait.forHttp("/_up").forPort(5984).forStatusCode(200));
     private final GenericContainer<?> stack = new GenericContainer<>(DockerImageName.parse(
-        "cozy/cozy-stack@sha256:76c6d961d8183943d55d6e123322d6e7dac7e0587fbc8d0175626f4427a7655b"))
+        "cozy/cozy-stack@sha256:20c78bf03ff1e38affdfe17871c669da4f687b6101004d73b5d3e07e7977164b"))
         .withNetwork(network)
         .dependsOn(couchdb)
         .withEnv("COZY_ADMIN_PASSPHRASE", "cozy")
