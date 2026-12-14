@@ -543,6 +543,96 @@ class CommonContactOutboundEventConverterTest {
             .hasMessageContaining("properties");
     }
 
+    @Test
+    void shouldConvertEmailOfInternetType() {
+        CommonContactOutboundEvent.ContactChangedEvent event = convert("""
+            BEGIN:VCARD
+            VERSION:3.0
+            UID:contact-uid
+            FN:Alice Example
+            N:Example;Alice;;;
+            EMAIL;TYPE=internet:alice@example.com
+            END:VCARD
+            """);
+
+        assertThat(event.uid().value()).isEqualTo("contact-uid");
+        assertThatJson(event.payload()).node("emails").isEqualTo("""
+            {
+              "EMAIL-1": {
+                "@type": "EmailAddress",
+                "address": "alice@example.com"
+              }
+            }
+            """);
+    }
+
+    @Test
+    void shouldKeepOtherTypesOfAnEmailOfInternetType() {
+        CommonContactOutboundEvent.ContactChangedEvent event = convert("""
+            BEGIN:VCARD
+            VERSION:3.0
+            UID:contact-uid
+            FN:Alice Example
+            EMAIL;TYPE=INTERNET,WORK;TYPE=pref:alice@example.com
+            END:VCARD
+            """);
+
+        assertThatJson(event.payload()).node("emails.EMAIL-1.contexts").isEqualTo("""
+            { "work": true }
+            """);
+    }
+
+    @Test
+    void shouldConvertEmailOfOtherLegacyTypes() {
+        CommonContactOutboundEvent.ContactChangedEvent event = convert("""
+            BEGIN:VCARD
+            VERSION:3.0
+            UID:contact-uid
+            FN:Alice Example
+            EMAIL;TYPE=x400:alice@example.com
+            EMAIL;TYPE=aol:bob@example.com
+            END:VCARD
+            """);
+
+        assertThatJson(event.payload()).node("emails").isObject().hasSize(2);
+    }
+
+    @Test
+    void shouldConvertTelephoneOfLegacyType() {
+        CommonContactOutboundEvent.ContactChangedEvent event = convert("""
+            BEGIN:VCARD
+            VERSION:3.0
+            UID:contact-uid
+            FN:Alice Example
+            TEL;TYPE=CAR,CELL:+33123456789
+            END:VCARD
+            """);
+
+        assertThatJson(event.payload()).node("phones.PHONE-1").isEqualTo("""
+            {
+              "@type": "Phone",
+              "number": "+33123456789",
+              "features": { "mobile": true }
+            }
+            """);
+    }
+
+    @Test
+    void shouldConvertAddressOfLegacyType() {
+        CommonContactOutboundEvent.ContactChangedEvent event = convert("""
+            BEGIN:VCARD
+            VERSION:3.0
+            UID:contact-uid
+            FN:Alice Example
+            ADR;TYPE=dom,postal,HOME:;;1 rue de la Paix;Paris;;75002;France
+            END:VCARD
+            """);
+
+        assertThatJson(event.payload()).node("addresses.ADR-1.contexts").isEqualTo("""
+            { "private": true }
+            """);
+    }
+
     private CommonContactOutboundEvent.ContactChangedEvent convert(String vCard) {
         return testee.convert(Action.ADD, new CommonContactOutboundEvent.Audience.Unknown(), CONTACT_PATH, vCard, SYNC_TOKEN, ETAG);
     }

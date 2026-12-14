@@ -47,6 +47,7 @@ final class VCardToJSContact {
     static List<Card> convert(VCard... vCards) throws CardException {
         for (VCard vCard : vCards) {
             checkBounds(vCard);
+            VCardLegacyTypes.remove(vCard);
         }
         return VCard2JSContact.builder()
             .config(VCard2JSContactConfig.builder().build())
