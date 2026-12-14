@@ -562,3 +562,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: hungphan227, [review of PR #1754](https://github.com/linagora/twake-calendar-side-service/pull/1754#pullrequestreview-6324794005), on behalf of the frontend team
 - Why: requested by the frontend team, so that an external guest registering through the event link can give any answer, declining included. A forged decline of an external address only affects the organizer's view, as a forged acceptance does.
 - Scope: `calendar-rest-api` `EventTokenAddAttendeeRoute`, `docs/apis/eventLink.md`.
+
+## 2026-12-14, [Tech] vCard 3.0 TYPE values unknown to vCard 4.0 are dropped before a contact is converted to JSContact
+
+- Decision: `VCardToJSContact.convert` (common contact events, collected contacts) removes, before converting, the TYPE values that ez-vcard knows for vCard 2.1 or 3.0 but not for vCard 4.0 from the EMAIL (`internet`, `x400`, `aol`...), TEL (`car`, `bbs`, `modem`...) and ADR (`dom`, `intl`, `postal`, `parcel`) properties (`VCardLegacyTypes`). `pref`, other TYPE values, unknown TYPE values and the other parameters are kept; the jscontact-tools validation stays enabled.
+- Decided by: vttranlina, [issue #1757](https://github.com/linagora/twake-calendar-side-service/issues/1757) (the `internet` EMAIL type); the extension to the other legacy values of EMAIL, TEL and ADR by agent (PR for #1757), to be confirmed by chibenwa
+- Why: jscontact-tools validates every card against vCard 4.0 and refused the whole contact (`W09`) for `EMAIL;TYPE=internet`, written by many vCard 3.0 clients, so its common contact event was never published. These values carry nothing JSContact keeps (`internet` is the default kind of an address), and the other legacy values of the same properties failed the same way.
+- Scope: `twake/extension` `VCardToJSContact`, `VCardLegacyTypes`.
