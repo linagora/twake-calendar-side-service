@@ -1154,7 +1154,7 @@ class EventTokenRoutesTest {
         }
 
         @ParameterizedTest
-        @ValueSource(strings = {"NEEDS-ACTION", "ACCEPTED", "TENTATIVE"})
+        @ValueSource(strings = {"NEEDS-ACTION", "ACCEPTED", "TENTATIVE", "DECLINED"})
         void shouldAddAttendeeWithTheGivenParticipationStatusAndMailTheInvitation(String participationStatus) {
             // Given a token allowing to add attendees to the owner's meeting
             String token = createAddAttendeeToken();
@@ -1277,6 +1277,31 @@ class EventTokenRoutesTest {
             CALMLY_AWAIT.untilAsserted(() -> assertThat(davTestHelper.findFirstEventId(otherUser)).isPresent());
         }
 
+        @ParameterizedTest
+        @ValueSource(strings = {"ACCEPTED", "TENTATIVE", "DECLINED"})
+        void shouldAddAnAttendeeOfTheDomainAsNeedingActionWhateverTheRequestedParticipationStatus(String participationStatus) {
+            // Given a token allowing to add attendees to the owner's meeting
+            String token = createAddAttendeeToken();
+
+            // When an anonymous client adds a user of the domain through it, claiming they answered the meeting
+            given(anonymousSpecification)
+                .queryParam("eventToken", token)
+                .body("""
+                    { "mailAddress": "%s", "participationStatus": "%s" }
+                    """.formatted(otherUser.username().asString(), participationStatus))
+            .when()
+                .post("/api/events/addAttendee")
+            .then()
+                .statusCode(HttpStatus.SC_NO_CONTENT);
+
+            // Then that user is added as needing action: only they can answer for their address
+            assertThatJson(eventJCal(token))
+                .withOptions(Option.IGNORING_ARRAY_ORDER, Option.IGNORING_EXTRA_FIELDS)
+                .isEqualTo(expectedEventJCal("""
+                    ["attendee", {"partstat": "NEEDS-ACTION"}, "cal-address", "mailto:%s"]
+                    """.formatted(otherUser.username().asString())));
+        }
+
         @Test
         void shouldReturn404WhenEventWasCancelled() {
             // Given a token of a meeting the owner cancelled afterwards
@@ -1356,7 +1381,7 @@ class EventTokenRoutesTest {
         @ValueSource(strings = {
             "{}",
             "{ \"mailAddress\": \"not an address\" }",
-            "{ \"mailAddress\": \"cedric@external.org\", \"participationStatus\": \"DECLINED\" }",
+            "{ \"mailAddress\": \"cedric@external.org\", \"participationStatus\": \"DELEGATED\" }",
             "{ \"mailAddress\": \"cedric@external.org\", \"participationStatus\": \"accepted\" }",
             "not json"
         })

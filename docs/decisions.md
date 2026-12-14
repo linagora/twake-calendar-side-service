@@ -548,3 +548,17 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, [issue #1734](https://github.com/linagora/twake-calendar-side-service/issues/1734); the `Username`-keyed DAO methods, the priorities, keeping the MIME of shared mails and deferring the orphan cleanup chosen by agent (PR for #1734), to be confirmed by chibenwa; mixed-case addresses reported by vttranlina in review (PR #1735), the collation chosen by agent
 - Why: these records outlived the account (GDPR Art. 5(1)(e), Art. 17): settings and ICS feed tokens keyed by the user id, and full copies of the invitations the user sent or should have received.
 - Scope: storage-api `UserConfigurationDAO`, `SecretLinkStore`, `UnsentMailRepository` (memory, MongoDB), user data deletion task, `docs/apis/webadmin.md`.
+
+## 2026-12-12, [Product] An attendee of a hosted domain added through an event token is always needing action
+
+- Decision: `POST /api/events/addAttendee` keeps the requested `participationStatus` (`ACCEPTED`, `TENTATIVE`) only for addresses of domains the platform does not host. An address whose domain is a Calendar domain (`OpenPaaSDomainDAO`), so a user or a resource, is added as `NEEDS-ACTION` whatever was requested; the request still answers 204, and the invitation is mailed as before. External self-registration (twake-calendar-frontend#2288) is unchanged.
+- Decided by: chibenwa, [issue #1752](https://github.com/linagora/twake-calendar-side-service/issues/1752) (the "at minimum" remediation); the domain-level check rather than a user and resource lookup, and the silent downgrade rather than a 400, chosen by agent (PR for #1752), to be confirmed by chibenwa
+- Why: the route is anonymous and nothing ties the address to the caller. A forged `ACCEPTED` for a local user landed in their own calendar as accepted and armed its reminders (`AlarmInstantFactory` alarms only accepted attendees), without them ever answering. Elsewhere a status is only set with a proof of ownership (signed participation tokens). The domain check covers users and resources without telling the caller which addresses exist. An external address can still be registered as accepted by the link holder: the organizer shares the link for that purpose, and the platform holds no calendar of that address.
+- Scope: `calendar-rest-api` `EventTokenAttendees`, `EventTokenAddAttendeeRoute`, `docs/apis/eventLink.md`.
+
+## 2026-12-14, [Product] An attendee added through an event token may register as declined
+
+- Decision: `POST /api/events/addAttendee` also accepts `DECLINED` as `participationStatus`, besides `NEEDS-ACTION`, `ACCEPTED` and `TENTATIVE`. Like the other answers it is kept only for addresses of domains the platform does not host; an address of a hosted domain is still added as `NEEDS-ACTION`. The invitation is still mailed (the organizer side Sabre iTip broker does not skip declined attendees). Other values (`DELEGATED`, lowercase...) are still rejected with 400.
+- Decided by: hungphan227, [review of PR #1754](https://github.com/linagora/twake-calendar-side-service/pull/1754#pullrequestreview-6324794005), on behalf of the frontend team
+- Why: requested by the frontend team, so that an external guest registering through the event link can give any answer, declining included. A forged decline of an external address only affects the organizer's view, as a forged acceptance does.
+- Scope: `calendar-rest-api` `EventTokenAddAttendeeRoute`, `docs/apis/eventLink.md`.

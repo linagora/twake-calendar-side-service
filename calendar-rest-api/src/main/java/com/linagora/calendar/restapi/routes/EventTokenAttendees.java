@@ -33,6 +33,7 @@ import com.linagora.calendar.dav.CalendarEventUpdatePatch.AddAttendeePatch;
 import com.linagora.calendar.dav.DavResponseException;
 import com.linagora.calendar.restapi.ForbiddenException;
 import com.linagora.calendar.restapi.NotFoundException;
+import com.linagora.calendar.storage.OpenPaaSDomainDAO;
 import com.linagora.calendar.storage.eventtoken.EventToken;
 import com.linagora.calendar.storage.eventtoken.EventTokenDAO;
 import com.linagora.calendar.storage.eventtoken.EventTokenId;
@@ -45,6 +46,10 @@ import reactor.core.publisher.Mono;
  * Adds attendees to the event an event token points to, on behalf of the creator of the token: the DAV server checks
  * the creator may still write the event, then invites the new attendees. At most
  * {@link EventTokenConfiguration#maxAddedAttendees()} attendees are added through a token.
+ *
+ * <p>Nothing proves the caller owns the address they add. An address of a domain hosted by the platform (a user or a
+ * resource) is therefore always added as needing action, whatever participation status is requested: only its owner
+ * answers for it, through the invitation they are mailed.
  */
 public class EventTokenAttendees {
 
@@ -53,24 +58,34 @@ public class EventTokenAttendees {
     private final EventTokenDAO eventTokenDAO;
     private final CalDavEventRepository calDavEventRepository;
     private final EventTokenConfiguration configuration;
+    private final OpenPaaSDomainDAO domainDAO;
 
     @Inject
     public EventTokenAttendees(EventTokenDAO eventTokenDAO,
                                CalDavEventRepository calDavEventRepository,
-                               EventTokenConfiguration configuration) {
+                               EventTokenConfiguration configuration,
+                               OpenPaaSDomainDAO domainDAO) {
         this.eventTokenDAO = eventTokenDAO;
         this.calDavEventRepository = calDavEventRepository;
         this.configuration = configuration;
+        this.domainDAO = domainDAO;
     }
 
-    public Mono<Void> add(EventTokenId id, MailAddress email, Optional<String> displayName, PartStat partStat) {
+    public Mono<Void> add(EventTokenId id, MailAddress email, Optional<String> displayName, PartStat requestedPartStat) {
         return eventTokenDAO.findById(id)
             .switchIfEmpty(Mono.error(NotFoundException::new))
             .filter(eventToken -> eventToken.right() == EventTokenRight.ADD_ATTENDEE)
             .switchIfEmpty(Mono.error(() -> new ForbiddenException("Event token does not allow to add attendees")))
-            .flatMap(eventToken -> addCountedAttendee(eventToken, new AddAttendeePatch(email, displayName, partStat)))
+            .flatMap(eventToken -> grantablePartStat(email, requestedPartStat)
+                .flatMap(partStat -> addCountedAttendee(eventToken, new AddAttendeePatch(email, displayName, partStat))))
             .onErrorMap(CalendarEventNotFoundException.class, e -> new NotFoundException())
             .onErrorMap(DavResponseException.class, EventTokenSharing::davRefusal);
+    }
+
+    private Mono<PartStat> grantablePartStat(MailAddress email, PartStat requestedPartStat) {
+        return domainDAO.retrieve(email.getDomain())
+            .map(hostedDomain -> PartStat.NEEDS_ACTION)
+            .defaultIfEmpty(requestedPartStat);
     }
 
     /**
