@@ -543,6 +543,46 @@ class CommonContactOutboundEventConverterTest {
             .hasMessageContaining("properties");
     }
 
+    @Test
+    void shouldConvertVCard3EmailWithInternetType() {
+        CommonContactOutboundEvent.ContactChangedEvent event = convert("""
+            BEGIN:VCARD
+            VERSION:3.0
+            UID:contact-uid
+            FN:Alice Example
+            N:Example;Alice;;;
+            EMAIL;TYPE=internet:alice@example.com
+            END:VCARD
+            """);
+
+        SoftAssertions.assertSoftly(softly -> {
+            softly.assertThat(event.uid().value()).isEqualTo("contact-uid");
+            softly.assertThat(event.payload().path("emails").toString()).contains("alice@example.com");
+        });
+    }
+
+    @Test
+    void shouldKeepOtherEmailTypesAlongsideInternetType() {
+        CommonContactOutboundEvent.ContactChangedEvent event = convert("""
+            BEGIN:VCARD
+            VERSION:3.0
+            UID:contact-uid
+            FN:Alice Example
+            EMAIL;TYPE=INTERNET,work;PREF=1:alice@example.com
+            END:VCARD
+            """);
+
+        assertThatJson(event.payload()).node("emails").isObject().hasSize(1);
+        assertThatJson(event.payload().path("emails").elements().next()).isEqualTo("""
+            {
+              "@type": "EmailAddress",
+              "address": "alice@example.com",
+              "contexts": { "work": true },
+              "pref": 1
+            }
+            """);
+    }
+
     private CommonContactOutboundEvent.ContactChangedEvent convert(String vCard) {
         return testee.convert(Action.ADD, new CommonContactOutboundEvent.Audience.Unknown(), CONTACT_PATH, vCard, SYNC_TOKEN, ETAG);
     }

@@ -102,6 +102,22 @@ class CollectedContactTest {
         assertThat(result.hasEmailAddress()).isTrue();
     }
 
+    @Test
+    void storedVCard3HoldingAnInternetEmailTypeShouldBeReadable() throws Exception {
+        byte[] vCard = """
+            BEGIN:VCARD
+            VERSION:3.0
+            UID:a
+            FN:Alice
+            EMAIL;TYPE=INTERNET:alice@example.com
+            END:VCARD
+            """.getBytes(StandardCharsets.UTF_8);
+
+        CollectedContact result = CollectedContact.parse(vCard);
+
+        assertThat(result.toJson()).contains("alice@example.com");
+    }
+
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     @Test

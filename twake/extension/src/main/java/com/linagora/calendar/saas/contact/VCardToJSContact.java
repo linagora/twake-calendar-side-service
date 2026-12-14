@@ -43,10 +43,12 @@ import it.cnr.iit.jscontact.tools.vcard.extensions.property.ExtendedStructuredNa
 final class VCardToJSContact {
     static final int MAX_PROPERTIES = 1000;
     static final int MAX_NAME_COMPONENTS = 100;
+    private static final String INTERNET_EMAIL_TYPE = "internet";
 
     static List<Card> convert(VCard... vCards) throws CardException {
         for (VCard vCard : vCards) {
             checkBounds(vCard);
+            removeLegacyInternetEmailType(vCard);
         }
         return VCard2JSContact.builder()
             .config(VCard2JSContactConfig.builder().build())
@@ -65,6 +67,13 @@ final class VCardToJSContact {
         if (nameComponents > MAX_NAME_COMPONENTS) {
             throw new CardException("vCard has " + nameComponents + " name components, more than " + MAX_NAME_COMPONENTS);
         }
+    }
+
+    // vCard 2.1 and 3.0 clients (Thunderbird, Apple...) write EMAIL;TYPE=internet, a type vCard 4.0 dropped: the converter
+    // validates the card against vCard 4.0 and refuses it (W09). Every email being an internet one, the type carries nothing.
+    private static void removeLegacyInternetEmailType(VCard vCard) {
+        vCard.getEmails()
+            .forEach(email -> email.getParameters().getTypes().removeIf(INTERNET_EMAIL_TYPE::equalsIgnoreCase));
     }
 
     // The given name is a single value, but the converter splits it on commas

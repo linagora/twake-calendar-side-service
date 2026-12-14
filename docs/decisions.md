@@ -569,3 +569,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: hungphan227, [review of PR #1754](https://github.com/linagora/twake-calendar-side-service/pull/1754#pullrequestreview-6324794005), on behalf of the frontend team
 - Why: requested by the frontend team, so that an external guest registering through the event link can give any answer, declining included. A forged decline of an external address only affects the organizer's view, as a forged acceptance does.
 - Scope: `calendar-rest-api` `EventTokenAddAttendeeRoute`, `docs/apis/eventLink.md`.
+
+## 2026-12-14, [Tech] The legacy `internet` email type is dropped before jscontact-tools converts a vCard
+
+- Decision: `VCardToJSContact.convert` removes, case-insensitively, the `internet` value of the `TYPE` parameter of every `EMAIL` property before converting the card; the other types (`work`, `home`...) and parameters (`PREF`...) are kept, and the converter's validation stays enabled.
+- Decided by: vttranlina, [issue #1757](https://github.com/linagora/twake-calendar-side-service/issues/1757); applying it in `VCardToJSContact` (collected contacts included) rather than in `CommonContactEventConverter` only chosen by agent (PR for #1757), to be confirmed by vttranlina
+- Why: vCard 2.1 and 3.0 clients write `EMAIL;TYPE=internet`, a type vCard 4.0 dropped. jscontact-tools 2.1.0 refused such valid cards (`W09: TYPE parameter value ("internet") is not supported`), so their common contact notifications were never published, and a collected contact stored that way could not be read. Every email address being an internet one, the type carries no information JSContact could keep.
+- Scope: `twake/extension` `VCardToJSContact` (common contact events, collected contacts).
