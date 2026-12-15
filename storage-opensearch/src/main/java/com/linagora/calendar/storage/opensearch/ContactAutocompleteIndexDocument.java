@@ -27,20 +27,24 @@ import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocu
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record ContactAutocompleteIndexDocument(String domainId,
-                                              String collectionType,
-                                              String collectionId,
-                                              String contactId,
-                                              String displayName,
-                                              List<String> emails,
-                                              List<String> phones,
-                                              List<String> matrixIds) {
+                                               String collectionType,
+                                               String collectionId,
+                                               String contactId,
+                                               String displayName,
+                                               String firstname,
+                                               String surname,
+                                               List<String> emails,
+                                               List<String> phones,
+                                               List<String> matrixIds) {
     public static ContactAutocompleteIndexDocument from(ContactAutocompleteDocument document) {
         return new ContactAutocompleteIndexDocument(
             document.collection().domainId().value(),
-            document.collection().type().name(),
-            document.collection().id(),
+            document.collection().type(),
+            document.collection().collectionId(),
             document.contactId(),
             document.displayName().orElse(null),
+            document.firstname().orElse(null),
+            document.surname().orElse(null),
             document.emails().stream().map(MailAddress::asString).sorted().toList(),
             document.phones().stream().sorted().toList(),
             document.matrixIds().stream().sorted().toList());

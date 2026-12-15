@@ -185,7 +185,9 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
         ContactAutocompleteIndexDocument document = mapper.readValue(
             bucket.aggregations().get(CONTACT).topHits().hits().hits().getFirst().source().toJson().toString(),
             ContactAutocompleteIndexDocument.class);
-        return new ContactAutocompleteSuggestion(new MailAddress(bucket.key().get(EMAIL).stringValue()), Optional.ofNullable(document.displayName()));
+        return new ContactAutocompleteSuggestion(new MailAddress(bucket.key().get(EMAIL).stringValue()),
+            Optional.ofNullable(document.displayName()), Optional.ofNullable(document.firstname()),
+            Optional.ofNullable(document.surname()));
     }
 
     private Query searchQuery(ContactAutocompleteQuery query) {
@@ -214,8 +216,8 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
     private Query collectionQuery(ContactCollection collection) {
         return QueryBuilders.bool()
             .filter(term(ContactFields.DOMAIN_ID, collection.domainId().value()))
-            .filter(term(ContactFields.COLLECTION_TYPE, collection.type().name()))
-            .filter(term(ContactFields.COLLECTION_ID, collection.id()))
+            .filter(term(ContactFields.COLLECTION_TYPE, collection.type()))
+            .filter(term(ContactFields.COLLECTION_ID, collection.collectionId()))
             .build().toQuery();
     }
 
@@ -225,11 +227,11 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
 
     private static DocumentId documentId(ContactCollection collection, String contactId) {
         // Encode the tuple, rather than concatenate path segments which may contain separators.
-        String identity = String.join("\u0000", collection.domainId().value(), collection.type().name(), collection.id(), contactId);
+        String identity = String.join("\u0000", collection.domainId().value(), collection.type(), collection.collectionId(), contactId);
         return DocumentId.fromString(Hashing.sha256().hashString(identity, StandardCharsets.UTF_8).toString());
     }
 
     private static RoutingKey routingKey(ContactCollection collection) {
-        return RoutingKey.fromString(collection.domainId().value() + ":" + collection.type().name() + ":" + collection.id());
+        return RoutingKey.fromString(collection.domainId().value() + ":" + collection.type() + ":" + collection.collectionId());
     }
 }

@@ -30,6 +30,8 @@ import com.google.common.collect.ImmutableSet;
 public record ContactAutocompleteDocument(ContactCollection collection,
                                           String contactId,
                                           Optional<String> displayName,
+                                          Optional<String> firstname,
+                                          Optional<String> surname,
                                           Set<MailAddress> emails,
                                           Set<String> phones,
                                           Set<String> matrixIds) {
@@ -37,10 +39,19 @@ public record ContactAutocompleteDocument(ContactCollection collection,
         Preconditions.checkNotNull(collection, "collection must not be null");
         Preconditions.checkArgument(StringUtils.isNotBlank(contactId), "contactId must not be blank");
         Preconditions.checkNotNull(displayName, "displayName must not be null");
-        displayName = displayName.map(String::trim).filter(StringUtils::isNotEmpty);
-        emails = ImmutableSet.copyOf(emails);
+        Preconditions.checkNotNull(firstname, "firstname must not be null");
+        Preconditions.checkNotNull(surname, "surname must not be null");
+        displayName = displayName.map(String::trim).filter(StringUtils::isNotEmpty).map(ContactAutocompleteText::nfc);
+        firstname = firstname.map(ContactAutocompleteText::nfc);
+        surname = surname.map(ContactAutocompleteText::nfc);
+        emails = emails.stream().map(ContactAutocompleteText::nfc).collect(ImmutableSet.toImmutableSet());
         phones = clean(phones);
         matrixIds = clean(matrixIds);
+    }
+
+    public ContactAutocompleteDocument(ContactCollection collection, String contactId, Optional<String> displayName,
+                                       Set<MailAddress> emails, Set<String> phones, Set<String> matrixIds) {
+        this(collection, contactId, displayName, Optional.empty(), Optional.empty(), emails, phones, matrixIds);
     }
 
     private static Set<String> clean(Set<String> values) {

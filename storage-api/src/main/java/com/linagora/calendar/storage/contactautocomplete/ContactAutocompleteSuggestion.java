@@ -22,5 +22,8 @@ import java.util.Optional;
 
 import org.apache.james.core.MailAddress;
 
-public record ContactAutocompleteSuggestion(MailAddress email, Optional<String> displayName) {
+public record ContactAutocompleteSuggestion(MailAddress email,
+                                            Optional<String> displayName,
+                                            Optional<String> firstname,
+                                            Optional<String> surname) {
 }

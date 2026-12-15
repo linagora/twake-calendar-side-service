@@ -46,10 +46,11 @@ public class ContactAutocompleteIndexMappingFactory {
         String COLLECTION_ID = "collectionId";
         String CONTACT_ID = "contactId";
         String DISPLAY_NAME = "displayName";
+        String FIRSTNAME = "firstname";
+        String SURNAME = "surname";
         String EMAILS = "emails";
     }
 
-    // Lower case only, without ASCII folding, so that OpenSearch matches as ContactAutocompleteText does in memory.
     static final String LOWERCASE_NORMALIZER = "contact_autocomplete_lowercase";
 
     public IndexSettings indexSettings(ContactAutocompleteOpenSearchConfiguration configuration) {
@@ -66,22 +67,23 @@ public class ContactAutocompleteIndexMappingFactory {
             .build();
     }
 
-    // Name and emails are lower-cased keywords: a case-insensitive "contains" is a wildcard query on them,
-    // and the display name sorts case-insensitively.
     public TypeMapping createTypeMapping() {
         Property keyword = new Property(new KeywordProperty.Builder().build());
         Property lowerCasedKeyword = new Property(new KeywordProperty.Builder().normalizer(LOWERCASE_NORMALIZER).build());
 
         return new TypeMapping.Builder()
-            .properties(ImmutableMap.of(
-                ContactFields.DOMAIN_ID, keyword,
-                ContactFields.PHONES, keyword,
-                ContactFields.MATRIX_IDS, keyword,
-                ContactFields.COLLECTION_TYPE, keyword,
-                ContactFields.COLLECTION_ID, keyword,
-                ContactFields.CONTACT_ID, keyword,
-                ContactFields.DISPLAY_NAME, lowerCasedKeyword,
-                ContactFields.EMAILS, lowerCasedKeyword))
+            .properties(ImmutableMap.<String, Property>builder()
+                .put(ContactFields.DOMAIN_ID, keyword)
+                .put(ContactFields.PHONES, keyword)
+                .put(ContactFields.MATRIX_IDS, keyword)
+                .put(ContactFields.COLLECTION_TYPE, keyword)
+                .put(ContactFields.COLLECTION_ID, keyword)
+                .put(ContactFields.CONTACT_ID, keyword)
+                .put(ContactFields.DISPLAY_NAME, lowerCasedKeyword)
+                .put(ContactFields.FIRSTNAME, lowerCasedKeyword)
+                .put(ContactFields.SURNAME, lowerCasedKeyword)
+                .put(ContactFields.EMAILS, lowerCasedKeyword)
+                .build())
             .build();
     }
 

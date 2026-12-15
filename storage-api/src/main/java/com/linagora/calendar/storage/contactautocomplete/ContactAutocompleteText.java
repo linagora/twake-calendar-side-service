@@ -18,13 +18,35 @@
 
 package com.linagora.calendar.storage.contactautocomplete;
 
-/** Mirrors the code-point lowercase filter used by the OpenSearch keyword normalizer. */
+import java.text.Normalizer;
+
+import org.apache.commons.lang3.StringUtils;
+import org.apache.james.core.MailAddress;
+
+import com.github.fge.lambdas.Throwing;
+
 public final class ContactAutocompleteText {
+    public static String nfc(String text) {
+        return Normalizer.normalize(text, Normalizer.Form.NFC);
+    }
+
+    public static MailAddress nfc(MailAddress email) {
+        if (Normalizer.isNormalized(email.asString(), Normalizer.Form.NFC)) {
+            return email;
+        }
+        return Throwing.supplier(() -> new MailAddress(nfc(email.asString()))).get();
+    }
+
+    /** Mirrors the code-point lowercase filter used by the OpenSearch keyword normalizer. */
     public static String normalize(String text) {
-        return text.codePoints()
+        return nfc(text).codePoints()
             .map(Character::toLowerCase)
             .collect(StringBuilder::new, StringBuilder::appendCodePoint, StringBuilder::append)
             .toString();
+    }
+
+    public static String fold(String text) {
+        return StringUtils.stripAccents(normalize(text));
     }
 
     private ContactAutocompleteText() {

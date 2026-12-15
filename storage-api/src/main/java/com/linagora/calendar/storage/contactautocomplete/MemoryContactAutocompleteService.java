@@ -74,8 +74,8 @@ public class MemoryContactAutocompleteService implements ContactAutocompleteServ
             return query.collections().stream()
                 .flatMap(collection -> documents.row(collection).values().stream())
                 .sorted(Comparator.comparing((ContactAutocompleteDocument document) -> document.collection().domainId().value(), KEYWORD_ORDER)
-                    .thenComparing(document -> document.collection().type().name(), KEYWORD_ORDER)
-                    .thenComparing(document -> document.collection().id(), KEYWORD_ORDER)
+                    .thenComparing(document -> document.collection().type(), KEYWORD_ORDER)
+                    .thenComparing(document -> document.collection().collectionId(), KEYWORD_ORDER)
                     .thenComparing(ContactAutocompleteDocument::contactId, KEYWORD_ORDER))
                 .toList();
         }
@@ -91,7 +91,8 @@ public class MemoryContactAutocompleteService implements ContactAutocompleteServ
             .map(ContactAutocompleteText::normalize)
             .filter(email -> nameMatches || email.contains(text))
             .distinct()
-            .map(Throwing.function(email -> new ContactAutocompleteSuggestion(new MailAddress(email), document.displayName())))
+            .map(Throwing.function(email -> new ContactAutocompleteSuggestion(new MailAddress(email), document.displayName(),
+                document.firstname(), document.surname())))
             .toList();
     }
 }

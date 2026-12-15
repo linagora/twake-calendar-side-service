@@ -29,10 +29,10 @@ import org.apache.james.backends.opensearch.WriteAliasName;
 import com.google.common.base.Preconditions;
 
 public record ContactAutocompleteOpenSearchConfiguration(IndexName indexName,
-                                                   ReadAliasName readAliasName,
-                                                   WriteAliasName writeAliasName,
-                                                   int nbShards,
-                                                   int nbReplicas) {
+                                                         ReadAliasName readAliasName,
+                                                         WriteAliasName writeAliasName,
+                                                         int nbShards,
+                                                         int nbReplicas) {
 
     public static final IndexName DEFAULT_INDEX_NAME = new IndexName("contact-autocomplete");
     public static final ReadAliasName DEFAULT_READ_ALIAS_NAME = new ReadAliasName("contact-autocomplete-read");
@@ -41,13 +41,6 @@ public record ContactAutocompleteOpenSearchConfiguration(IndexName indexName,
     private static final String PROPERTY_INDEX_NAME = "opensearch.index.contact.autocomplete.name";
     private static final String PROPERTY_ALIAS_READ_NAME = "opensearch.alias.read.contact.autocomplete.name";
     private static final String PROPERTY_ALIAS_WRITE_NAME = "opensearch.alias.write.contact.autocomplete.name";
-
-    public static final ContactAutocompleteOpenSearchConfiguration DEFAULT = new ContactAutocompleteOpenSearchConfiguration(
-        DEFAULT_INDEX_NAME,
-        DEFAULT_READ_ALIAS_NAME,
-        DEFAULT_WRITE_ALIAS_NAME,
-        OpenSearchConfiguration.DEFAULT_NB_SHARDS,
-        OpenSearchConfiguration.DEFAULT_NB_REPLICA);
 
     public ContactAutocompleteOpenSearchConfiguration {
         Preconditions.checkArgument(indexName != null, "indexName must not be null");

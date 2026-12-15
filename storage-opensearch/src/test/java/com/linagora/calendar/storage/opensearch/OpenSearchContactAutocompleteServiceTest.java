@@ -43,6 +43,7 @@ import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocu
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteQuery;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteService;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteServiceContract;
+import com.linagora.calendar.storage.contactautocomplete.ContactCollection.AddressBookContactCollection;
 
 class OpenSearchContactAutocompleteServiceTest implements ContactAutocompleteServiceContract {
     // A single shard ensures isolation tests exercise collection filters rather than physical routing.
@@ -90,6 +91,7 @@ class OpenSearchContactAutocompleteServiceTest implements ContactAutocompleteSer
     @Test
     void shouldPersistTheProposedMappingAndReplaceOptionalIdentifiers() throws Exception {
         testee.index(new ContactAutocompleteDocument(PERSONAL, "carol.vcf", Optional.of("Carol"),
+            Optional.of("Carol"), Optional.of("Smith"),
             document(PERSONAL, "carol.vcf", "Carol", "carol@other.test").emails(),
             Set.of("+84901234567"), Set.of("@carol:example.com"))).block();
         SearchRequest request = new SearchRequest.Builder().index(CONFIGURATION.readAliasName().getValue()).build();
@@ -99,8 +101,12 @@ class OpenSearchContactAutocompleteServiceTest implements ContactAutocompleteSer
             assertThat(hits).hasSize(1);
             JsonNode source = hits.getFirst().source();
             assertThat(source.path("domainId").asText()).isEqualTo(DOMAIN.value());
-            assertThat(source.path("collectionType").asText()).isEqualTo("ADDRESS_BOOK");
-            assertThat(source.path("collectionId").asText()).isEqualTo(PERSONAL.id());
+            assertThat(source.path("collectionType").asText()).isEqualTo(AddressBookContactCollection.TYPE);
+            assertThat(source.path("collectionId").asText()).isEqualTo(PERSONAL.addressBookURL().asUri().toASCIIString());
+            assertThat(source.path("firstname").asText()).isEqualTo("Carol");
+            assertThat(source.path("surname").asText()).isEqualTo("Smith");
+            assertThat(source.has("fullName")).isFalse();
+            assertThat(source.path("displayName").asText()).isEqualTo("Carol");
             assertThat(source.path("phones").toString()).isEqualTo("[\"+84901234567\"]");
             assertThat(source.path("matrixIds").toString()).isEqualTo("[\"@carol:example.com\"]");
         });
@@ -111,6 +117,9 @@ class OpenSearchContactAutocompleteServiceTest implements ContactAutocompleteSer
             var hits = client.search(request).block().hits().hits();
             assertThat(hits).hasSize(1);
             JsonNode source = hits.getFirst().source();
+            assertThat(source.has("firstname")).isFalse();
+            assertThat(source.has("surname")).isFalse();
+            assertThat(source.has("fullName")).isFalse();
             assertThat(source.path("phones").isEmpty()).isTrue();
             assertThat(source.path("matrixIds").isEmpty()).isTrue();
         });

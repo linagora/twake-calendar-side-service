@@ -18,25 +18,36 @@
 
 package com.linagora.calendar.storage.contactautocomplete;
 
-import org.apache.commons.lang3.StringUtils;
-
 import com.google.common.base.Preconditions;
 import com.linagora.calendar.storage.AddressBookURL;
 import com.linagora.calendar.storage.OpenPaaSId;
 
-/** A collection in the domain owning its data, independently of the contact's email domain. */
-public record ContactCollection(OpenPaaSId domainId, Type type, String id) {
-    public enum Type {
-        ADDRESS_BOOK
-    }
+/** A contact source belonging to a domain, independently of its contacts' email domains. */
+public interface ContactCollection {
 
-    public ContactCollection {
-        Preconditions.checkNotNull(domainId, "domainId must not be null");
-        Preconditions.checkNotNull(type, "type must not be null");
-        Preconditions.checkArgument(StringUtils.isNotBlank(id), "collectionId must not be blank");
-    }
+    OpenPaaSId domainId();
 
-    public static ContactCollection addressBook(OpenPaaSId domainId, AddressBookURL addressBook) {
-        return new ContactCollection(domainId, Type.ADDRESS_BOOK, addressBook.asUri().toASCIIString());
+    String type();
+
+    String collectionId();
+
+    record AddressBookContactCollection(OpenPaaSId domainId,
+                                        AddressBookURL addressBookURL) implements ContactCollection {
+        public static final String TYPE = "ADDRESS_BOOK";
+
+        public AddressBookContactCollection {
+            Preconditions.checkNotNull(domainId, "domainId must not be null");
+            Preconditions.checkNotNull(addressBookURL, "addressBookURL must not be null");
+        }
+
+        @Override
+        public String type() {
+            return TYPE;
+        }
+
+        @Override
+        public String collectionId() {
+            return addressBookURL.asUri().toASCIIString();
+        }
     }
 }
