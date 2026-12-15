@@ -88,6 +88,9 @@ public class MemoryStorageModule extends AbstractModule {
         bind(MemoryTeamCalendarRepository.class).in(Scopes.SINGLETON);
         bind(TeamCalendarRepository.class).to(MemoryTeamCalendarRepository.class);
 
+        bind(MemoryTeamAddressBookRepository.class).in(Scopes.SINGLETON);
+        bind(TeamAddressBookRepository.class).to(MemoryTeamAddressBookRepository.class);
+
         bind(MemoryBookingLinkDAO.class).in(Scopes.SINGLETON);
 
         bind(MemoryEventTokenDAO.class).in(Scopes.SINGLETON);
