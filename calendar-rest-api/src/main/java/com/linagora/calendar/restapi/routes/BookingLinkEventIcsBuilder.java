@@ -26,11 +26,13 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Stream;
 
 import jakarta.inject.Inject;
 
 import org.apache.commons.lang3.StringUtils;
+import org.apache.james.core.MailAddress;
 
 import com.google.common.base.Joiner;
 import com.google.common.collect.ImmutableList;
@@ -140,13 +142,28 @@ public class BookingLinkEventIcsBuilder {
                                    BookingLinkPublicId bookingLinkPublicId,
                                    boolean autoAccept,
                                    BookingEventOptions options) {
+        return build(request, organizer, extraAttendees, eventDuration, bookingLinkPublicId, autoAccept, options, email -> PartStat.ACCEPTED);
+    }
+
+    /**
+     * @param bookerPartStat the participation status written for the creator and for each additional attendee of the
+     *                       request: nothing proves the booker owns these addresses, see {@link AnonymousAttendeePartStat}
+     */
+    public Mono<BuildResult> build(BookingRequest request,
+                                   BookingAttendee organizer,
+                                   List<BookingAttendee> extraAttendees,
+                                   Duration eventDuration,
+                                   BookingLinkPublicId bookingLinkPublicId,
+                                   boolean autoAccept,
+                                   BookingEventOptions options,
+                                   Function<MailAddress, PartStat> bookerPartStat) {
         Uid eventUid = uidGenerator.generateUid();
 
         return meetingLink(request, organizer)
             .map(maybeMeetingLink -> new BuildResult(eventUid, new Calendar()
                 .withDefaults()
                 .withProdId(PROD_ID)
-                .withComponent(buildEvent(request, organizer, extraAttendees, eventUid, eventDuration, maybeMeetingLink, bookingLinkPublicId, autoAccept, options))
+                .withComponent(buildEvent(request, organizer, extraAttendees, eventUid, eventDuration, maybeMeetingLink, bookingLinkPublicId, autoAccept, options, bookerPartStat))
                 .getFluentTarget(), maybeMeetingLink));
     }
 
@@ -165,7 +182,8 @@ public class BookingLinkEventIcsBuilder {
                               Optional<URL> maybeMeetingLink,
                               BookingLinkPublicId bookingLinkPublicId,
                               boolean autoAccept,
-                              BookingEventOptions options) {
+                              BookingEventOptions options,
+                              Function<MailAddress, PartStat> bookerPartStat) {
         Transp transp = new Transp(options.transparency().map(EventTransparency::value).orElse(Transp.VALUE_OPAQUE));
         Clazz clazz = new Clazz(options.visibility().map(EventVisibility::value).orElse(Clazz.VALUE_PUBLIC));
 
@@ -181,9 +199,9 @@ public class BookingLinkEventIcsBuilder {
             .add(new DtStart<>(request.slotStartUtc()))
             .add(new net.fortuna.ical4j.model.property.Duration(eventDuration))
             .addAll(buildOrganizer(organizer, autoAccept))
-            .add(buildAttendee(request.creator()))
+            .add(buildAttendee(request.creator(), bookerPartStat.apply(request.creator().email())))
             .addAll(request.additionalAttendees().stream()
-                .map(this::buildAttendee)
+                .map(attendee -> buildAttendee(attendee, bookerPartStat.apply(attendee.email())))
                 .toList())
             .addAll(newExtraAttendees.stream()
                 .map(this::buildExtraAttendee)
@@ -285,10 +303,6 @@ public class BookingLinkEventIcsBuilder {
         return extraAttendees.stream()
             .filter(extraAttendee -> !alreadyInvited.contains(extraAttendee.email().asString()))
             .toList();
-    }
-
-    private Attendee buildAttendee(BookingAttendee attendee) {
-        return buildAttendee(attendee, PartStat.ACCEPTED);
     }
 
     /**

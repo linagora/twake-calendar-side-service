@@ -21,6 +21,7 @@ package com.linagora.calendar.restapi.routes;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import jakarta.inject.Inject;
 import jakarta.mail.internet.AddressException;
@@ -48,6 +49,8 @@ import com.linagora.calendar.storage.OpenPaaSUserDAO;
 import com.linagora.calendar.storage.booking.BookingLink;
 import com.linagora.calendar.storage.booking.BookingLinkPublicId;
 
+import net.fortuna.ical4j.model.parameter.PartStat;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 public class BookingLinkReservationService {
@@ -61,6 +64,7 @@ public class BookingLinkReservationService {
     private final BookingLinkRequestAcknowledgementNotifier bookingLinkRequestAcknowledgementNotifier;
     private final BookingLinkExtraAttendeeResolver extraAttendeeResolver;
     private final BookingLinkResourceResolver resourceResolver;
+    private final AnonymousAttendeePartStat anonymousAttendeePartStat;
 
     @Inject
     public BookingLinkReservationService(Clock clock,
@@ -71,12 +75,14 @@ public class BookingLinkReservationService {
                                          PublicAgendaProposalNotifier publicAgendaProposalNotifier,
                                          BookingLinkRequestAcknowledgementNotifier bookingLinkRequestAcknowledgementNotifier,
                                          BookingLinkExtraAttendeeResolver extraAttendeeResolver,
-                                         BookingLinkResourceResolver resourceResolver) {
+                                         BookingLinkResourceResolver resourceResolver,
+                                         AnonymousAttendeePartStat anonymousAttendeePartStat) {
         this.calDavClient = calDavClient;
         this.bookingLinkSlotsService = bookingLinkSlotsService;
         this.openPaaSUserDAO = openPaaSUserDAO;
         this.extraAttendeeResolver = extraAttendeeResolver;
         this.resourceResolver = resourceResolver;
+        this.anonymousAttendeePartStat = anonymousAttendeePartStat;
         this.publicAgendaProposalNotifier = publicAgendaProposalNotifier;
         this.bookingLinkRequestAcknowledgementNotifier = bookingLinkRequestAcknowledgementNotifier;
         this.bookingLinkEventIcsBuilder = new BookingLinkEventIcsBuilder(clock, meetingLinkGenerator);
@@ -112,14 +118,16 @@ public class BookingLinkReservationService {
     }
 
     private Mono<BookedEvent> createBooking(BookingLink bookingLink, BookingRequest request) {
-        return Mono.zip(openPaaSUserDAO.retrieve(bookingLink.username()), resolveExtraAttendees(bookingLink), resolveResources(bookingLink))
+        return Mono.zip(openPaaSUserDAO.retrieve(bookingLink.username()), resolveExtraAttendees(bookingLink), resolveResources(bookingLink),
+                resolveBookerPartStats(request))
             .flatMap(tuple -> {
                 OpenPaaSUser organizer = tuple.getT1();
                 BookingEventOptions options = new BookingEventOptions(bookingLink.location(),
                     bookingLink.visibility(), bookingLink.transparency(), tuple.getT3(), bookingLink.alarm());
                 return bookingLinkEventIcsBuilder.build(request,
                         BookingAttendee.from(organizer.fullName(), organizer.username().asString()), tuple.getT2(),
-                        bookingLink.duration(), bookingLink.publicId(), bookingLink.autoAccept(), options)
+                        bookingLink.duration(), bookingLink.publicId(), bookingLink.autoAccept(), options,
+                        email -> tuple.getT4().getOrDefault(email, PartStat.NEEDS_ACTION))
                     .flatMap(eventIcsResult -> {
                         BookedEvent bookedEvent = new BookedEvent(
                             bookingLink.publicId().value(),
@@ -133,6 +141,18 @@ public class BookingLinkReservationService {
                             .thenReturn(bookedEvent);
                     });
             });
+    }
+
+    /**
+     * The booker is anonymous: the creator and the additional attendees are accepted only when their address is
+     * not of a hosted domain (see {@link AnonymousAttendeePartStat}).
+     */
+    private Mono<Map<MailAddress, PartStat>> resolveBookerPartStats(BookingRequest request) {
+        return Flux.concat(Flux.just(request.creator()), Flux.fromIterable(request.additionalAttendees()))
+            .map(BookingAttendee::email)
+            .flatMap(email -> anonymousAttendeePartStat.grantable(email, PartStat.ACCEPTED)
+                .map(partStat -> Map.entry(email, partStat)))
+            .collectMap(Map.Entry::getKey, Map.Entry::getValue);
     }
 
     private Mono<List<BookingAttendee>> resolveExtraAttendees(BookingLink bookingLink) {

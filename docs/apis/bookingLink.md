@@ -527,6 +527,11 @@ Create a booking on a selected slot for a public booking link.
 | `visioLink` | no | Whether to generate a visio link (default: `false`) |
 | `notes` | no | Notes, max 2000 chars |
 
+The creator and the additional attendees are written as attendees with `PARTSTAT=ACCEPTED`, except an address whose
+domain is hosted by the platform (a user or a resource): nothing proves the booker owns it, so it is written with
+`PARTSTAT=NEEDS-ACTION`. Once the organizer accepts the booking, the event reaches its calendar as needing an answer,
+which its owner gives from their calendar: the booking confirmation mail they receive carries no answer links.
+
 **Sample request**
 
 ```

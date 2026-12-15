@@ -1900,6 +1900,100 @@ class BookingLinkReservationRouteTest {
     }
 
     @Test
+    void shouldAddAnAdditionalAttendeeOfAHostedDomainAsNeedingAction(TwakeCalendarGuiceServer server) {
+        OpenPaaSUser localUser = addLocalUser(server);
+        BookingLink inserted = insertActiveBookingLink(server);
+
+        book(inserted, "creator@example.com", localUser.username().asString());
+
+        String unfoldedCalendar = exportCalendar(openPaaSUser).replace("\r\n ", "");
+        assertSoftly(softly -> {
+            softly.assertThat(attendeeLines(unfoldedCalendar, localUser.username().asString()))
+                .describedAs("nothing proves the booker owns a hosted address: its owner has to answer")
+                .singleElement()
+                .asString()
+                .contains("PARTSTAT=NEEDS-ACTION");
+            softly.assertThat(attendeeLines(unfoldedCalendar, "creator@example.com"))
+                .describedAs("an external booker keeps registering as accepted")
+                .singleElement()
+                .asString()
+                .contains("PARTSTAT=ACCEPTED");
+        });
+    }
+
+    @Test
+    void shouldAddACreatorOfAHostedDomainAsNeedingAction(TwakeCalendarGuiceServer server) {
+        OpenPaaSUser localUser = addLocalUser(server);
+        BookingLink inserted = insertActiveBookingLink(server);
+
+        book(inserted, localUser.username().asString(), "vana@example.com");
+
+        String unfoldedCalendar = exportCalendar(openPaaSUser).replace("\r\n ", "");
+        assertSoftly(softly -> {
+            softly.assertThat(attendeeLines(unfoldedCalendar, localUser.username().asString()))
+                .singleElement()
+                .asString()
+                .contains("PARTSTAT=NEEDS-ACTION");
+            softly.assertThat(attendeeLines(unfoldedCalendar, "vana@example.com"))
+                .singleElement()
+                .asString()
+                .contains("PARTSTAT=ACCEPTED");
+        });
+    }
+
+    @Test
+    void anAdditionalAttendeeOfAHostedDomainShouldStillNeedActionOnceTheOwnerAcceptsTheBooking(TwakeCalendarGuiceServer server) {
+        OpenPaaSUser localUser = addLocalUser(server);
+        BookingLink inserted = insertActiveBookingLink(server);
+
+        book(inserted, "creator@example.com", localUser.username().asString());
+
+        String acceptLink = extractParticipationActionLinks(getHtml(
+            messageForRecipient(awaitBookingEmails(), openPaaSUser.username().asString()))).getFirst();
+        given().when().get(toParticipationEndpoint(acceptLink))
+            .then().statusCode(HttpStatus.SC_OK);
+
+        CALMLY_AWAIT
+            .atMost(Duration.ofSeconds(10))
+            .untilAsserted(() -> assertThat(attendeeLines(exportCalendar(localUser).replace("\r\n ", ""), localUser.username().asString()))
+                .describedAs("the invited local user receives the event as an invitation to answer")
+                .singleElement()
+                .asString()
+                .contains("PARTSTAT=NEEDS-ACTION"));
+    }
+
+    private OpenPaaSUser addLocalUser(TwakeCalendarGuiceServer server) {
+        CalendarDataProbe calendarDataProbe = server.getProbe(CalendarDataProbe.class);
+        Username username = Username.fromLocalPartWithDomain("local-" + UUID.randomUUID(), Domain.of("open-paas.org"));
+        calendarDataProbe.addUser(username, PASSWORD, "Local", "User");
+        return calendarDataProbe.getUser(username);
+    }
+
+    private void book(BookingLink bookingLink, String creatorEmail, String additionalAttendeeEmail) {
+        given()
+            .auth().none()
+            .pathParam("bookingLinkPublicId", bookingLink.publicId().value())
+            .body("""
+                {
+                  "startUtc": "2036-01-26T09:00:00Z",
+                  "creator": { "email": "%s" },
+                  "additional_attendees": [ { "email": "%s" } ],
+                  "eventTitle": "booked with a hosted address"
+                }
+                """.formatted(creatorEmail, additionalAttendeeEmail))
+        .when()
+            .post("/api/booking-links/{bookingLinkPublicId}/book")
+        .then()
+            .statusCode(HttpStatus.SC_CREATED);
+    }
+
+    private List<String> attendeeLines(String unfoldedCalendar, String email) {
+        return unfoldedCalendar.lines()
+            .filter(line -> line.startsWith("ATTENDEE;") && line.toLowerCase().endsWith(":mailto:" + email.toLowerCase()))
+            .toList();
+    }
+
+    @Test
     void bookingShouldCarryLocationVisibilityTransparencyResourceAndAlarmOntoEvent(TwakeCalendarGuiceServer server) {
         Resource resource = server.getProbe(ResourceProbe.class).save(openPaaSUser, "Projector", "projector");
         BookingLinkInsertRequest insertRequest = BookingLinkInsertRequest.builder()
