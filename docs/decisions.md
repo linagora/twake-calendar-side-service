@@ -576,3 +576,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: vttranlina, [issue #1757](https://github.com/linagora/twake-calendar-side-service/issues/1757) (the `internet` EMAIL type); the extension to the other legacy values of EMAIL, TEL and ADR by agent (PR for #1757), to be confirmed by chibenwa
 - Why: jscontact-tools validates every card against vCard 4.0 and refused the whole contact (`W09`) for `EMAIL;TYPE=internet`, written by many vCard 3.0 clients, so its common contact event was never published. These values carry nothing JSContact keeps (`internet` is the default kind of an address), and the other legacy values of the same properties failed the same way.
 - Scope: `twake/extension` `VCardToJSContact`, `VCardLegacyTypes`.
+
+## 2026-12-15, [Infra] GitHub Actions are pinned to a full commit SHA
+
+- Decision: every `uses:` of a GitHub workflow names a full 40-character commit SHA, followed by the release it is as a comment (`# v7.0.11`), for GitHub's own actions as well as third-party ones. The pins are moved by hand, by a commit updating the SHA and the comment together; no Dependabot for now.
+- Decided by: Benoit Tellier (maintainer), on a semgrep finding (`github-actions-mutable-action-tag`) of the twake-qa security review (2026-12-15); pinning `actions/checkout` too and leaving out Dependabot chosen by agent, to be confirmed by chibenwa
+- Why: `update-tmail-submodule.yml` ran `peter-evans/create-pull-request@v7` with a `contents: write` and `pull-requests: write` token; whoever controls that repository can move the tag to code that pushes to this repository. A SHA cannot be moved. With a single workflow, Dependabot would bring more pull requests than the pins it saves.
+- Scope: `.github/workflows/update-tmail-submodule.yml` (`actions/checkout` v4.4.0, `peter-evans/create-pull-request` v7.0.11, the commits `v4` and `v7` pointed to). The Jenkinsfile uses no GitHub action.
