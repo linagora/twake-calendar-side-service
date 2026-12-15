@@ -107,6 +107,7 @@ public class EventParseUtils {
         EVENT_FOOTER_SEPARATOR,
         LEGACY_EVENT_FOOTER_SEPARATOR);
 
+    private static final java.time.Period ONE_DAY = java.time.Period.ofDays(1);
     private static final boolean GET_RESOURCE = true;
     private static final boolean GET_ATTENDEE = false;
 
@@ -612,6 +613,8 @@ public class EventParseUtils {
     /**
      * ical4j starts its expansion at the start of the period minus the span of the event, to find the occurrences
      * overlapping the period. The span of an event ending before it starts moves that start past the occurrence.
+     * ical4j keeps an occurrence ending strictly after the start of the period: an extra day keeps the occurrence starting
+     * on the first day of the period, whose end is the start of the period moved back by the span.
      */
     @SuppressWarnings({"rawtypes", "unchecked"})
     private static Period withSpanLookBack(VEvent master, Period period) {
@@ -624,7 +627,7 @@ public class EventParseUtils {
         if (!negative) {
             return period;
         }
-        return new Period(period.getStart().plus(span), period.getEnd());
+        return new Period(period.getStart().plus(span).minus(ONE_DAY), period.getEnd());
     }
 
     @SuppressWarnings("unchecked")
