@@ -28,6 +28,8 @@ import java.util.Set;
 import java.util.stream.IntStream;
 
 import org.apache.james.core.MailAddress;
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -38,13 +40,29 @@ import com.google.common.collect.ImmutableSet;
 import com.linagora.calendar.storage.AddressBookURL;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection.AddressBookContactCollection;
+import com.linagora.tmail.james.jmap.contact.EmailAddressContactSearchEngine;
+import com.linagora.tmail.james.jmap.contact.EmailAddressContactSearchEngineContract;
 
-public abstract class ContactAutocompleteServiceContract {
+/** Extends the published TMail contract with collection, vCard and native service behavior. */
+public abstract class ContactAutocompleteServiceContract implements EmailAddressContactSearchEngineContract {
     protected static final OpenPaaSId DOMAIN = new OpenPaaSId("domain-one");
     protected static final AddressBookContactCollection PERSONAL = new AddressBookContactCollection(DOMAIN, new AddressBookURL(new OpenPaaSId("alice"), "contacts"));
     protected static final AddressBookContactCollection SHARED = new AddressBookContactCollection(DOMAIN, new AddressBookURL(new OpenPaaSId("bob"), "contacts"));
 
     protected abstract ContactAutocompleteService service();
+
+    protected abstract TmailContactAutocompleteAdapter adapter();
+
+    @Override
+    public EmailAddressContactSearchEngine testee() {
+        return adapter();
+    }
+
+    @Test
+    @Override
+    @Disabled("ISSUE-1719: retain independent address-book copies and deduplicate at read time")
+    public void givenDomainContactXExistedThenAutoCompleteShouldNotIndexDuplicatedUserContactXAtIndexTime() {
+    }
 
     @ParameterizedTest
     @ValueSource(strings = {"carol", "CAROL", "  carol  "})
@@ -662,5 +680,12 @@ public abstract class ContactAutocompleteServiceContract {
 
     protected void index(ContactCollection collection, String contactId, String displayName, String... emails) {
         service().index(document(collection, contactId, displayName, emails)).block();
+    }
+
+    @Nested
+    public class AddressBookId extends EmailAddressContactSearchEngineContract.AddressBookId {
+        public AddressBookId() {
+            ContactAutocompleteServiceContract.this.super();
+        }
     }
 }

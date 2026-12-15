@@ -35,6 +35,13 @@
             <version>${project.version}</version>
         </dependency>
         <dependency>
+            <groupId>com.linagora.tmail</groupId>
+            <artifactId>jmap-extensions-api</artifactId>
+            <version>${project.version}</version>
+            <type>test-jar</type>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>${project.groupId}</groupId>
             <artifactId>calendar-storage-api</artifactId>
         </dependency>

@@ -36,6 +36,8 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.opensearch.client.opensearch._types.Refresh;
+import org.opensearch.client.opensearch._types.query_dsl.Query;
+import org.opensearch.client.opensearch._types.query_dsl.QueryBuilders;
 import org.opensearch.client.opensearch.core.IndexRequest;
 import org.opensearch.client.opensearch.core.SearchRequest;
 
@@ -45,8 +47,14 @@ import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocu
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteQuery;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteService;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteServiceContract;
+import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteText;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection.AddressBookContactCollection;
+import com.linagora.calendar.storage.contactautocomplete.TmailContactAutocompleteAdapter;
+import com.linagora.calendar.storage.opensearch.ContactAutocompleteIndexMappingFactory.ContactFields;
 import com.linagora.tmail.james.jmap.OpenSearchContactConfiguration;
+import com.linagora.tmail.james.jmap.contact.MatchAllQuery;
+import com.linagora.tmail.james.jmap.contact.MatchQuery;
+import com.linagora.tmail.james.jmap.contact.QueryType;
 
 class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServiceContract {
     // A single shard ensures isolation tests exercise collection filters rather than physical routing.
@@ -61,6 +69,7 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
 
     private ReactorOpenSearchClient client;
     private ContactAutocompleteService service;
+    private TmailContactAutocompleteAdapter adapter;
 
     @BeforeEach
     void setUp() {
@@ -68,11 +77,36 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
         new ContactAutocompleteIndexMappingFactory.IndexCreator(CONFIGURATION,
             OpenSearchConfiguration.DEFAULT_CONFIGURATION, OpenSearchContactConfiguration.DEFAULT_CONFIGURATION, client).createIndexMapping();
         service = new OpenSearchContactAutocompleteService(client, CONFIGURATION);
+        adapter = new TmailContactAutocompleteAdapter(service);
     }
 
     @Override
     protected ContactAutocompleteService service() {
         return service;
+    }
+
+    @Override
+    protected TmailContactAutocompleteAdapter adapter() {
+        return adapter;
+    }
+
+    @Override
+    public void awaitDocumentsIndexed(QueryType query, long documentCount) {
+        assertThat(query).isInstanceOfAny(MatchAllQuery.class, MatchQuery.class);
+        Query indexQuery = query instanceof MatchQuery match
+            ? QueryBuilders.bool()
+                .filter(QueryBuilders.term().field(ContactFields.IDENTIFIER_TYPE).value(value -> value.stringValue("EMAIL")).build().toQuery())
+                .filter(QueryBuilders.term().field(match.field().equals("email") ? ContactFields.IDENTIFIER_VALUE : match.field())
+                    .value(value -> value.stringValue(ContactAutocompleteText.normalize(match.value()))).build().toQuery())
+                .build().toQuery()
+            : QueryBuilders.matchAll().build().toQuery();
+        SearchRequest request = new SearchRequest.Builder()
+            .index(CONFIGURATION.readAliasName().getValue())
+            .size(0)
+            .query(indexQuery)
+            .build();
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(client.search(request).block().hits().total().value())
+            .isEqualTo(documentCount));
     }
 
     @Test
