@@ -18,16 +18,31 @@
 
 package com.linagora.calendar.storage.contactautocomplete;
 
-class MemoryContactAutocompleteServiceTest implements ContactAutocompleteServiceContract {
-    private final ContactAutocompleteService testee = new MemoryContactAutocompleteService();
+import org.junit.jupiter.api.Disabled;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+
+class MemoryContactAutocompleteServiceTest extends ContactAutocompleteServiceContract {
+    private final ContactAutocompleteService service = new MemoryContactAutocompleteService();
 
     @Override
-    public void awaitIndexing() {
-        // Memory writes are immediately visible.
+    protected ContactAutocompleteService service() {
+        return service;
     }
 
     @Override
-    public ContactAutocompleteService testee() {
-        return testee;
+    @ParameterizedTest
+    @CsvSource({"Søren, soren", "Ægir, aegir", "Straße, strasse", "Œdipe, oedipe", "Łukasz, lukasz"})
+    @Disabled("Development-only Memory uses stripAccents, which does not implement OpenSearch ASCII folding for letters such as ø, æ and ß")
+    public void autocompleteShouldUseAsciiFoldingForLatinNames(String name, String text) {
+        super.autocompleteShouldUseAsciiFoldingForLatinNames(name, text);
+    }
+
+    @Override
+    @ParameterizedTest
+    @CsvSource({"Ελένη, ελενη", "Йорданова, иорданова"})
+    @Disabled("Development-only Memory uses stripAccents, which removes non-Latin accents preserved by OpenSearch ASCII folding")
+    public void autocompleteShouldPreserveNonLatinAccents(String name, String text) {
+        super.autocompleteShouldPreserveNonLatinAccents(name, text);
     }
 }

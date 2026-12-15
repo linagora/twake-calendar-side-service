@@ -21,10 +21,10 @@ package com.linagora.calendar.storage.contactautocomplete;
 import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 import org.apache.james.core.MailAddress;
 
-import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.HashBasedTable;
 import com.google.common.collect.Table;
 import com.google.common.collect.Tables;
@@ -41,7 +41,7 @@ public class MemoryContactAutocompleteService implements ContactAutocompleteServ
     private static final Comparator<ContactAutocompleteSuggestion> SUGGESTION_ORDER = Comparator
         .comparing((ContactAutocompleteSuggestion suggestion) -> suggestion.displayName()
                 .map(ContactAutocompleteText::normalize).orElse(null), Comparator.nullsLast(KEYWORD_ORDER))
-        .thenComparing(suggestion -> suggestion.email().asString(), KEYWORD_ORDER);
+        .thenComparing(suggestion -> ContactAutocompleteText.normalize(suggestion.email().asString()), KEYWORD_ORDER);
 
     private final Table<ContactCollection, String, ContactAutocompleteDocument> documents = Tables.synchronizedTable(HashBasedTable.create());
 
@@ -61,12 +61,36 @@ public class MemoryContactAutocompleteService implements ContactAutocompleteServ
     }
 
     @Override
+    public Flux<ContactAutocompleteDocument> list(ContactCollection collection) {
+        return Flux.defer(() -> {
+            synchronized (documents) {
+                return Flux.fromIterable(List.copyOf(documents.row(collection).values()));
+            }
+        });
+    }
+
+    @Override
+    public Mono<ContactAutocompleteDocument> get(ContactCollection collection, String contactId) {
+        return Mono.fromSupplier(() -> documents.get(collection, contactId));
+    }
+
+    @Override
+    public Flux<ContactAutocompleteDocument> findByEmail(ContactCollection collection, MailAddress email) {
+        String normalizedEmail = ContactAutocompleteText.normalize(email.asString());
+        return list(collection)
+            .filter(document -> document.emails().stream()
+                .map(address -> ContactAutocompleteText.normalize(address.asString()))
+                .anyMatch(normalizedEmail::equals));
+    }
+
+    @Override
     public Flux<ContactAutocompleteSuggestion> autocomplete(ContactAutocompleteQuery query) {
         return Flux.defer(() -> Flux.fromIterable(snapshot(query))
             .concatMapIterable(document -> suggestions(document, query.normalizedText()))
             .sort(SUGGESTION_ORDER)
-            .distinct(ContactAutocompleteSuggestion::email)
-            .take(query.limit()));
+            .take(query.limit())
+            .distinct(suggestion -> Map.entry(ContactAutocompleteText.normalize(suggestion.email().asString()),
+                suggestion.displayName().map(ContactAutocompleteText::normalize))));
     }
 
     private List<ContactAutocompleteDocument> snapshot(ContactAutocompleteQuery query) {
@@ -83,16 +107,13 @@ public class MemoryContactAutocompleteService implements ContactAutocompleteServ
 
     private List<ContactAutocompleteSuggestion> suggestions(ContactAutocompleteDocument document, String text) {
         boolean nameMatches = document.displayName()
-            .map(ContactAutocompleteText::normalize)
-            .filter(name -> name.contains(text))
+            .filter(name -> ContactAutocompleteText.normalize(name).contains(text)
+                || ContactAutocompleteText.fold(name).contains(ContactAutocompleteText.fold(text)))
             .isPresent();
         return document.emails().stream()
-            .map(MailAddress::asString)
-            .map(ContactAutocompleteText::normalize)
-            .filter(email -> nameMatches || email.contains(text))
-            .distinct()
-            .map(Throwing.function(email -> new ContactAutocompleteSuggestion(new MailAddress(email), document.displayName(),
-                document.firstname(), document.surname())))
+            .filter(email -> nameMatches || ContactAutocompleteText.normalize(email.asString()).contains(text))
+            .sorted(Comparator.comparing(MailAddress::asString))
+            .map(email -> new ContactAutocompleteSuggestion(email, document.displayName(), document.firstname(), document.surname()))
             .toList();
     }
 }

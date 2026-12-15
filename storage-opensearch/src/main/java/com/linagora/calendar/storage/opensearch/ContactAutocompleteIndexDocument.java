@@ -18,12 +18,22 @@
 
 package com.linagora.calendar.storage.opensearch;
 
+import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
 
 import org.apache.james.core.MailAddress;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.github.fge.lambdas.Throwing;
+import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Streams;
+import com.linagora.calendar.storage.AddressBookURL;
+import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocument;
+import com.linagora.calendar.storage.contactautocomplete.ContactCollection;
+import com.linagora.calendar.storage.contactautocomplete.ContactCollection.AddressBookContactCollection;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record ContactAutocompleteIndexDocument(String domainId,
@@ -33,10 +43,24 @@ public record ContactAutocompleteIndexDocument(String domainId,
                                                String displayName,
                                                String firstname,
                                                String surname,
-                                               List<String> emails,
-                                               List<String> phones,
-                                               List<String> matrixIds) {
-    public static ContactAutocompleteIndexDocument from(ContactAutocompleteDocument document) {
+                                               IdentifierType identifierType,
+                                               String identifierValue) {
+    public enum IdentifierType {
+        EMAIL, PHONE, MATRIX
+    }
+
+    public static List<ContactAutocompleteIndexDocument> from(ContactAutocompleteDocument document) {
+        List<ContactAutocompleteIndexDocument> identifiers = Streams.concat(
+                document.emails().stream().map(MailAddress::asString)
+                    .map(email -> from(document, IdentifierType.EMAIL, email)),
+                document.phones().stream().map(phone -> from(document, IdentifierType.PHONE, phone)),
+                document.matrixIds().stream().map(matrixId -> from(document, IdentifierType.MATRIX, matrixId)))
+            .toList();
+        // Preserve contacts without identifiers for list/get; they never produce autocomplete suggestions.
+        return identifiers.isEmpty() ? List.of(from(document, null, null)) : identifiers;
+    }
+
+    private static ContactAutocompleteIndexDocument from(ContactAutocompleteDocument document, IdentifierType identifierType, String identifierValue) {
         return new ContactAutocompleteIndexDocument(
             document.collection().domainId().value(),
             document.collection().type(),
@@ -45,8 +69,42 @@ public record ContactAutocompleteIndexDocument(String domainId,
             document.displayName().orElse(null),
             document.firstname().orElse(null),
             document.surname().orElse(null),
-            document.emails().stream().map(MailAddress::asString).sorted().toList(),
-            document.phones().stream().sorted().toList(),
-            document.matrixIds().stream().sorted().toList());
+            identifierType,
+            identifierValue);
+    }
+
+    private ContactCollection toCollection() {
+        return switch (collectionType) {
+            case AddressBookContactCollection.TYPE -> new AddressBookContactCollection(
+                new OpenPaaSId(domainId),
+                AddressBookURL.parse(collectionId));
+            default -> throw new IllegalArgumentException("Unsupported contact collection type: " + collectionType);
+        };
+    }
+
+    public static ContactAutocompleteDocument merge(Collection<ContactAutocompleteIndexDocument> identifiers) {
+        ContactAutocompleteIndexDocument metadata = identifiers.iterator().next();
+        Set<MailAddress> emails = identifiersOfType(identifiers, IdentifierType.EMAIL).stream()
+            .map(Throwing.function(MailAddress::new))
+            .collect(ImmutableSet.toImmutableSet());
+        Set<String> phones = identifiersOfType(identifiers, IdentifierType.PHONE);
+        Set<String> matrixIds = identifiersOfType(identifiers, IdentifierType.MATRIX);
+
+        return new ContactAutocompleteDocument(
+            metadata.toCollection(),
+            metadata.contactId(),
+            Optional.ofNullable(metadata.displayName()),
+            Optional.ofNullable(metadata.firstname()),
+            Optional.ofNullable(metadata.surname()),
+            emails,
+            phones,
+            matrixIds);
+    }
+
+    private static Set<String> identifiersOfType(Collection<ContactAutocompleteIndexDocument> identifiers, IdentifierType type) {
+        return identifiers.stream()
+            .filter(identifier -> identifier.identifierType() == type)
+            .map(ContactAutocompleteIndexDocument::identifierValue)
+            .collect(ImmutableSet.toImmutableSet());
     }
 }

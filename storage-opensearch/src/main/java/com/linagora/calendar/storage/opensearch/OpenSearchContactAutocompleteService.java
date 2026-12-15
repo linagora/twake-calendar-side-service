@@ -27,26 +27,25 @@ import java.util.Optional;
 import jakarta.inject.Inject;
 
 import org.apache.james.backends.opensearch.DocumentId;
-import org.apache.james.backends.opensearch.OpenSearchIndexer;
 import org.apache.james.backends.opensearch.ReactorOpenSearchClient;
 import org.apache.james.backends.opensearch.RoutingKey;
+import org.apache.james.backends.opensearch.search.ScrolledSearch;
 import org.apache.james.core.MailAddress;
-import org.opensearch.client.json.JsonData;
 import org.opensearch.client.opensearch._types.Conflicts;
 import org.opensearch.client.opensearch._types.FieldValue;
+import org.opensearch.client.opensearch._types.Refresh;
 import org.opensearch.client.opensearch._types.SortOrder;
-import org.opensearch.client.opensearch._types.aggregations.Aggregation;
-import org.opensearch.client.opensearch._types.aggregations.CompositeAggregate;
-import org.opensearch.client.opensearch._types.aggregations.CompositeAggregation;
-import org.opensearch.client.opensearch._types.aggregations.CompositeAggregationSource;
-import org.opensearch.client.opensearch._types.aggregations.CompositeBucket;
-import org.opensearch.client.opensearch._types.aggregations.MissingOrder;
+import org.opensearch.client.opensearch._types.Time;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch._types.query_dsl.QueryBuilders;
+import org.opensearch.client.opensearch.core.BulkRequest;
+import org.opensearch.client.opensearch.core.BulkResponse;
 import org.opensearch.client.opensearch.core.DeleteByQueryRequest;
 import org.opensearch.client.opensearch.core.DeleteByQueryResponse;
 import org.opensearch.client.opensearch.core.SearchRequest;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.fge.lambdas.Throwing;
 import com.google.common.hash.Hashing;
@@ -54,59 +53,113 @@ import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocu
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteQuery;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteService;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteSuggestion;
+import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteText;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection;
+import com.linagora.calendar.storage.opensearch.ContactAutocompleteIndexDocument.IdentifierType;
 import com.linagora.calendar.storage.opensearch.ContactAutocompleteIndexMappingFactory.ContactFields;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
-/** Experimental. Writes use the index's periodic refresh, like calendar search. */
+/** Experimental. Contact replacements remove all previous identifier documents before writing their replacements. */
 public class OpenSearchContactAutocompleteService implements ContactAutocompleteService {
     private static final int MAX_DELETE_RETRIES = 3;
+    private static final float NAME_MATCH_BOOST = 2.0f;
     private static final Duration INDEX_REFRESH_INTERVAL = Duration.ofSeconds(1);
-    private static final String SUGGESTIONS = "suggestions";
-    private static final String CONTACT = "contact";
-    private static final String NAME = "name";
-    private static final String EMAIL = "email";
-    private static final String QUERY_TEXT = "q";
-    private static final String MATCHING_EMAILS = """
-        boolean nameMatch = doc['%1$s'].size() > 0 && doc['%1$s'].value.contains(params.q);
-        def emails = new ArrayList();
-        for (def email : doc['%2$s']) {
-            if (nameMatch || email.contains(params.q)) {
-                emails.add(email);
-            }
-        }
-        return emails;
-        """.formatted(ContactFields.DISPLAY_NAME, ContactFields.EMAILS);
+    private static final Time SCROLL_TIMEOUT = new Time.Builder().time("1m").build();
+    private static final int READ_PAGE_SIZE = 256;
 
     private final ReactorOpenSearchClient client;
     private final ContactAutocompleteOpenSearchConfiguration configuration;
-    private final OpenSearchIndexer indexer;
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Inject
     public OpenSearchContactAutocompleteService(ReactorOpenSearchClient client, ContactAutocompleteOpenSearchConfiguration configuration) {
         this.client = client;
         this.configuration = configuration;
-        this.indexer = new OpenSearchIndexer(client, configuration.writeAliasName());
     }
 
     @Override
     public Mono<Void> index(ContactAutocompleteDocument document) {
-        return Mono.fromCallable(() -> mapper.writeValueAsString(ContactAutocompleteIndexDocument.from(document)))
-            .flatMap(content -> indexer.index(documentId(document.collection(), document.contactId()), content, routingKey(document.collection())))
-            .then();
+        return Mono.defer(() -> {
+            BulkRequest.Builder request = new BulkRequest.Builder().refresh(Refresh.True);
+            ContactAutocompleteIndexDocument.from(document).forEach(row -> request.operations(operation -> operation.index(index -> index
+                .index(configuration.writeAliasName().getValue())
+                .routing(routingKey(document.collection()).asString())
+                .id(documentId(row).asString())
+                .document(mapper.valueToTree(row)))));
+            // Publish each completed write so the next replacement/delete cannot miss unrefreshed identifier rows.
+            return delete(document.collection(), document.contactId())
+                .then(Mono.defer(Throwing.supplier(() -> client.bulk(request.build()))))
+                .flatMap(this::checkBulkResponse);
+        });
+    }
+
+    private Mono<Void> checkBulkResponse(BulkResponse response) {
+        if (response.errors()) {
+            return Mono.error(new IllegalStateException("Contact identifier indexing failed: " + response.items().stream()
+                .filter(item -> item.error() != null)
+                .map(item -> item.error().type() + ": " + item.error().reason())
+                .toList()));
+        }
+        return Mono.empty();
     }
 
     @Override
     public Mono<Void> delete(ContactCollection collection, String contactId) {
-        return Mono.defer(() -> indexer.delete(List.of(documentId(collection, contactId)), routingKey(collection)).then());
+        return deleteMatching(collection, contactQuery(collection, contactId), MAX_DELETE_RETRIES);
     }
 
     @Override
     public Mono<Void> deleteAll(ContactCollection collection) {
-        return deleteAll(collection, MAX_DELETE_RETRIES);
+        return deleteMatching(collection, collectionQuery(collection), MAX_DELETE_RETRIES);
+    }
+
+    @Override
+    public Flux<ContactAutocompleteDocument> list(ContactCollection collection) {
+        return read(collection, collectionQuery(collection));
+    }
+
+    @Override
+    public Mono<ContactAutocompleteDocument> get(ContactCollection collection, String contactId) {
+        return read(collection, contactQuery(collection, contactId)).singleOrEmpty();
+    }
+
+    @Override
+    public Flux<ContactAutocompleteDocument> findByEmail(ContactCollection collection, MailAddress email) {
+        Query query = QueryBuilders.bool()
+            .filter(collectionQuery(collection))
+            .filter(term(ContactFields.IDENTIFIER_TYPE, IdentifierType.EMAIL.name()))
+            .filter(term(ContactFields.IDENTIFIER_VALUE, ContactAutocompleteText.normalize(email.asString())))
+            .build().toQuery();
+        return searchDocuments(collection, query)
+            .map(ContactAutocompleteIndexDocument::contactId)
+            .distinct()
+            .concatMap(contactId -> get(collection, contactId));
+    }
+
+    private Flux<ContactAutocompleteDocument> read(ContactCollection collection, Query query) {
+        return searchDocuments(collection, query)
+            .collectMultimap(ContactAutocompleteIndexDocument::contactId)
+            .flatMapMany(contacts -> Flux.fromIterable(contacts.values()))
+            .map(ContactAutocompleteIndexDocument::merge);
+    }
+
+    private Flux<ContactAutocompleteIndexDocument> searchDocuments(ContactCollection collection, Query query) {
+        SearchRequest request = new SearchRequest.Builder()
+            .index(configuration.readAliasName().getValue())
+            .routing(routingKey(collection).asString())
+            .query(query)
+            .size(READ_PAGE_SIZE)
+            .scroll(SCROLL_TIMEOUT)
+            .build();
+        return Flux.defer(() -> new ScrolledSearch(client, request).searchHits()
+            .mapNotNull(hit -> hit.source())
+            .map(Throwing.function(this::indexDocument)));
+    }
+
+    private ContactAutocompleteIndexDocument indexDocument(JsonNode source) throws JsonProcessingException {
+        return mapper.treeToValue(source, ContactAutocompleteIndexDocument.class);
     }
 
     @Override
@@ -114,27 +167,39 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
         if (query.collections().isEmpty()) {
             return Flux.empty();
         }
-        return page(query, Map.of())
-            .expand(aggregate -> aggregate.buckets().array().isEmpty() || aggregate.afterKey().isEmpty()
-                ? Mono.empty() : page(query, aggregate.afterKey()))
-            .concatMapIterable(aggregate -> aggregate.buckets().array())
-            .map(Throwing.function(this::suggestion))
-            .distinct(ContactAutocompleteSuggestion::email)
-            .take(query.limit());
+        SearchRequest request = new SearchRequest.Builder()
+            .index(configuration.readAliasName().getValue())
+            .size(query.limit())
+            .query(searchQuery(query))
+            .sort(sort -> sort.score(score -> score.order(SortOrder.Desc)))
+            .sort(sort -> sort.field(field -> field.field(ContactFields.DISPLAY_NAME).order(SortOrder.Asc).missing(FieldValue.of("_last"))))
+            .sort(sort -> sort.field(field -> field.field(ContactFields.IDENTIFIER_VALUE).order(SortOrder.Asc)))
+            .sort(sort -> sort.field(field -> field.field(ContactFields.DOMAIN_ID).order(SortOrder.Asc)))
+            .sort(sort -> sort.field(field -> field.field(ContactFields.COLLECTION_TYPE).order(SortOrder.Asc)))
+            .sort(sort -> sort.field(field -> field.field(ContactFields.COLLECTION_ID).order(SortOrder.Asc)))
+            .sort(sort -> sort.field(field -> field.field(ContactFields.CONTACT_ID).order(SortOrder.Asc)))
+            .sort(sort -> sort.field(field -> field.field(ContactFields.ORIGINAL_IDENTIFIER_VALUE).order(SortOrder.Asc)))
+            .build();
+        return Mono.defer(Throwing.supplier(() -> client.search(request)))
+            .flatMapIterable(response -> response.hits().hits())
+            .map(Throwing.function(hit -> suggestion(hit.source())))
+            .distinct(suggestion -> Map.entry(ContactAutocompleteText.normalize(suggestion.email().asString()),
+                suggestion.displayName().map(ContactAutocompleteText::normalize)));
     }
 
-    private Mono<Void> deleteAll(ContactCollection collection, int remainingRetries) {
+    private Mono<Void> deleteMatching(ContactCollection collection, Query query, int remainingRetries) {
         DeleteByQueryRequest request = new DeleteByQueryRequest.Builder()
             .index(configuration.writeAliasName().getValue())
-            .query(collectionQuery(collection))
+            .query(query)
             .routing(routingKey(collection).asString())
+            .refresh(Refresh.True)
             .conflicts(Conflicts.Proceed)
             .build();
         return Mono.defer(Throwing.supplier(() -> client.deleteByQuery(request)))
-            .flatMap(response -> handleDeleteResponse(response, collection, remainingRetries));
+            .flatMap(response -> handleDeleteResponse(response, collection, query, remainingRetries));
     }
 
-    private Mono<Void> handleDeleteResponse(DeleteByQueryResponse response, ContactCollection collection, int remainingRetries) {
+    private Mono<Void> handleDeleteResponse(DeleteByQueryResponse response, ContactCollection collection, Query query, int remainingRetries) {
         if (Boolean.TRUE.equals(response.timedOut()) || !response.failures().isEmpty()) {
             return Mono.error(new IllegalStateException("Contact collection deletion did not complete: " + collection));
         }
@@ -144,64 +209,45 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
         if (remainingRetries == 0) {
             return Mono.error(new IllegalStateException("Contact collection deletion still has version conflicts: " + collection));
         }
-        // Like calendar deletion, wait for a fresh snapshot without forcing an index refresh.
+        // Wait for a fresh snapshot before retrying conflicting deletions.
         return Mono.delay(INDEX_REFRESH_INTERVAL)
-            .then(deleteAll(collection, remainingRetries - 1));
+            .then(deleteMatching(collection, query, remainingRetries - 1));
     }
 
-    private Mono<CompositeAggregate> page(ContactAutocompleteQuery query, Map<String, FieldValue> after) {
-        CompositeAggregation.Builder composite = new CompositeAggregation.Builder()
-            .size(query.limit())
-            .sources(List.of(
-                Map.of(NAME, CompositeAggregationSource.of(source -> source.terms(terms -> terms
-                    .field(ContactFields.DISPLAY_NAME).order(SortOrder.Asc).missingBucket(true).missingOrder(MissingOrder.Last)))),
-                Map.of(EMAIL, CompositeAggregationSource.of(source -> source.terms(terms -> terms
-                    .order(SortOrder.Asc)
-                    .script(script -> script.inline(inline -> inline.source(MATCHING_EMAILS)
-                        .params(QUERY_TEXT, JsonData.of(query.normalizedText())))))))));
-        if (!after.isEmpty()) {
-            composite.after(after);
-        }
-        SearchRequest request = new SearchRequest.Builder()
-            .index(configuration.readAliasName().getValue())
-            .size(0)
-            .query(searchQuery(query))
-            .aggregations(SUGGESTIONS, Aggregation.of(aggregation -> aggregation.composite(composite.build())
-                .aggregations(CONTACT, representative())))
-            .build();
-        return Mono.defer(Throwing.supplier(() -> client.search(request)))
-            .map(response -> response.aggregations().get(SUGGESTIONS).composite());
-    }
-
-    private Aggregation representative() {
-        return Aggregation.of(aggregation -> aggregation.topHits(hits -> hits.size(1)
-            .sort(sort -> sort.field(field -> field.field(ContactFields.DOMAIN_ID).order(SortOrder.Asc)))
-            .sort(sort -> sort.field(field -> field.field(ContactFields.COLLECTION_TYPE).order(SortOrder.Asc)))
-            .sort(sort -> sort.field(field -> field.field(ContactFields.COLLECTION_ID).order(SortOrder.Asc)))
-            .sort(sort -> sort.field(field -> field.field(ContactFields.CONTACT_ID).order(SortOrder.Asc)))));
-    }
-
-    private ContactAutocompleteSuggestion suggestion(CompositeBucket bucket) throws Exception {
-        ContactAutocompleteIndexDocument document = mapper.readValue(
-            bucket.aggregations().get(CONTACT).topHits().hits().hits().getFirst().source().toJson().toString(),
-            ContactAutocompleteIndexDocument.class);
-        return new ContactAutocompleteSuggestion(new MailAddress(bucket.key().get(EMAIL).stringValue()),
+    private ContactAutocompleteSuggestion suggestion(JsonNode source) throws Exception {
+        ContactAutocompleteIndexDocument document = indexDocument(source);
+        return new ContactAutocompleteSuggestion(new MailAddress(document.identifierValue()),
             Optional.ofNullable(document.displayName()), Optional.ofNullable(document.firstname()),
             Optional.ofNullable(document.surname()));
     }
 
     private Query searchQuery(ContactAutocompleteQuery query) {
-        if (query.normalizedText().isEmpty()) {
-            return scope(query);
-        }
-        String pattern = "*" + query.normalizedText().replace("\\", "\\\\").replace("*", "\\*").replace("?", "\\?") + "*";
-        return QueryBuilders.bool()
+        String text = query.normalizedText();
+        var builder = QueryBuilders.bool()
             .filter(scope(query))
-            .must(QueryBuilders.bool()
-                .should(QueryBuilders.wildcard().field(ContactFields.DISPLAY_NAME).value(pattern).build().toQuery())
-                .should(QueryBuilders.wildcard().field(ContactFields.EMAILS).value(pattern).build().toQuery())
-                .minimumShouldMatch("1").build().toQuery())
-            .build().toQuery();
+            .filter(term(ContactFields.IDENTIFIER_TYPE, IdentifierType.EMAIL.name()));
+        if (!text.isEmpty()) {
+            builder.must(text.contains("@")
+                ? QueryBuilders.match().field(ContactFields.AUTOCOMPLETE_IDENTIFIER_VALUE).query(FieldValue.of(text)).build().toQuery()
+                : nameOrEmailQuery(text));
+        }
+        return builder.build().toQuery();
+    }
+
+    private Query nameOrEmailQuery(String text) {
+        Query original = QueryBuilders.multiMatch()
+            .fields(List.of(ContactFields.AUTOCOMPLETE_DISPLAY_NAME + "^" + NAME_MATCH_BOOST, ContactFields.AUTOCOMPLETE_IDENTIFIER_VALUE))
+            .query(text).build().toQuery();
+        String folded = ContactAutocompleteText.fold(text);
+        if (folded.equals(text)) {
+            return original;
+        }
+        // Like TMail, keep the original query and fold only the name branch, never the email.
+        return QueryBuilders.bool()
+            .should(original)
+            .should(QueryBuilders.match().field(ContactFields.AUTOCOMPLETE_DISPLAY_NAME).boost(NAME_MATCH_BOOST)
+                .query(FieldValue.of(folded)).build().toQuery())
+            .minimumShouldMatch("1").build().toQuery();
     }
 
     private Query scope(ContactAutocompleteQuery query) {
@@ -221,13 +267,19 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
             .build().toQuery();
     }
 
+    private Query contactQuery(ContactCollection collection, String contactId) {
+        return QueryBuilders.bool().filter(collectionQuery(collection))
+            .filter(term(ContactFields.CONTACT_ID, contactId)).build().toQuery();
+    }
+
     private Query term(String field, String value) {
         return QueryBuilders.term().field(field).value(FieldValue.of(value)).build().toQuery();
     }
 
-    private static DocumentId documentId(ContactCollection collection, String contactId) {
+    private static DocumentId documentId(ContactAutocompleteIndexDocument document) {
         // Encode the tuple, rather than concatenate path segments which may contain separators.
-        String identity = String.join("\u0000", collection.domainId().value(), collection.type(), collection.collectionId(), contactId);
+        String identity = String.join("\u0000", document.domainId(), document.collectionType(), document.collectionId(), document.contactId(),
+            document.identifierType() == null ? "" : document.identifierType().name(), document.identifierValue() == null ? "" : document.identifierValue());
         return DocumentId.fromString(Hashing.sha256().hashString(identity, StandardCharsets.UTF_8).toString());
     }
 

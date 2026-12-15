@@ -18,6 +18,8 @@
 
 package com.linagora.calendar.storage.contactautocomplete;
 
+import org.apache.james.core.MailAddress;
+
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -27,6 +29,12 @@ public interface ContactAutocompleteService {
     Mono<Void> delete(ContactCollection collection, String contactId);
 
     Mono<Void> deleteAll(ContactCollection collection);
+
+    Flux<ContactAutocompleteDocument> list(ContactCollection collection);
+
+    Mono<ContactAutocompleteDocument> get(ContactCollection collection, String contactId);
+
+    Flux<ContactAutocompleteDocument> findByEmail(ContactCollection collection, MailAddress email);
 
     Flux<ContactAutocompleteSuggestion> autocomplete(ContactAutocompleteQuery query);
 }
