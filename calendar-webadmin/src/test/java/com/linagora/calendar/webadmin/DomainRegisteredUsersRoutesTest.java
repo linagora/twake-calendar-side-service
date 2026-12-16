@@ -22,6 +22,8 @@ import static io.restassured.RestAssured.given;
 import static io.restassured.RestAssured.when;
 import static org.hamcrest.CoreMatchers.equalTo;
 import static org.hamcrest.CoreMatchers.is;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.spy;
 
 import org.apache.james.core.Domain;
 import org.apache.james.core.Username;
@@ -33,10 +35,12 @@ import org.junit.jupiter.api.Test;
 
 import com.linagora.calendar.storage.MemoryOpenPaaSDomainDAO;
 import com.linagora.calendar.storage.MemoryOpenPaaSUserDAO;
+import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.OpenPaaSUser;
 
 import io.restassured.RestAssured;
 import io.restassured.http.ContentType;
+import reactor.core.publisher.Mono;
 
 class DomainRegisteredUsersRoutesTest {
 
@@ -47,7 +51,7 @@ class DomainRegisteredUsersRoutesTest {
     @BeforeEach
     void setUp() {
         domainDAO = new MemoryOpenPaaSDomainDAO();
-        userDAO = new MemoryOpenPaaSUserDAO();
+        userDAO = spy(new MemoryOpenPaaSUserDAO());
 
         webAdminServer = WebAdminUtils.createWebAdminServer(
             new DomainRegisteredUsersRoutes(userDAO, domainDAO, CalendarUserRoutesTest.userDeletionService(userDAO),
@@ -426,6 +430,24 @@ class DomainRegisteredUsersRoutesTest {
         .then()
             .statusCode(400)
             .body("message", equalTo("Missing 'id' query parameter"));
+    }
+
+    @Test
+    void patchShouldReturn400WhenIdIsMalformed() {
+        domainDAO.add(Domain.of("linagora.com")).block();
+        String malformedId = "not-an-id";
+        doReturn(Mono.error(new IllegalArgumentException("Invalid id 'not-an-id': expected a 24-character hexadecimal id")))
+            .when(userDAO).retrieve(new OpenPaaSId(malformedId));
+
+        given()
+            .queryParam("id", malformedId)
+            .body("{\"email\":\"james@linagora.com\",\"firstname\":\"James\",\"lastname\":\"Bond\"}")
+        .when()
+            .patch("/domains/linagora.com/registeredUsers")
+        .then()
+            .statusCode(400)
+            .body("type", is("InvalidArgument"))
+            .body("details", is("Invalid id 'not-an-id': expected a 24-character hexadecimal id"));
     }
 
     @Test

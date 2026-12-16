@@ -126,7 +126,7 @@ public class MongoDBOpenPaaSUserDAO implements OpenPaaSUserDAO {
         return domainDAO.retrieve(newUsername.getDomainPart().get())
             .switchIfEmpty(Mono.error(() -> new DomainNotFoundException(newUsername.getDomainPart().get())))
             .flatMap(domain -> Mono.from(database.getCollection(COLLECTION).updateOne(
-                    Filters.eq("_id", new ObjectId(id.value())),
+                    Filters.eq("_id", MongoIds.asObjectId(id)),
                     Updates.combine(
                         Updates.set("firstname", newFirstname),
                         Updates.set("lastname", newLastname),

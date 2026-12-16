@@ -26,7 +26,9 @@ import static org.hamcrest.CoreMatchers.is;
 import static org.hamcrest.CoreMatchers.notNullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
@@ -60,6 +62,7 @@ import com.linagora.calendar.storage.MemoryDomainSettingsDAO;
 import com.linagora.calendar.storage.MemoryOpenPaaSDomainDAO;
 import com.linagora.calendar.storage.MemoryOpenPaaSUserDAO;
 import com.linagora.calendar.storage.MemoryUploadedFileDAO;
+import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
 import com.linagora.calendar.storage.booking.MemoryBookingLinkDAO;
@@ -82,7 +85,7 @@ class CalendarUserRoutesTest {
 
     @BeforeEach
     void setUp() {
-        userDAO = new MemoryOpenPaaSUserDAO();
+        userDAO = spy(new MemoryOpenPaaSUserDAO());
         taskManager = new MemoryTaskManager(Hostname.fromLocalHostname());
         webAdminServer = WebAdminUtils.createWebAdminServer(new CalendarUserRoutes(userDAO, userDeletionService(userDAO), userUpdateService(userDAO), taskManager, new JsonTransformer()),
             new TasksRoutes(taskManager, new JsonTransformer(),
@@ -221,6 +224,25 @@ class CalendarUserRoutesTest {
         .then()
             .statusCode(200)
             .body("size()", equalTo(0));
+    }
+
+    @Test
+    void patchUserShouldReturn400WhenIdIsMalformed() {
+        String malformedId = "not-an-id";
+        doReturn(Mono.error(new IllegalArgumentException("Invalid id 'not-an-id': expected a 24-character hexadecimal id")))
+            .when(userDAO).retrieve(new OpenPaaSId(malformedId));
+
+        given()
+            .queryParam("id", malformedId)
+            .body("{\"email\":\"james@linagora.com\",\"firstname\":\"James\",\"lastname\":\"Bond\"}")
+        .when()
+            .patch()
+        .then()
+            .statusCode(400)
+            .contentType(ContentType.JSON)
+            .body("statusCode", is(HttpStatus.BAD_REQUEST_400))
+            .body("type", is("InvalidArgument"))
+            .body("details", is("Invalid id 'not-an-id': expected a 24-character hexadecimal id"));
     }
 
     @Test
