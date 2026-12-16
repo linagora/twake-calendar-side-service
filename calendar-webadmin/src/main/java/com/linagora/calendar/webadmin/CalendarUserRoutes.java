@@ -277,6 +277,9 @@ public class CalendarUserRoutes implements Routes {
                 .type(ErrorResponder.ErrorType.INVALID_ARGUMENT)
                 .message(e.getMessage())
                 .haltError();
+        } catch (IllegalArgumentException e) {
+            // e.g. a malformed id: answered 400 by the WebAdmin exception handler, as on the other routes
+            throw e;
         } catch (Exception e) {
             throw ErrorResponder.builder()
                 .statusCode(HttpStatus.INTERNAL_SERVER_ERROR_500)

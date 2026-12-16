@@ -583,3 +583,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier (maintainer), on a semgrep finding (`github-actions-mutable-action-tag`) of the twake-qa security review (2026-12-15); pinning `actions/checkout` too and leaving out Dependabot chosen by agent, to be confirmed by chibenwa
 - Why: `update-tmail-submodule.yml` ran `peter-evans/create-pull-request@v7` with a `contents: write` and `pull-requests: write` token; whoever controls that repository can move the tag to code that pushes to this repository. A SHA cannot be moved. With a single workflow, Dependabot would bring more pull requests than the pins it saves.
 - Scope: `.github/workflows/update-tmail-submodule.yml` (`actions/checkout` v4.4.0, `peter-evans/create-pull-request` v7.0.11, the commits `v4` and `v7` pointed to). The Jenkinsfile uses no GitHub action.
+
+## 2026-12-16, [Tech] A malformed user id on the WebAdmin registered user PATCH routes answers 400
+
+- Decision: `PATCH /registeredUsers?id=` and `PATCH /domains/{domain}/registeredUsers?id=` let the `IllegalArgumentException` of the user DAO reach the WebAdmin exception handler, which answers `400 InvalidArgument` with the reason in `details` ("Invalid id '<id>': expected a 24-character hexadecimal id" on MongoDB). The id format is checked by the storage (`MongoIds.asObjectId`, now also used by `MongoDBOpenPaaSUserDAO.update`), not by the route, as the memory storage uses UUIDs.
+- Decided by: chibenwa, [issue #1768](https://github.com/linagora/twake-calendar-side-service/issues/1768); leaving the check to the storage chosen by agent (PR for #1768), to be confirmed by chibenwa
+- Why: the catch-all of `CalendarUserRoutes.updateUser` turned the ObjectId error into a `500 ServerError`, while `HEAD /registeredUsers?id=` already answered 400.
+- Scope: calendar-webadmin `CalendarUserRoutes`, `DomainRegisteredUsersRoutes`; storage-mongodb `MongoDBOpenPaaSUserDAO`.
