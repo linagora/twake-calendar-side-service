@@ -590,3 +590,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, [issue #1767](https://github.com/linagora/twake-calendar-side-service/issues/1767) (option "plain PUT" of the issue chosen by agent, PR for #1767, to be confirmed by chibenwa)
 - Why: esn-sabre never schedules an import, so an auto-accepted booking sent no mail at all, while #856 specifies that the regular iMIP flow applies; the booker had no record of the meeting nor a way to cancel it. Letting sabre schedule reuses the iMIP mails and local deliveries of any event instead of a booking specific mail.
 - Scope: `calendar-rest-api` `BookingLinkReservationService`.
+
+## 2026-12-16, [Tech] A malformed user id on the WebAdmin registered user PATCH routes answers 400
+
+- Decision: `PATCH /registeredUsers?id=` and `PATCH /domains/{domain}/registeredUsers?id=` let the `IllegalArgumentException` of the user DAO reach the WebAdmin exception handler, which answers `400 InvalidArgument` with the reason in `details` ("Invalid id '<id>': expected a 24-character hexadecimal id" on MongoDB). The id format is checked by the storage (`MongoIds.asObjectId`, now also used by `MongoDBOpenPaaSUserDAO.update`), not by the route, as the memory storage uses UUIDs.
+- Decided by: chibenwa, [issue #1768](https://github.com/linagora/twake-calendar-side-service/issues/1768); leaving the check to the storage chosen by agent (PR for #1768), to be confirmed by chibenwa
+- Why: the catch-all of `CalendarUserRoutes.updateUser` turned the ObjectId error into a `500 ServerError`, while `HEAD /registeredUsers?id=` already answered 400.
+- Scope: calendar-webadmin `CalendarUserRoutes`, `DomainRegisteredUsersRoutes`; storage-mongodb `MongoDBOpenPaaSUserDAO`.
