@@ -127,12 +127,28 @@ public class BookingLinkReservationService {
                             bookingLink.calendarUrl().base().value(),
                             eventIcsResult.eventIdAsString());
 
-                        return calDavClient.importCalendar(bookingLink.calendarUrl(), eventIcsResult.eventIdAsString(), bookingLink.username(), eventIcsResult.icsBytes())
+                        return writeEvent(bookingLink, eventIcsResult)
                             .onErrorMap(throwable -> BookingLinkReservationException.createEventFailed(bookingLink.publicId(), eventIcsResult.eventIdAsString(), throwable))
                             .then(notifyBookingCreated(new BookingCreated(bookingLink, request, organizer, eventIcsResult, bookedEvent)))
                             .thenReturn(bookedEvent);
                     });
             });
+    }
+
+    /**
+     * An auto-accepted booking is written as the organizer's client would, so that sabre schedules it and the
+     * regular iMIP flow invites the attendees. Any other booking is imported: sabre does not schedule an import,
+     * attendees are invited once the organizer accepts the proposal.
+     */
+    private Mono<Void> writeEvent(BookingLink bookingLink, BuildResult eventIcsResult) {
+        String eventId = eventIcsResult.eventIdAsString();
+        if (bookingLink.autoAccept()) {
+            return calDavClient.createCalendarEvent(bookingLink.username(), bookingLink.calendarUrl(), eventId, eventIcsResult.icsBytes())
+                .filter(created -> created)
+                .switchIfEmpty(Mono.error(() -> new IllegalStateException("Calendar object '" + eventId + "' already exists")))
+                .then();
+        }
+        return calDavClient.importCalendar(bookingLink.calendarUrl(), eventId, bookingLink.username(), eventIcsResult.icsBytes());
     }
 
     private Mono<List<BookingAttendee>> resolveExtraAttendees(BookingLink bookingLink) {
@@ -150,7 +166,7 @@ public class BookingLinkReservationService {
     private Mono<Void> notifyBookingCreated(BookingCreated bookingCreated) {
         if (bookingCreated.bookingLink().autoAccept()) {
             // The organizer auto-accepts upon event creation: no validation proposal is sent to the organizer
-            // and no acknowledgement is sent to the booker. The regular IMIP flow applies under the hood.
+            // and no acknowledgement is sent to the booker: sabre schedules the event, the booker gets the iMIP REQUEST.
             return Mono.empty();
         }
         return Mono.when(notifyOrganizer(bookingCreated), notifyRequester(bookingCreated));

@@ -606,7 +606,7 @@ class BookingLinkReservationRouteTest {
     }
 
     @Test
-    void shouldAutoAcceptOrganizerAndSkipNotificationsWhenAutoAcceptEnabled(TwakeCalendarGuiceServer server) {
+    void shouldAutoAcceptOrganizerAndInviteAttendeesWhenAutoAcceptEnabled(TwakeCalendarGuiceServer server) {
         // Given: an active booking link that auto-accepts bookings.
         BookingLinkInsertRequest insertRequest = BookingLinkInsertRequest.builder()
             .calendarUrl(CalendarURL.from(openPaaSUser.id()))
@@ -633,14 +633,16 @@ class BookingLinkReservationRouteTest {
             .contains("ATTENDEE;RSVP=TRUE;ROLE=CHAIR;CUTYPE=INDIVIDUAL;PARTSTAT=ACCEPTED;CN=%s:mailto:%s"
                 .formatted(openPaaSUser.fullName(), openPaaSUser.username().asString()));
 
-        // And: no proposal nor acknowledgement email is sent.
-        JsonPath smtpMails = given(mockSMTPRequestSpecification())
-            .get("/smtpMails")
-        .then()
-            .statusCode(HttpStatus.SC_OK)
-            .extract()
-            .jsonPath();
-        assertThat(smtpMails.getList("")).isEmpty();
+        // And: the attendees get the invitation, not the proposal nor the acknowledgement email.
+        JsonPath smtpMails = awaitMails(2);
+        assertSoftly(softly -> {
+            softly.assertThat(messageForRecipient(smtpMails, "creator@example.com"))
+                .contains("Subject: %s has accepted your event proposal: 30-min intro call".formatted(openPaaSUser.fullName()))
+                .contains("method=REQUEST");
+            softly.assertThat(messageForRecipient(smtpMails, "vana@example.com"))
+                .contains("Subject: %s has accepted BOB event proposal: 30-min intro call".formatted(openPaaSUser.fullName()))
+                .contains("method=REQUEST");
+        });
     }
 
     @Test
