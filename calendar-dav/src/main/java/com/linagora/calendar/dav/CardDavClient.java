@@ -774,9 +774,8 @@ public class CardDavClient extends DavClient {
                 }
                 return buf.asString(StandardCharsets.UTF_8)
                     .defaultIfEmpty(StringUtils.EMPTY)
-                    .flatMap(errorBody -> Mono.error(new DavClientException(
-                        "Unexpected status code: %d when listing address books for %s\n%s"
-                            .formatted(response.status().code(), baseId.value(), errorBody))));
+                    .flatMap(errorBody -> Mono.error(new DavResponseException(response.status().code(),
+                        "listing address books for %s".formatted(baseId.value()), errorBody)));
             }));
     }
 

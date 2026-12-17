@@ -30,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import javax.net.ssl.SSLException;
@@ -148,6 +149,37 @@ class TeamAddressBookRoutesTest {
     }
 
     @Test
+    void createShouldPreserveUnicodeAndXmlSpecialCharacters() throws IOException {
+        String name = "Đối tác & <Khách hàng> \"Việt Nam\"";
+        String description = "Danh bạ – Tiếng Việt & <đối tác>";
+
+        String bookId = create(domain, OBJECT_MAPPER.writeValueAsString(Map.of(
+            "dav:name", name, "carddav:description", description)));
+
+        assertMetadata(bookId, domain, name);
+        JsonNode metadata = details(domain, bookId);
+        assertThat(metadata.path("dav:name").asText()).isEqualTo(name);
+        assertThat(metadata.path("carddav:description").asText()).isEqualTo(description);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 65535})
+    void createShouldRejectNamesDavCannotRepresent(int codePoint) throws IOException {
+        String name = "Partners" + Character.toString(codePoint);
+
+        given()
+            .contentType(ContentType.JSON)
+            .body(OBJECT_MAPPER.writeValueAsString(Map.of("dav:name", name)))
+        .when()
+            .post(basePath(domain))
+        .then()
+            .statusCode(400)
+            .body("type", is("InvalidArgument"));
+
+        assertThat(repository.listByDomain(domain.id()).collectList().block()).isEmpty();
+    }
+
+    @Test
     void createShouldGenerateDistinctObjectIdsWhenIdAndDescriptionAreOmitted() throws IOException {
         String firstBookId = createBook(domain);
         String secondBookId = createBook(domain);
@@ -231,6 +263,41 @@ class TeamAddressBookRoutesTest {
         assertThat(details(domain, bookId).path("dav:name").asText()).isEqualTo("New name");
         assertThat(details(domain, bookId).path("carddav:description").asText()).isEqualTo("New description");
         assertThat(details(domain, bookId).path("type").asText()).isEqualTo("team");
+    }
+
+    @Test
+    void patchShouldPreserveUnicodeAndXmlSpecialCharacters() throws IOException {
+        String bookId = createBook(domain);
+        String name = "Khách hàng & <Đối tác> \"Quốc tế\"";
+        String description = "Liên hệ – Tiếng Việt & <khách hàng>";
+
+        patch(bookId, OBJECT_MAPPER.writeValueAsString(Map.of(
+            "dav:name", name, "carddav:description", description)));
+
+        assertMetadata(bookId, domain, name);
+        JsonNode metadata = details(domain, bookId);
+        assertThat(metadata.path("dav:name").asText()).isEqualTo(name);
+        assertThat(metadata.path("carddav:description").asText()).isEqualTo(description);
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1, 65535})
+    void rejectedDavNameUpdateShouldPreserveMetadataAndDavProperties(int codePoint) throws IOException {
+        String bookId = createBook(domain);
+        JsonNode original = details(domain, bookId);
+        String name = "Customers" + Character.toString(codePoint);
+
+        given()
+            .contentType(ContentType.JSON)
+            .body(OBJECT_MAPPER.writeValueAsString(Map.of("dav:name", name)))
+        .when()
+            .patch(bookPath(domain, bookId))
+        .then()
+            .statusCode(400)
+            .body("type", is("InvalidArgument"));
+
+        assertMetadata(bookId, domain, "Team contacts");
+        assertThat(details(domain, bookId)).isEqualTo(original);
     }
 
     @Test
@@ -683,6 +750,24 @@ class TeamAddressBookRoutesTest {
                   "unknown": true
                 }
                 """)),
+            Arguments.of(Named.of("integer name", """
+                {"dav:name": 123}
+                """)),
+            Arguments.of(Named.of("decimal name", """
+                {"dav:name": 12.5}
+                """)),
+            Arguments.of(Named.of("boolean name", """
+                {"dav:name": true}
+                """)),
+            Arguments.of(Named.of("integer description", """
+                {"dav:name": "Team", "carddav:description": 123}
+                """)),
+            Arguments.of(Named.of("decimal description", """
+                {"dav:name": "Team", "carddav:description": 12.5}
+                """)),
+            Arguments.of(Named.of("boolean description", """
+                {"dav:name": "Team", "carddav:description": true}
+                """)),
             Arguments.of(Named.of("malformed JSON", "not json")),
             Arguments.of(Named.of("null body", "null")),
             Arguments.of(Named.of("array body", "[]")));
@@ -715,6 +800,24 @@ class TeamAddressBookRoutesTest {
                 {
                   "unknown": "value"
                 }
+                """)),
+            Arguments.of(Named.of("integer name", """
+                {"dav:name": 123}
+                """)),
+            Arguments.of(Named.of("decimal name", """
+                {"dav:name": 12.5}
+                """)),
+            Arguments.of(Named.of("boolean name", """
+                {"dav:name": true}
+                """)),
+            Arguments.of(Named.of("integer description", """
+                {"carddav:description": 123}
+                """)),
+            Arguments.of(Named.of("decimal description", """
+                {"carddav:description": 12.5}
+                """)),
+            Arguments.of(Named.of("boolean description", """
+                {"carddav:description": true}
                 """)),
             Arguments.of(Named.of("malformed JSON", "not json")),
             Arguments.of(Named.of("null body", "null")),

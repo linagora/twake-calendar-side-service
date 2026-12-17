@@ -39,14 +39,16 @@ import org.apache.james.task.TaskManager;
 import org.apache.james.webadmin.Constants;
 import org.apache.james.webadmin.Routes;
 import org.apache.james.webadmin.utils.ErrorResponder;
-import org.apache.james.webadmin.utils.JsonExtractException;
-import org.apache.james.webadmin.utils.JsonExtractor;
 import org.eclipse.jetty.http.HttpStatus;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.cfg.CoercionAction;
+import com.fasterxml.jackson.databind.cfg.CoercionInputShape;
+import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.type.LogicalType;
 import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.google.common.base.Preconditions;
 import com.linagora.calendar.dav.CalDavClient.PublicRight;
@@ -81,7 +83,13 @@ public class TeamAddressBookRoutes implements Routes {
     private static final String ADDRESSBOOK_PATH = ADDRESSBOOKS_PATH + SEPARATOR + ADDRESSBOOK_ID_PARAM;
     private static final String VCARD_CONTENT_TYPE = "text/vcard; charset=utf-8";
     private static final int NO_ACCESS = 4;
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper().registerModule(new Jdk8Module());
+    private static final ObjectMapper OBJECT_MAPPER = JsonMapper.builder()
+        .addModule(new Jdk8Module())
+        .withCoercionConfig(LogicalType.Textual, config -> config
+            .setCoercion(CoercionInputShape.Integer, CoercionAction.Fail)
+            .setCoercion(CoercionInputShape.Float, CoercionAction.Fail)
+            .setCoercion(CoercionInputShape.Boolean, CoercionAction.Fail))
+        .build();
 
     public record TeamAddressBookCreationRequest(@JsonProperty(value = "dav:name", required = true) String name,
                                                  @JsonProperty("carddav:description") Optional<String> description) {
@@ -90,7 +98,6 @@ public class TeamAddressBookRoutes implements Routes {
         }
     }
 
-    private final JsonExtractor<TeamAddressBookCreationRequest> creationRequestJsonExtractor = new JsonExtractor<>(TeamAddressBookCreationRequest.class);
     private final TeamAddressBookService teamAddressBookService;
     private final CardDavClient cardDavClient;
     private final OpenPaaSUserDAO userDAO;
@@ -125,9 +132,9 @@ public class TeamAddressBookRoutes implements Routes {
         service.post(ADDRESSBOOK_PATH + SEPARATOR + "invitee", withErrors(this::updateInvitees));
     }
 
-    private String create(Request request, Response response) throws JsonExtractException {
+    private String create(Request request, Response response) {
         Domain domain = parseDomain(request);
-        TeamAddressBookCreationRequest creation = creationRequestJsonExtractor.parse(request.body());
+        TeamAddressBookCreationRequest creation = parseDtoBody(request, TeamAddressBookCreationRequest.class, OBJECT_MAPPER);
         TeamAddressBook book = teamAddressBookService.create(domain, creation.name(), creation.description()).block();
 
         response.status(HttpStatus.CREATED_201);
