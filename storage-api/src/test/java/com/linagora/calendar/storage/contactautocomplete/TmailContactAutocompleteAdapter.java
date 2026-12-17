@@ -209,7 +209,7 @@ public class TmailContactAutocompleteAdapter implements EmailAddressContactSearc
         return new AddressBookContactCollection(domainId, new AddressBookURL(domainId, "dab"));
     }
 
-    private static String contactId(MailAddress address) {
-        return Hashing.sha256().hashString(ContactAutocompleteText.normalize(address.asString()), StandardCharsets.UTF_8) + ".vcf";
+    private static ContactId contactId(MailAddress address) {
+        return new ContactId(Hashing.sha256().hashString(ContactAutocompleteText.normalize(address.asString()), StandardCharsets.UTF_8) + ".vcf");
     }
 }

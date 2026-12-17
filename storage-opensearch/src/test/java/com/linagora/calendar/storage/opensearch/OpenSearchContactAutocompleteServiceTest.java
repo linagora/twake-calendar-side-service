@@ -49,6 +49,7 @@ import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteServ
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteServiceContract;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteText;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection.AddressBookContactCollection;
+import com.linagora.calendar.storage.contactautocomplete.ContactId;
 import com.linagora.calendar.storage.contactautocomplete.TmailContactAutocompleteAdapter;
 import com.linagora.calendar.storage.opensearch.ContactAutocompleteIndexMappingFactory.ContactFields;
 import com.linagora.tmail.james.jmap.OpenSearchContactConfiguration;
@@ -172,7 +173,7 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
 
     @Test
     void shouldPersistTheProposedMappingAndReplaceOptionalIdentifiers() throws Exception {
-        service.index(new ContactAutocompleteDocument(PERSONAL, "carol.vcf", Optional.of("Carol"),
+        service.index(new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("Carol"),
             Optional.of("Carol"), Optional.of("Smith"),
             document(PERSONAL, "carol.vcf", "Carol", "carol@other.test").emails(),
             Set.of("+84901234567"), Set.of("@carol:example.com"))).block();
@@ -238,7 +239,7 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
             .build()).block();
 
         ContactAutocompleteDocument expected = document(PERSONAL, "carol.vcf", "Carol", "carol@other.test");
-        assertThat(service.get(PERSONAL, "carol.vcf").block()).isEqualTo(expected);
+        assertThat(service.get(PERSONAL, new ContactId("carol.vcf")).block()).isEqualTo(expected);
 
         // When reindexing the same identifier, its persisted identity remains the same.
         service.index(expected).block();
@@ -249,7 +250,7 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
 
     @Test
     void indexShouldStoreOneDocumentPerIdentifier() throws Exception {
-        ContactAutocompleteDocument contact = new ContactAutocompleteDocument(PERSONAL, "carol.vcf", Optional.of("Carol"),
+        ContactAutocompleteDocument contact = new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("Carol"),
             document(PERSONAL, "carol.vcf", "Carol", "Home@other.test", "work@other.test").emails(),
             Set.of("+84901234567", "+33123456789"), Set.of("@carol:example.com", "@carol:work.example"));
         service.index(contact).block();
@@ -261,7 +262,7 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
         assertThat(hits).extracting(hit -> hit.source().path("identifierValue").asText())
             .containsExactlyInAnyOrder("Home@other.test", "work@other.test", "+84901234567", "+33123456789",
                 "@carol:example.com", "@carol:work.example");
-        assertThat(service.get(PERSONAL, "carol.vcf").block()).isEqualTo(contact);
+        assertThat(service.get(PERSONAL, new ContactId("carol.vcf")).block()).isEqualTo(contact);
         assertThat(hits).allSatisfy(hit -> {
             assertThat(hit.source().has("emails")).isFalse();
             assertThat(hit.source().has("phones")).isFalse();
@@ -272,7 +273,7 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
 
     @Test
     void indexShouldStorePhoneAndMatrixWithoutAnEmailPlaceholder() throws Exception {
-        ContactAutocompleteDocument contact = new ContactAutocompleteDocument(PERSONAL, "phone.vcf", Optional.of("Carol"),
+        ContactAutocompleteDocument contact = new ContactAutocompleteDocument(PERSONAL, new ContactId("phone.vcf"), Optional.of("Carol"),
             Set.of(), Set.of("+84901234567"), Set.of("@carol:example.com"));
         service.index(contact).block();
 
@@ -282,19 +283,19 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
             .containsExactlyInAnyOrder("PHONE", "MATRIX");
         assertThat(hits).extracting(hit -> hit.source().path("identifierValue").asText())
             .containsExactlyInAnyOrder("+84901234567", "@carol:example.com");
-        assertThat(service.get(PERSONAL, "phone.vcf").block()).isEqualTo(contact);
+        assertThat(service.get(PERSONAL, new ContactId("phone.vcf")).block()).isEqualTo(contact);
     }
 
     @Test
     void indexShouldReplaceAllIdentifierDocumentsWithoutAnExternalRefresh() throws Exception {
         // Given a contact with all identifier types followed immediately by an email-only replacement.
-        service.index(new ContactAutocompleteDocument(PERSONAL, "carol.vcf", Optional.of("Before"),
+        service.index(new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("Before"),
             document(PERSONAL, "carol.vcf", "Before", "old@other.test", "keep@other.test").emails(),
             Set.of("+84901234567"), Set.of("@carol:example.com"))).block();
         ContactAutocompleteDocument replacement = document(PERSONAL, "carol.vcf", "After", "keep@other.test", "new@other.test");
         service.index(replacement).block();
 
-        assertThat(service.get(PERSONAL, "carol.vcf").block()).isEqualTo(replacement);
+        assertThat(service.get(PERSONAL, new ContactId("carol.vcf")).block()).isEqualTo(replacement);
         var hits = client.search(new SearchRequest.Builder().index(CONFIGURATION.readAliasName().getValue()).build()).block().hits().hits();
         assertThat(hits).hasSize(2);
     }
@@ -305,7 +306,7 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
         service.index(empty).block();
         ContactAutocompleteDocument withEmails = document(PERSONAL, "carol.vcf", "Carol", "home@other.test", "work@other.test");
         service.index(withEmails).block();
-        assertThat(service.get(PERSONAL, "carol.vcf").block()).isEqualTo(withEmails);
+        assertThat(service.get(PERSONAL, new ContactId("carol.vcf")).block()).isEqualTo(withEmails);
 
         service.index(empty).block();
 
@@ -313,15 +314,15 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
         assertThat(hits).hasSize(1);
         assertThat(hits.getFirst().source().has("identifierType")).isFalse();
         assertThat(hits.getFirst().source().has("identifierValue")).isFalse();
-        assertThat(service.get(PERSONAL, "carol.vcf").block()).isEqualTo(empty);
+        assertThat(service.get(PERSONAL, new ContactId("carol.vcf")).block()).isEqualTo(empty);
     }
 
     @Test
     void deleteShouldRemoveAllIdentifierDocumentsWithoutAnExternalRefresh() throws Exception {
-        service.index(new ContactAutocompleteDocument(PERSONAL, "carol.vcf", Optional.of("Carol"),
+        service.index(new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("Carol"),
             document(PERSONAL, "carol.vcf", "Carol", "home@other.test", "work@other.test").emails(),
             Set.of("+84901234567"), Set.of("@carol:example.com"))).block();
-        service.delete(PERSONAL, "carol.vcf").block();
+        service.delete(PERSONAL, new ContactId("carol.vcf")).block();
 
         assertThat(client.search(new SearchRequest.Builder().index(CONFIGURATION.readAliasName().getValue()).build()).block().hits().hits()).isEmpty();
     }
@@ -329,7 +330,7 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
     @Test
     void deleteAllShouldRemoveContactsWithoutEmail() throws Exception {
         // Given a stored contact that never produces an email suggestion.
-        service.index(new ContactAutocompleteDocument(PERSONAL, "phone.vcf", Optional.of("Carol"),
+        service.index(new ContactAutocompleteDocument(PERSONAL, new ContactId("phone.vcf"), Optional.of("Carol"),
             Set.of(), Set.of("+84901234567"), Set.of("@carol:example.com"))).block();
         SearchRequest request = new SearchRequest.Builder()
             .index(CONFIGURATION.readAliasName().getValue()).build();
@@ -360,7 +361,7 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
             .extracting(suggestion -> suggestion.email().asString()).containsExactly("carol@other.test"));
         assertThat(service.autocomplete(query).collectList().block()).isEmpty();
         ContactAutocompleteDocument expected = document(PERSONAL, "carol.vcf", "Carol", "carol@other.test");
-        assertThat(custom.get(PERSONAL, "carol.vcf").block()).isEqualTo(expected);
+        assertThat(custom.get(PERSONAL, new ContactId("carol.vcf")).block()).isEqualTo(expected);
         assertThat(custom.list(PERSONAL).collectList().block()).containsExactly(expected);
         assertThat(custom.findByEmail(PERSONAL, new MailAddress("carol@other.test")).collectList().block()).containsExactly(expected);
 

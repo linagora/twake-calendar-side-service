@@ -34,6 +34,7 @@ import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocument;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection.AddressBookContactCollection;
+import com.linagora.calendar.storage.contactautocomplete.ContactId;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record ContactAutocompleteIndexDocument(String domainId,
@@ -65,7 +66,7 @@ public record ContactAutocompleteIndexDocument(String domainId,
             document.collection().domainId().value(),
             document.collection().type(),
             document.collection().collectionId(),
-            document.contactId(),
+            document.contactId().value(),
             document.displayName().orElse(null),
             document.firstname().orElse(null),
             document.surname().orElse(null),
@@ -92,7 +93,7 @@ public record ContactAutocompleteIndexDocument(String domainId,
 
         return new ContactAutocompleteDocument(
             metadata.toCollection(),
-            metadata.contactId(),
+            new ContactId(metadata.contactId()),
             Optional.ofNullable(metadata.displayName()),
             Optional.ofNullable(metadata.firstname()),
             Optional.ofNullable(metadata.surname()),

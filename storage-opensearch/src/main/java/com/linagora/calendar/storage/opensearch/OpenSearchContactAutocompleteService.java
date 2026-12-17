@@ -55,6 +55,7 @@ import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteServ
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteSuggestion;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteText;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection;
+import com.linagora.calendar.storage.contactautocomplete.ContactId;
 import com.linagora.calendar.storage.opensearch.ContactAutocompleteIndexDocument.IdentifierType;
 import com.linagora.calendar.storage.opensearch.ContactAutocompleteIndexMappingFactory.ContactFields;
 
@@ -106,7 +107,7 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
     }
 
     @Override
-    public Mono<Void> delete(ContactCollection collection, String contactId) {
+    public Mono<Void> delete(ContactCollection collection, ContactId contactId) {
         return deleteMatching(collection, contactQuery(collection, contactId), MAX_DELETE_RETRIES);
     }
 
@@ -121,7 +122,7 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
     }
 
     @Override
-    public Mono<ContactAutocompleteDocument> get(ContactCollection collection, String contactId) {
+    public Mono<ContactAutocompleteDocument> get(ContactCollection collection, ContactId contactId) {
         return read(collection, contactQuery(collection, contactId)).singleOrEmpty();
     }
 
@@ -135,7 +136,7 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
         return searchDocuments(collection, query)
             .map(ContactAutocompleteIndexDocument::contactId)
             .distinct()
-            .concatMap(contactId -> get(collection, contactId));
+            .concatMap(contactId -> get(collection, new ContactId(contactId)));
     }
 
     private Flux<ContactAutocompleteDocument> read(ContactCollection collection, Query query) {
@@ -267,9 +268,9 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
             .build().toQuery();
     }
 
-    private Query contactQuery(ContactCollection collection, String contactId) {
+    private Query contactQuery(ContactCollection collection, ContactId contactId) {
         return QueryBuilders.bool().filter(collectionQuery(collection))
-            .filter(term(ContactFields.CONTACT_ID, contactId)).build().toQuery();
+            .filter(term(ContactFields.CONTACT_ID, contactId.value())).build().toQuery();
     }
 
     private Query term(String field, String value) {

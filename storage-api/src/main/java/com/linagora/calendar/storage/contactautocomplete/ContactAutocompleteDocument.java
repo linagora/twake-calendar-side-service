@@ -28,7 +28,7 @@ import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableSet;
 
 public record ContactAutocompleteDocument(ContactCollection collection,
-                                          String contactId,
+                                          ContactId contactId,
                                           Optional<String> displayName,
                                           Optional<String> firstname,
                                           Optional<String> surname,
@@ -37,7 +37,7 @@ public record ContactAutocompleteDocument(ContactCollection collection,
                                           Set<String> matrixIds) {
     public ContactAutocompleteDocument {
         Preconditions.checkNotNull(collection, "collection must not be null");
-        Preconditions.checkArgument(StringUtils.isNotBlank(contactId), "contactId must not be blank");
+        Preconditions.checkNotNull(contactId, "contactId must not be null");
         Preconditions.checkNotNull(displayName, "displayName must not be null");
         Preconditions.checkNotNull(firstname, "firstname must not be null");
         Preconditions.checkNotNull(surname, "surname must not be null");
@@ -49,7 +49,7 @@ public record ContactAutocompleteDocument(ContactCollection collection,
         matrixIds = clean(matrixIds);
     }
 
-    public ContactAutocompleteDocument(ContactCollection collection, String contactId, Optional<String> displayName,
+    public ContactAutocompleteDocument(ContactCollection collection, ContactId contactId, Optional<String> displayName,
                                        Set<MailAddress> emails, Set<String> phones, Set<String> matrixIds) {
         this(collection, contactId, displayName, Optional.empty(), Optional.empty(), emails, phones, matrixIds);
     }

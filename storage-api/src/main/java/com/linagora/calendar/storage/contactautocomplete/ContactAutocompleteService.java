@@ -26,13 +26,13 @@ import reactor.core.publisher.Mono;
 public interface ContactAutocompleteService {
     Mono<Void> index(ContactAutocompleteDocument document);
 
-    Mono<Void> delete(ContactCollection collection, String contactId);
+    Mono<Void> delete(ContactCollection collection, ContactId contactId);
 
     Mono<Void> deleteAll(ContactCollection collection);
 
     Flux<ContactAutocompleteDocument> list(ContactCollection collection);
 
-    Mono<ContactAutocompleteDocument> get(ContactCollection collection, String contactId);
+    Mono<ContactAutocompleteDocument> get(ContactCollection collection, ContactId contactId);
 
     Flux<ContactAutocompleteDocument> findByEmail(ContactCollection collection, MailAddress email);
 

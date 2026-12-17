@@ -43,7 +43,7 @@ public class MemoryContactAutocompleteService implements ContactAutocompleteServ
                 .map(ContactAutocompleteText::normalize).orElse(null), Comparator.nullsLast(KEYWORD_ORDER))
         .thenComparing(suggestion -> ContactAutocompleteText.normalize(suggestion.email().asString()), KEYWORD_ORDER);
 
-    private final Table<ContactCollection, String, ContactAutocompleteDocument> documents = Tables.synchronizedTable(HashBasedTable.create());
+    private final Table<ContactCollection, ContactId, ContactAutocompleteDocument> documents = Tables.synchronizedTable(HashBasedTable.create());
 
     @Override
     public Mono<Void> index(ContactAutocompleteDocument document) {
@@ -51,7 +51,7 @@ public class MemoryContactAutocompleteService implements ContactAutocompleteServ
     }
 
     @Override
-    public Mono<Void> delete(ContactCollection collection, String contactId) {
+    public Mono<Void> delete(ContactCollection collection, ContactId contactId) {
         return Mono.fromRunnable(() -> documents.remove(collection, contactId));
     }
 
@@ -70,7 +70,7 @@ public class MemoryContactAutocompleteService implements ContactAutocompleteServ
     }
 
     @Override
-    public Mono<ContactAutocompleteDocument> get(ContactCollection collection, String contactId) {
+    public Mono<ContactAutocompleteDocument> get(ContactCollection collection, ContactId contactId) {
         return Mono.fromSupplier(() -> documents.get(collection, contactId));
     }
 
@@ -100,7 +100,7 @@ public class MemoryContactAutocompleteService implements ContactAutocompleteServ
                 .sorted(Comparator.comparing((ContactAutocompleteDocument document) -> document.collection().domainId().value(), KEYWORD_ORDER)
                     .thenComparing(document -> document.collection().type(), KEYWORD_ORDER)
                     .thenComparing(document -> document.collection().collectionId(), KEYWORD_ORDER)
-                    .thenComparing(ContactAutocompleteDocument::contactId, KEYWORD_ORDER))
+                    .thenComparing(document -> document.contactId().value(), KEYWORD_ORDER))
                 .toList();
         }
     }
