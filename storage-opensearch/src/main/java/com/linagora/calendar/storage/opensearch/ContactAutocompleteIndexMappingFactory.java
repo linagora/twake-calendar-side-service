@@ -26,8 +26,6 @@ import org.apache.james.backends.opensearch.IndexCreationFactory;
 import org.apache.james.backends.opensearch.OpenSearchConfiguration;
 import org.apache.james.backends.opensearch.ReactorOpenSearchClient;
 import org.apache.james.lifecycle.api.Startable;
-import org.opensearch.client.opensearch._types.analysis.Analyzer;
-import org.opensearch.client.opensearch._types.analysis.CustomAnalyzer;
 import org.opensearch.client.opensearch._types.mapping.KeywordProperty;
 import org.opensearch.client.opensearch._types.mapping.Property;
 import org.opensearch.client.opensearch._types.mapping.TypeMapping;
@@ -75,11 +73,6 @@ public class ContactAutocompleteIndexMappingFactory {
             .maxNgramDiff(contactConfiguration.getMaxNgramDiff())
             .analysis(new IndexSettingsAnalysis.Builder()
                 .analyzer(analysis.analyzer())
-                // Each identifier already contains one complete email, including reserved or international domains.
-                .analyzer(ContactMappingFactory.EMAIL_AUTO_COMPLETE_ANALYZER, new Analyzer(new CustomAnalyzer.Builder()
-                    .tokenizer("keyword")
-                    .filter(ContactMappingFactory.NGRAM_FILTER, ContactMappingFactory.LOWERCASE)
-                    .build()))
                 .filter(analysis.filter())
                 .normalizer(LOWERCASE_NORMALIZER, normalizer -> normalizer.custom(custom -> custom.filter("lowercase")))
                 .build())
