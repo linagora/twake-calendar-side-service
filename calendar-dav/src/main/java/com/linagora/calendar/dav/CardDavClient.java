@@ -44,7 +44,6 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.google.common.annotations.VisibleForTesting;
@@ -338,10 +337,8 @@ public class CardDavClient extends DavClient {
                 }
                 return responseBodyAsString(byteBufMono)
                     .flatMap(responseBody ->
-                        Mono.error(new DavClientException("""
-                                Unexpected status code: %d when exporting contact for addressBookURL %s
-                                %s
-                                """.formatted(response.status().code(), addressBookURL, responseBody))));
+                        Mono.error(new DavResponseException(response.status().code(),
+                            "exporting contact for addressBookURL %s".formatted(addressBookURL), responseBody)));
             });
     }
 
@@ -357,10 +354,8 @@ public class CardDavClient extends DavClient {
             }
             default -> responseBodyAsString(responseContent)
                 .flatMap(responseBody ->
-                    Mono.error(new DavClientException("""
-                        Unexpected status code: %d when creating contact %s
-                        %s
-                        """.formatted(response.status().code(), addressBookURL.vcardUri(vcardUid).toASCIIString(), responseBody))));
+                    Mono.error(new DavResponseException(response.status().code(),
+                        "creating contact %s".formatted(addressBookURL.vcardUri(vcardUid).toASCIIString()), responseBody)));
         };
     }
 
@@ -608,7 +603,7 @@ public class CardDavClient extends DavClient {
 
     private List<JsonNode> extractAddressBooks(String json) {
         try {
-            JsonNode node = JsonMapper.builder().build().readTree(json);
+            JsonNode node = OBJECT_MAPPER.readTree(json);
             ArrayNode books = (ArrayNode) node.path("_embedded").path("dav:addressbook");
             return Streams.stream(books.elements()).toList();
         } catch (JsonProcessingException e) {

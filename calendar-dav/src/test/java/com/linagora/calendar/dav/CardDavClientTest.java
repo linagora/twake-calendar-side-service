@@ -121,7 +121,7 @@ public class CardDavClientTest {
 
         assertThatThrownBy(() ->
             testee.upsertContact(user.username(), new AddressBookURL(user.id(), addressBook), vcardUid, vcard.getBytes(StandardCharsets.UTF_8)).block()
-        ).isInstanceOf(DavClientException.class);
+        ).isInstanceOfSatisfying(DavResponseException.class, error -> assertThat(error.statusCode()).isEqualTo(404));
     }
 
     @Test
@@ -201,7 +201,7 @@ public class CardDavClientTest {
 
         assertThatThrownBy(() ->
             testee.exportContact(user.username(), new AddressBookURL(user.id(), addressBook)).block()
-        ).isInstanceOf(DavClientException.class);
+        ).isInstanceOfSatisfying(DavResponseException.class, error -> assertThat(error.statusCode()).isEqualTo(404));
     }
 
     @Test

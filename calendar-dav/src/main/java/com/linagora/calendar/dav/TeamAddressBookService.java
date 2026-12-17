@@ -104,7 +104,8 @@ public class TeamAddressBookService {
             .flatMap(book -> cardDavClient.updateAddressBookProperties(book.domainId(), book.addressBookURL(), update)
                 .then(Mono.defer(() -> update.name()
                     .map(name -> repository.updateDisplayName(book.id(), name).then())
-                    .orElseGet(Mono::empty))));
+                    .orElseGet(Mono::empty)))
+                .doOnError(error -> LOGGER.error("Failed to update team address book '{}' in domain '{}'", book.id(), book.domainId(), error)));
     }
 
     public Mono<Void> delete(Domain domainName, OpenPaaSId id) {
@@ -112,7 +113,8 @@ public class TeamAddressBookService {
             .flatMap(domain -> repository.retrieve(id)
                 .filter(book -> book.domainId().equals(domain.id()))
                 .flatMap(book -> cardDavClient.deleteDomainAddressBook(book.domainId(), book.addressBookURL())
-                    .then(Mono.defer(() -> repository.delete(id)))))
+                    .then(Mono.defer(() -> repository.delete(id)))
+                    .doOnError(error -> LOGGER.error("Failed to delete team address book '{}' in domain '{}'", book.id(), book.domainId(), error))))
             .then();
     }
 
