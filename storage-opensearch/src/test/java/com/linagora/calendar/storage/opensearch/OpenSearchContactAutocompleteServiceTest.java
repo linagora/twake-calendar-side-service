@@ -302,11 +302,11 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
 
     @Test
     void autocompleteShouldMatchEmailInfixesUsingNgrams() {
-        index(PERSONAL, "carol.vcf", "Carol", "carol@other.test");
+        index(PERSONAL, "carol.vcf", "Carol", "carol@example.com");
 
-        assertThat(service.autocomplete(new ContactAutocompleteQuery("rol@other", Set.of(PERSONAL), 10)).collectList().block())
+        assertThat(service.autocomplete(new ContactAutocompleteQuery("rol@example", Set.of(PERSONAL), 10)).collectList().block())
             .extracting(suggestion -> suggestion.email().asString())
-            .containsExactly("carol@other.test");
+            .containsExactly("carol@example.com");
     }
 
     @ParameterizedTest

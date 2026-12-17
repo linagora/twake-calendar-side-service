@@ -77,12 +77,12 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
     @ParameterizedTest
     @ValueSource(strings = {"home@", "HOME@", "  HOME@  "})
     public void autocompleteShouldReturnOnlyMatchingEmails(String text) {
-        index(PERSONAL, "carol.vcf", "Carol", "Home@other.test", "Work@other.test");
+        index(PERSONAL, "carol.vcf", "Carol", "Home@example.com", "Work@example.com");
         ContactAutocompleteQuery query = new ContactAutocompleteQuery(text, Set.of(PERSONAL), 10);
 
         assertThat(service().autocomplete(query).collectList().block())
             .extracting(suggestion -> suggestion.email().asString())
-            .containsExactly("Home@other.test");
+            .containsExactly("Home@example.com");
     }
 
     @ParameterizedTest
@@ -116,9 +116,9 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
     public void autocompleteShouldKeepDifferentDisplayNamesWithSameStructuredNames(int limit) {
         // Given the same email and structured name, but different display names in two books.
         index(new ContactAutocompleteDocument(PERSONAL, new ContactId("john.vcf"), Optional.of("John (personal)"),
-            Optional.of("John"), Optional.of("Smith"), emails("john@other.test"), Set.of(), Set.of()));
+            Optional.of("John"), Optional.of("Smith"), emails("john@example.com"), Set.of(), Set.of()));
         index(new ContactAutocompleteDocument(SHARED, new ContactId("john.vcf"), Optional.of("My boss"),
-            Optional.of("John"), Optional.of("Smith"), emails("john@other.test"), Set.of(), Set.of()));
+            Optional.of("John"), Optional.of("Smith"), emails("john@example.com"), Set.of(), Set.of()));
 
         ContactAutocompleteQuery query = new ContactAutocompleteQuery("john@", Set.of(PERSONAL, SHARED), limit);
 
@@ -133,16 +133,16 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
     public void autocompleteShouldIgnoreStructuredNamesWhenDeduplicating(String displayName) {
         // Given the same email and display name, with different structured names.
         index(new ContactAutocompleteDocument(PERSONAL, new ContactId("first.vcf"), Optional.of(displayName),
-            Optional.of("John"), Optional.of("Smith"), emails("shared@other.test"), Set.of(), Set.of()));
+            Optional.of("John"), Optional.of("Smith"), emails("shared@example.com"), Set.of(), Set.of()));
         index(new ContactAutocompleteDocument(SHARED, new ContactId("second.vcf"), Optional.of(displayName),
-            Optional.of("Jane"), Optional.of("Doe"), emails("shared@other.test"), Set.of(), Set.of()));
+            Optional.of("Jane"), Optional.of("Doe"), emails("shared@example.com"), Set.of(), Set.of()));
 
         ContactAutocompleteQuery query = new ContactAutocompleteQuery("shared@", Set.of(PERSONAL, SHARED), 10);
 
         // Then structured names do not split the suggestion, even when displayName is absent.
         assertThat(service().autocomplete(query).collectList().block())
             .extracting(suggestion -> suggestion.email().asString(), suggestion -> suggestion.displayName().orElse(""))
-            .containsExactly(tuple("shared@other.test", displayName));
+            .containsExactly(tuple("shared@example.com", displayName));
     }
 
     @ParameterizedTest
@@ -198,8 +198,8 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
 
     @Test
     public void autocompleteShouldSelectDisplayNameFromRequestedCollections() {
-        index(SHARED, "secret.vcf", "AAA Secret", "shared@other.test");
-        index(PERSONAL, "visible.vcf", "Visible", "shared@other.test");
+        index(SHARED, "secret.vcf", "AAA Secret", "shared@example.com");
+        index(PERSONAL, "visible.vcf", "Visible", "shared@example.com");
         ContactAutocompleteQuery query = new ContactAutocompleteQuery("shared@", Set.of(PERSONAL), 10);
 
         assertThat(service().autocomplete(query).collectList().block())

@@ -54,6 +54,9 @@ public class MemoryContactAutocompleteService implements ContactAutocompleteServ
     }
 
     private record Entry(ContactAutocompleteDocument document, Optional<Long> syncToken, boolean deleted) {
+        boolean canBeReplacedBy(Optional<Long> nextToken) {
+            return nextToken.isEmpty() || syncToken.isEmpty() || nextToken.get() > syncToken.get();
+        }
     }
 
     private final Table<ContactCollection, ContactId, Map<Identifier, Entry>> documents = HashBasedTable.create();
@@ -143,7 +146,7 @@ public class MemoryContactAutocompleteService implements ContactAutocompleteServ
         Map<Identifier, Entry> rows = documents.row(document.collection())
             .computeIfAbsent(document.contactId(), ignored -> new LinkedHashMap<>());
         Entry stored = rows.get(identifier);
-        if (syncToken.isEmpty() || stored == null || stored.syncToken().isEmpty() || syncToken.get() > stored.syncToken().get()) {
+        if (stored == null || stored.canBeReplacedBy(syncToken)) {
             rows.put(identifier, new Entry(document, syncToken, deleted));
         }
     }
