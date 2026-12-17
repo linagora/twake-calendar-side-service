@@ -29,6 +29,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -56,6 +57,8 @@ import org.opensearch.client.opensearch.core.search.Hit;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.collect.ImmutableSet;
+import com.google.common.hash.Hashing;
+import com.linagora.calendar.storage.AddressBookURL;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocument;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteQuery;
@@ -81,7 +84,7 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
         ContactAutocompleteOpenSearchConfiguration.DEFAULT_INDEX_NAME,
         ContactAutocompleteOpenSearchConfiguration.DEFAULT_READ_ALIAS_NAME,
         ContactAutocompleteOpenSearchConfiguration.DEFAULT_WRITE_ALIAS_NAME,
-        1, 0);
+        1, 0, ContactAutocompleteOpenSearchConfiguration.DEFAULT_MAX_ROUTING_KEYS);
 
     @RegisterExtension
     final DockerOpenSearchExtension openSearch = new DockerOpenSearchExtension();
@@ -354,6 +357,35 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
             .containsExactly("carol@other.test");
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1, 2})
+    void autocompleteShouldOnlyReturnRequestedCollectionsWithMultipleShards(int maxRoutingKeys) {
+        BaseConfiguration properties = new BaseConfiguration();
+        properties.setProperty("opensearch.index.contact.autocomplete.name", "routed-contacts");
+        properties.setProperty("opensearch.alias.read.contact.autocomplete.name", "routed-contacts-read");
+        properties.setProperty("opensearch.alias.write.contact.autocomplete.name", "routed-contacts-write");
+        properties.setProperty("opensearch.nb.shards", 5);
+        properties.setProperty("opensearch.nb.replica", 0);
+        properties.setProperty("opensearch.contact.autocomplete.max.routing.keys", maxRoutingKeys);
+        ContactAutocompleteOpenSearchConfiguration configuration = ContactAutocompleteOpenSearchConfiguration.fromProperties(properties);
+        new ContactAutocompleteIndexMappingFactory.IndexCreator(configuration,
+            OpenSearchConfiguration.DEFAULT_CONFIGURATION, OpenSearchContactConfiguration.DEFAULT_CONFIGURATION, client).createIndexMapping();
+        ContactAutocompleteService routed = new OpenSearchContactAutocompleteService(client, configuration);
+
+        // Given readable books with comma and long IDs, plus another book outside the requested scope.
+        ContactCollection first = new AddressBookContactCollection(DOMAIN, new AddressBookURL(new OpenPaaSId("alice"), "contacts,personal"));
+        ContactCollection second = new AddressBookContactCollection(DOMAIN, new AddressBookURL(new OpenPaaSId("alice"), "contacts".repeat(400)));
+        routed.index(document(first, "carol.vcf", "Carol", "carol@example.com"), Optional.empty(), Optional.empty()).block();
+        routed.index(document(second, "carol.vcf", "Carol", "carol@work.example.com"), Optional.empty(), Optional.empty()).block();
+        routed.index(document(SHARED, "secret.vcf", "Carol", "secret@example.com"), Optional.empty(), Optional.empty()).block();
+        refresh();
+
+        // Then only contacts from the requested books are returned, with routing enabled or bypassed.
+        assertThat(routed.autocomplete(new ContactAutocompleteQuery("carol", Set.of(first, second), 10)).collectList().block())
+            .extracting(suggestion -> suggestion.email().asString())
+            .containsExactlyInAnyOrder("carol@example.com", "carol@work.example.com");
+    }
+
     @Test
     void indexShouldUpdateStoredIdentifiersWithoutVersionFields() throws Exception {
         ContactAutocompleteDocument previous = document(PERSONAL, "carol.vcf", "Before", "carol@other.test");
@@ -365,7 +397,8 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
         client.index(new IndexRequest.Builder<JsonNode>()
             .refresh(Refresh.True)
             .index(CONFIGURATION.writeAliasName().getValue())
-            .routing(String.join(":", PERSONAL.domainId().value(), PERSONAL.type(), PERSONAL.collectionId()))
+            .routing(Hashing.sha256()
+                .hashString(ContactAutocompleteIndexDocument.collectionKey(PERSONAL), StandardCharsets.UTF_8).toString())
             .id(stored.id())
             .document(source)
             .build()).block();

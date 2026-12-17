@@ -32,15 +32,18 @@ public record ContactAutocompleteOpenSearchConfiguration(IndexName indexName,
                                                          ReadAliasName readAliasName,
                                                          WriteAliasName writeAliasName,
                                                          int nbShards,
-                                                         int nbReplicas) {
+                                                         int nbReplicas,
+                                                         int maxRoutingKeys) {
 
     public static final IndexName DEFAULT_INDEX_NAME = new IndexName("contact-autocomplete");
     public static final ReadAliasName DEFAULT_READ_ALIAS_NAME = new ReadAliasName("contact-autocomplete-read");
     public static final WriteAliasName DEFAULT_WRITE_ALIAS_NAME = new WriteAliasName("contact-autocomplete-write");
+    public static final int DEFAULT_MAX_ROUTING_KEYS = 32;
 
     private static final String PROPERTY_INDEX_NAME = "opensearch.index.contact.autocomplete.name";
     private static final String PROPERTY_ALIAS_READ_NAME = "opensearch.alias.read.contact.autocomplete.name";
     private static final String PROPERTY_ALIAS_WRITE_NAME = "opensearch.alias.write.contact.autocomplete.name";
+    private static final String PROPERTY_MAX_ROUTING_KEYS = "opensearch.contact.autocomplete.max.routing.keys";
 
     public ContactAutocompleteOpenSearchConfiguration {
         Preconditions.checkArgument(indexName != null, "indexName must not be null");
@@ -48,6 +51,7 @@ public record ContactAutocompleteOpenSearchConfiguration(IndexName indexName,
         Preconditions.checkArgument(writeAliasName != null, "writeAliasName must not be null");
         Preconditions.checkArgument(nbShards > 0, "nbShards must be greater than 0");
         Preconditions.checkArgument(nbReplicas >= 0, "nbReplicas must be greater than or equal to 0");
+        Preconditions.checkArgument(maxRoutingKeys >= 0, "maxRoutingKeys must be greater than or equal to 0");
     }
 
     public static ContactAutocompleteOpenSearchConfiguration fromProperties(Configuration configuration) {
@@ -56,6 +60,7 @@ public record ContactAutocompleteOpenSearchConfiguration(IndexName indexName,
             Optional.ofNullable(configuration.getString(PROPERTY_ALIAS_READ_NAME)).map(ReadAliasName::new).orElse(DEFAULT_READ_ALIAS_NAME),
             Optional.ofNullable(configuration.getString(PROPERTY_ALIAS_WRITE_NAME)).map(WriteAliasName::new).orElse(DEFAULT_WRITE_ALIAS_NAME),
             configuration.getInteger(OpenSearchConfiguration.OPENSEARCH_NB_SHARDS, OpenSearchConfiguration.DEFAULT_NB_SHARDS),
-            configuration.getInteger(OpenSearchConfiguration.OPENSEARCH_NB_REPLICA, OpenSearchConfiguration.DEFAULT_NB_REPLICA));
+            configuration.getInteger(OpenSearchConfiguration.OPENSEARCH_NB_REPLICA, OpenSearchConfiguration.DEFAULT_NB_REPLICA),
+            configuration.getInteger(PROPERTY_MAX_ROUTING_KEYS, DEFAULT_MAX_ROUTING_KEYS));
     }
 }

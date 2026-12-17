@@ -181,6 +181,7 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
         }
         SearchRequest request = new SearchRequest.Builder()
             .index(configuration.readAliasName().getValue())
+            .routing(autocompleteRouting(query))
             .size(query.limit())
             .query(searchQuery(query))
             .sort(AUTOCOMPLETE_SORT)
@@ -385,6 +386,16 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
             .toQuery();
     }
 
+    private String autocompleteRouting(ContactAutocompleteQuery query) {
+        if (query.collections().size() > configuration.maxRoutingKeys()) {
+            return null;
+        }
+        return query.collections().stream()
+            .map(OpenSearchContactAutocompleteService::routingKey)
+            .map(RoutingKey::asString)
+            .collect(Collectors.joining(","));
+    }
+
     private Query scope(ContactAutocompleteQuery query) {
         return QueryBuilders.terms()
             .field(ContactFields.COLLECTION_KEY)
@@ -442,6 +453,8 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
     }
 
     private static RoutingKey routingKey(ContactCollection collection) {
-        return RoutingKey.fromString(collection.domainId().value() + ":" + collection.type() + ":" + collection.collectionId());
+        return RoutingKey.fromString(Hashing.sha256()
+            .hashString(ContactAutocompleteIndexDocument.collectionKey(collection), StandardCharsets.UTF_8)
+            .toString());
     }
 }
