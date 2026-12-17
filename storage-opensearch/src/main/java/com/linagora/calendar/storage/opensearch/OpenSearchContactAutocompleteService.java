@@ -252,20 +252,16 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
     }
 
     private Query scope(ContactAutocompleteQuery query) {
-        return QueryBuilders.bool()
-            .should(query.collections().stream()
-                .map(this::collectionQuery)
-                .toList())
-            .minimumShouldMatch("1")
+        return QueryBuilders.terms().field(ContactFields.COLLECTION_KEY)
+            .terms(terms -> terms.value(query.collections().stream()
+                .map(ContactAutocompleteIndexDocument::collectionKey)
+                .map(FieldValue::of)
+                .toList()))
             .build().toQuery();
     }
 
     private Query collectionQuery(ContactCollection collection) {
-        return QueryBuilders.bool()
-            .filter(term(ContactFields.DOMAIN_ID, collection.domainId().value()))
-            .filter(term(ContactFields.COLLECTION_TYPE, collection.type()))
-            .filter(term(ContactFields.COLLECTION_ID, collection.collectionId()))
-            .build().toQuery();
+        return term(ContactFields.COLLECTION_KEY, ContactAutocompleteIndexDocument.collectionKey(collection));
     }
 
     private Query contactQuery(ContactCollection collection, ContactId contactId) {

@@ -40,6 +40,7 @@ import com.linagora.calendar.storage.contactautocomplete.ContactId;
 public record ContactAutocompleteIndexDocument(String domainId,
                                                String collectionType,
                                                String collectionId,
+                                               String collectionKey,
                                                String contactId,
                                                String displayName,
                                                String firstname,
@@ -66,12 +67,17 @@ public record ContactAutocompleteIndexDocument(String domainId,
             document.collection().domainId().value(),
             document.collection().type(),
             document.collection().collectionId(),
+            collectionKey(document.collection()),
             document.contactId().value(),
             document.displayName().orElse(null),
             document.firstname().orElse(null),
             document.surname().orElse(null),
             identifierType,
             identifierValue);
+    }
+
+    public static String collectionKey(ContactCollection collection) {
+        return String.join("\u0000", collection.domainId().value(), collection.type(), collection.collectionId());
     }
 
     private ContactCollection toCollection() {

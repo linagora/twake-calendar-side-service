@@ -44,6 +44,7 @@ public class ContactAutocompleteIndexMappingFactory {
         String DOMAIN_ID = "domainId";
         String COLLECTION_TYPE = "collectionType";
         String COLLECTION_ID = "collectionId";
+        String COLLECTION_KEY = "collectionKey";
         String CONTACT_ID = "contactId";
         String DISPLAY_NAME = "displayName";
         String AUTOCOMPLETE_DISPLAY_NAME = "displayName.autocomplete";
@@ -101,6 +102,7 @@ public class ContactAutocompleteIndexMappingFactory {
                 .put(ContactFields.DOMAIN_ID, keyword)
                 .put(ContactFields.COLLECTION_TYPE, keyword)
                 .put(ContactFields.COLLECTION_ID, keyword)
+                .put(ContactFields.COLLECTION_KEY, keyword)
                 .put(ContactFields.CONTACT_ID, keyword)
                 .put(ContactFields.DISPLAY_NAME, name)
                 .put(ContactFields.FIRSTNAME, lowerCasedKeyword)

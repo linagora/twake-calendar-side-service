@@ -24,6 +24,7 @@ import static org.awaitility.Awaitility.await;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.IntStream;
 
 import org.apache.commons.configuration2.BaseConfiguration;
 import org.apache.james.backends.opensearch.DockerOpenSearchExtension;
@@ -43,7 +44,10 @@ import org.opensearch.client.opensearch.core.SearchRequest;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.google.common.collect.ImmutableSet;
+import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocument;
+import com.linagora.calendar.storage.contactautocomplete.ContactCollection;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteQuery;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteService;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteServiceContract;
@@ -172,6 +176,37 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
     }
 
     @Test
+    void autocompleteShouldReturnMatchingContactsWhenManyCollectionsAreRequested() {
+        Set<ContactCollection> collections = ImmutableSet.<ContactCollection>builder()
+            .addAll(IntStream.range(0, 1100)
+                .mapToObj(i -> new AddressBookContactCollection(new OpenPaaSId("domain-" + i), PERSONAL.addressBookURL()))
+                .toList())
+            .add(PERSONAL)
+            .build();
+        index(PERSONAL, "carol.vcf", "Carol", "carol@other.test");
+        index(SHARED, "secret.vcf", "Carol", "secret@other.test");
+
+        assertThat(service.autocomplete(new ContactAutocompleteQuery("carol", collections, 10)).collectList().block())
+            .extracting(suggestion -> suggestion.email().asString())
+            .containsExactly("carol@other.test");
+    }
+
+    @Test
+    void autocompleteShouldOnlyReturnContactsFromRequestedDomainAndCollectionPairs() {
+        OpenPaaSId otherDomain = new OpenPaaSId("domain-two");
+        ContactCollection allowed = new AddressBookContactCollection(otherDomain, SHARED.addressBookURL());
+        ContactCollection wrongDomain = new AddressBookContactCollection(otherDomain, PERSONAL.addressBookURL());
+        index(PERSONAL, "same.vcf", "Carol", "personal@other.test");
+        index(allowed, "same.vcf", "Carol", "allowed@other.test");
+        index(SHARED, "same.vcf", "Carol", "wrong-book@other.test");
+        index(wrongDomain, "same.vcf", "Carol", "wrong-domain@other.test");
+
+        assertThat(service.autocomplete(new ContactAutocompleteQuery("carol", Set.of(PERSONAL, allowed), 10)).collectList().block())
+            .extracting(suggestion -> suggestion.email().asString())
+            .containsExactlyInAnyOrder("personal@other.test", "allowed@other.test");
+    }
+
+    @Test
     void shouldPersistTheProposedMappingAndReplaceOptionalIdentifiers() throws Exception {
         service.index(new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("Carol"),
             Optional.of("Carol"), Optional.of("Smith"),
@@ -223,6 +258,7 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
                 "domainId": "domain-one",
                 "collectionType": "ADDRESS_BOOK",
                 "collectionId": "/addressbooks/alice/contacts",
+                "collectionKey": "domain-one\\u0000ADDRESS_BOOK\\u0000/addressbooks/alice/contacts",
                 "contactId": "carol.vcf",
                 "displayName": "Carol",
                 "identifierType": "EMAIL",
