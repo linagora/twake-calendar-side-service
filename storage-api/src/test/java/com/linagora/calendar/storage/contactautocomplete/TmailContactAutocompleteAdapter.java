@@ -53,11 +53,17 @@ public class TmailContactAutocompleteAdapter implements EmailAddressContactSearc
     }
 
     private final ContactAutocompleteService service;
+    private final Runnable refresh;
     private final Map<PersonalBook, ContactCollection> personalBooks = new ConcurrentHashMap<>();
     private final Set<ContactCollection> domainBooks = ConcurrentHashMap.newKeySet();
 
     public TmailContactAutocompleteAdapter(ContactAutocompleteService service) {
+        this(service, () -> { });
+    }
+
+    public TmailContactAutocompleteAdapter(ContactAutocompleteService service, Runnable refresh) {
         this.service = service;
+        this.refresh = refresh;
     }
 
     public Set<ContactCollection> indexedCollections() {
@@ -92,7 +98,12 @@ public class TmailContactAutocompleteAdapter implements EmailAddressContactSearc
             Optional.of(fields.fullName()).filter(name -> !name.isEmpty()),
             Optional.of(fields.firstname()), Optional.of(fields.surname()),
             Set.of(fields.address()), Set.of(), Set.of());
-        return service.index(document).thenReturn(EmailAddressContact.of(fields));
+        return service.get(collection, document.contactId())
+            .map(Optional::of)
+            .defaultIfEmpty(Optional.empty())
+            .flatMap(previous -> service.index(document, previous, Optional.empty()))
+            .then(Mono.fromRunnable(refresh))
+            .thenReturn(EmailAddressContact.of(fields));
     }
 
     @Override
@@ -129,8 +140,8 @@ public class TmailContactAutocompleteAdapter implements EmailAddressContactSearc
 
     private Mono<Void> delete(ContactCollection collection, MailAddress address) {
         return service.findByEmail(collection, address)
-            .concatMap(document -> service.delete(collection, document.contactId()))
-            .then();
+            .concatMap(document -> service.delete(document, Optional.empty()))
+            .then(Mono.fromRunnable(refresh));
     }
 
     @Override

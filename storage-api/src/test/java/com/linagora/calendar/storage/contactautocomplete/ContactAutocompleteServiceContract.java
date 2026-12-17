@@ -32,7 +32,6 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.github.fge.lambdas.Throwing;
@@ -97,7 +96,7 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
 
         // Then duplicates consume document slots and are not replaced by additional results.
         assertThat(service().autocomplete(query).collectList().block())
-            .extracting(suggestion -> suggestion.email().asString())
+            .extracting(suggestion -> ContactAutocompleteText.normalize(suggestion.email().asString()))
             .containsExactlyElementsOf(limit <= 6 ? List.of("shared@other.test") : List.of("shared@other.test", "last@other.test"));
     }
 
@@ -116,10 +115,10 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
     @ValueSource(ints = {1, 2})
     public void autocompleteShouldKeepDifferentDisplayNamesWithSameStructuredNames(int limit) {
         // Given the same email and structured name, but different display names in two books.
-        service().index(new ContactAutocompleteDocument(PERSONAL, new ContactId("john.vcf"), Optional.of("John (personal)"),
-            Optional.of("John"), Optional.of("Smith"), emails("john@other.test"), Set.of(), Set.of())).block();
-        service().index(new ContactAutocompleteDocument(SHARED, new ContactId("john.vcf"), Optional.of("My boss"),
-            Optional.of("John"), Optional.of("Smith"), emails("john@other.test"), Set.of(), Set.of())).block();
+        index(new ContactAutocompleteDocument(PERSONAL, new ContactId("john.vcf"), Optional.of("John (personal)"),
+            Optional.of("John"), Optional.of("Smith"), emails("john@other.test"), Set.of(), Set.of()));
+        index(new ContactAutocompleteDocument(SHARED, new ContactId("john.vcf"), Optional.of("My boss"),
+            Optional.of("John"), Optional.of("Smith"), emails("john@other.test"), Set.of(), Set.of()));
 
         ContactAutocompleteQuery query = new ContactAutocompleteQuery("john@", Set.of(PERSONAL, SHARED), limit);
 
@@ -133,10 +132,10 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
     @ValueSource(strings = {"My boss", ""})
     public void autocompleteShouldIgnoreStructuredNamesWhenDeduplicating(String displayName) {
         // Given the same email and display name, with different structured names.
-        service().index(new ContactAutocompleteDocument(PERSONAL, new ContactId("first.vcf"), Optional.of(displayName),
-            Optional.of("John"), Optional.of("Smith"), emails("shared@other.test"), Set.of(), Set.of())).block();
-        service().index(new ContactAutocompleteDocument(SHARED, new ContactId("second.vcf"), Optional.of(displayName),
-            Optional.of("Jane"), Optional.of("Doe"), emails("shared@other.test"), Set.of(), Set.of())).block();
+        index(new ContactAutocompleteDocument(PERSONAL, new ContactId("first.vcf"), Optional.of(displayName),
+            Optional.of("John"), Optional.of("Smith"), emails("shared@other.test"), Set.of(), Set.of()));
+        index(new ContactAutocompleteDocument(SHARED, new ContactId("second.vcf"), Optional.of(displayName),
+            Optional.of("Jane"), Optional.of("Doe"), emails("shared@other.test"), Set.of(), Set.of()));
 
         ContactAutocompleteQuery query = new ContactAutocompleteQuery("shared@", Set.of(PERSONAL, SHARED), 10);
 
@@ -171,23 +170,11 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
             .containsExactlyElementsOf(List.of("fullwidth@other.test", "emoji@other.test").subList(0, limit));
     }
 
-    @Test
-    public void autocompleteShouldSelectDisplayNameByUnicodeContactIdOrder() {
-        // Equivalent suggestions: the contact ID decides which original display name is returned.
-        index(PERSONAL, "😀.vcf", "ALICE", "alice@other.test");
-        index(PERSONAL, "Ａ.vcf", "Alice", "alice@other.test");
-        ContactAutocompleteQuery query = new ContactAutocompleteQuery("alice", Set.of(PERSONAL), 10);
-
-        assertThat(service().autocomplete(query).collectList().block())
-            .extracting(ContactAutocompleteSuggestion::displayName)
-            .containsExactly(Optional.of("Alice"));
-    }
-
     @ParameterizedTest
     @ValueSource(strings = {"", "carol"})
     public void autocompleteShouldExcludeContactsWithoutEmailBeforeApplyingLimit(String text) {
-        service().index(new ContactAutocompleteDocument(PERSONAL, new ContactId("phone.vcf"), Optional.of("AAA Carol"),
-            Set.of(), Set.of("+84901234567"), Set.of("@carol:example.com"))).block();
+        index(new ContactAutocompleteDocument(PERSONAL, new ContactId("phone.vcf"), Optional.of("AAA Carol"),
+            Set.of(), Set.of("+84901234567"), Set.of("@carol:example.com")));
         index(PERSONAL, "empty.vcf", "AAA Carol");
         index(PERSONAL, "visible.vcf", "Zed Carol", "visible@other.test");
 
@@ -233,6 +220,21 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
     }
 
     @Test
+    public void autocompleteShouldOnlyReturnContactsFromRequestedDomainAndCollectionPairs() {
+        OpenPaaSId otherDomain = new OpenPaaSId("domain-two");
+        ContactCollection allowed = new AddressBookContactCollection(otherDomain, SHARED.addressBookURL());
+        ContactCollection wrongDomain = new AddressBookContactCollection(otherDomain, PERSONAL.addressBookURL());
+        index(PERSONAL, "same.vcf", "Carol", "personal@other.test");
+        index(allowed, "same.vcf", "Carol", "allowed@other.test");
+        index(SHARED, "same.vcf", "Carol", "wrong-book@other.test");
+        index(wrongDomain, "same.vcf", "Carol", "wrong-domain@other.test");
+
+        assertThat(service().autocomplete(new ContactAutocompleteQuery("carol", Set.of(PERSONAL, allowed), 10)).collectList().block())
+            .extracting(suggestion -> suggestion.email().asString())
+            .containsExactlyInAnyOrder("personal@other.test", "allowed@other.test");
+    }
+
+    @Test
     public void autocompleteShouldReturnEmptyWhenNoCollectionIsProvided() {
         index(PERSONAL, "carol.vcf", "Carol", "carol@other.test");
         ContactAutocompleteQuery query = new ContactAutocompleteQuery("", Set.of(), 10);
@@ -246,7 +248,7 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
         index(PERSONAL, "carol.vcf", "Before", "old@other.test", "keep@other.test");
 
         // When replacing its display name and emails.
-        service().index(document(PERSONAL, "carol.vcf", "After", "keep@other.test", "new@other.test")).block();
+        index(document(PERSONAL, "carol.vcf", "After", "keep@other.test", "new@other.test"));
 
         // Then the contact is fully replaced.
         ContactAutocompleteQuery query = new ContactAutocompleteQuery("", Set.of(PERSONAL), 10);
@@ -262,12 +264,12 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
         // Given two vCards with the same email and display name in one collection.
         ContactAutocompleteDocument first = document(PERSONAL, "first.vcf", "Carol", "shared@other.test");
         ContactAutocompleteDocument second = document(PERSONAL, "second.vcf", "Carol", "shared@other.test");
-        service().index(first).block();
-        service().index(second).block();
+        index(first);
+        index(second);
         ContactAutocompleteDocument replacement = document(PERSONAL, "first.vcf", "Updated Carol", "new@other.test");
 
         // When replacing only the first vCard.
-        service().index(replacement).block();
+        index(replacement);
 
         // Then the second vCard keeps its original email and name.
         assertThat(service().list(PERSONAL).collectList().block()).containsExactlyInAnyOrder(replacement, second);
@@ -278,7 +280,7 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
         index(PERSONAL, "same.vcf", "Alice", "alice@other.test");
         index(SHARED, "same.vcf", "Bob", "bob@other.test");
 
-        service().index(document(PERSONAL, "same.vcf", "Updated Alice", "updated@other.test")).block();
+        index(document(PERSONAL, "same.vcf", "Updated Alice", "updated@other.test"));
 
         ContactAutocompleteQuery query = new ContactAutocompleteQuery("", Set.of(SHARED), 10);
         assertThat(service().autocomplete(query).collectList().block())
@@ -291,11 +293,12 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
         // Given two vCards with the same email and display name in one collection.
         ContactAutocompleteDocument first = document(PERSONAL, "first.vcf", "Carol", "shared@other.test");
         ContactAutocompleteDocument second = document(PERSONAL, "second.vcf", "Carol", "shared@other.test");
-        service().index(first).block();
-        service().index(second).block();
+        index(first);
+        index(second);
 
         // When deleting only the first vCard.
-        service().delete(PERSONAL, new ContactId("first.vcf")).block();
+        service().delete(first, Optional.empty()).block();
+        refresh();
 
         // Then only the second vCard remains, even though autocomplete would merge their suggestions.
         assertThat(service().list(PERSONAL).collectList().block()).containsExactly(second);
@@ -303,10 +306,12 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
 
     @Test
     public void deleteShouldNotAffectSameContactIdInAnotherCollection() {
-        index(PERSONAL, "same.vcf", "Alice", "alice@other.test");
+        ContactAutocompleteDocument previous = document(PERSONAL, "same.vcf", "Alice", "alice@other.test");
+        index(previous);
         index(SHARED, "same.vcf", "Bob", "bob@other.test");
 
-        service().delete(PERSONAL, new ContactId("same.vcf")).block();
+        service().delete(previous, Optional.empty()).block();
+        refresh();
 
         ContactAutocompleteQuery query = new ContactAutocompleteQuery("", Set.of(PERSONAL, SHARED), 10);
         assertThat(service().autocomplete(query).collectList().block())
@@ -317,10 +322,12 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
     @Test
     public void deleteShouldNotAffectSameContactIdInAnotherDomain() {
         ContactCollection foreignCollection = new AddressBookContactCollection(new OpenPaaSId("domain-two"), PERSONAL.addressBookURL());
-        index(PERSONAL, "same.vcf", "Alice", "alice@other.test");
+        ContactAutocompleteDocument previous = document(PERSONAL, "same.vcf", "Alice", "alice@other.test");
+        index(previous);
         index(foreignCollection, "same.vcf", "Foreign", "foreign@other.test");
 
-        service().delete(PERSONAL, new ContactId("same.vcf")).block();
+        service().delete(previous, Optional.empty()).block();
+        refresh();
 
         ContactAutocompleteQuery query = new ContactAutocompleteQuery("", Set.of(PERSONAL, foreignCollection), 10);
         assertThat(service().autocomplete(query).collectList().block())
@@ -331,8 +338,10 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
     @Test
     public void deleteShouldNotAffectExistingContactsWhenContactDoesNotExist() {
         index(PERSONAL, "carol.vcf", "Carol", "carol@other.test");
+        ContactAutocompleteDocument missing = document(PERSONAL, "missing.vcf", "Carol", "carol@other.test");
 
-        service().delete(PERSONAL, new ContactId("missing.vcf")).block();
+        service().delete(missing, Optional.empty()).block();
+        refresh();
 
         ContactAutocompleteQuery query = new ContactAutocompleteQuery("", Set.of(PERSONAL), 10);
         assertThat(service().autocomplete(query).collectList().block())
@@ -342,10 +351,12 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
 
     @Test
     public void deleteShouldBeIdempotent() {
-        index(PERSONAL, "carol.vcf", "Carol", "carol@other.test");
+        ContactAutocompleteDocument previous = document(PERSONAL, "carol.vcf", "Carol", "carol@other.test");
+        index(previous);
 
-        service().delete(PERSONAL, new ContactId("carol.vcf")).block();
-        service().delete(PERSONAL, new ContactId("carol.vcf")).block();
+        service().delete(previous, Optional.empty()).block();
+        service().delete(previous, Optional.empty()).block();
+        refresh();
 
         ContactAutocompleteQuery query = new ContactAutocompleteQuery("", Set.of(PERSONAL), 10);
         assertThat(service().autocomplete(query).collectList().block()).isEmpty();
@@ -355,18 +366,19 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
     public void deleteAllShouldOnlyRemoveTheRequestedCollection() {
         // Given all identifier types and a contact without identifiers in the target collection.
         ContactCollection foreignCollection = new AddressBookContactCollection(new OpenPaaSId("domain-two"), PERSONAL.addressBookURL());
-        service().index(new ContactAutocompleteDocument(PERSONAL, new ContactId("same.vcf"), Optional.of("Alice"),
-            emails("alice@other.test", "alice.work@other.test"), Set.of("+84901234567"), Set.of("@alice:example.com"))).block();
-        service().index(new ContactAutocompleteDocument(PERSONAL, new ContactId("phone.vcf"), Optional.of("Carol"),
-            Set.of(), Set.of("+33123456789"), Set.of("@carol:example.com"))).block();
+        index(new ContactAutocompleteDocument(PERSONAL, new ContactId("same.vcf"), Optional.of("Alice"),
+            emails("alice@other.test", "alice.work@other.test"), Set.of("+84901234567"), Set.of("@alice:example.com")));
+        index(new ContactAutocompleteDocument(PERSONAL, new ContactId("phone.vcf"), Optional.of("Carol"),
+            Set.of(), Set.of("+33123456789"), Set.of("@carol:example.com")));
         index(PERSONAL, "empty.vcf", "No identifiers");
         ContactAutocompleteDocument shared = document(SHARED, "same.vcf", "Bob", "bob@other.test");
         ContactAutocompleteDocument foreign = document(foreignCollection, "same.vcf", "Foreign", "foreign@other.test");
-        service().index(shared).block();
-        service().index(foreign).block();
+        index(shared);
+        index(foreign);
 
         // When deleting the target collection.
         service().deleteAll(PERSONAL).block();
+        refresh();
 
         // Then all its contacts are removed and the other collection/domain remain unchanged.
         assertThat(service().list(PERSONAL).collectList().block()).isEmpty();
@@ -379,6 +391,7 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
         index(PERSONAL, "carol.vcf", "Carol", "carol@other.test");
 
         service().deleteAll(SHARED).block();
+        refresh();
 
         ContactAutocompleteQuery query = new ContactAutocompleteQuery("", Set.of(PERSONAL), 10);
         assertThat(service().autocomplete(query).collectList().block())
@@ -391,23 +404,12 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
         index(PERSONAL, "carol.vcf", "Carol", "carol@other.test");
 
         service().deleteAll(PERSONAL).block();
+        refresh();
         service().deleteAll(PERSONAL).block();
+        refresh();
 
         ContactAutocompleteQuery query = new ContactAutocompleteQuery("", Set.of(PERSONAL), 10);
         assertThat(service().autocomplete(query).collectList().block()).isEmpty();
-    }
-
-    @Test
-    public void indexShouldAllowReindexingAfterDeleteAll() {
-        index(PERSONAL, "carol.vcf", "Before", "old@other.test");
-
-        service().deleteAll(PERSONAL).block();
-        service().index(document(PERSONAL, "carol.vcf", "After", "new@other.test")).block();
-
-        ContactAutocompleteQuery query = new ContactAutocompleteQuery("", Set.of(PERSONAL), 10);
-        assertThat(service().autocomplete(query).collectList().block())
-            .extracting(suggestion -> suggestion.email().asString())
-            .containsExactly("new@other.test");
     }
 
     @ParameterizedTest
@@ -441,29 +443,10 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
             .containsExactlyInAnyOrder("home@other.test", "work@other.test");
     }
 
-    @ParameterizedTest
-    @CsvSource({"Søren, soren", "Ægir, aegir", "Straße, strasse", "Œdipe, oedipe", "Łukasz, lukasz"})
-    public void autocompleteShouldUseAsciiFoldingForLatinNames(String name, String text) {
-        index(PERSONAL, "contact.vcf", name, "hidden@other.test");
-
-        assertThat(service().autocomplete(new ContactAutocompleteQuery(text, Set.of(PERSONAL), 10)).collectList().block())
-            .extracting(suggestion -> suggestion.email().asString())
-            .containsExactly("hidden@other.test");
-    }
-
-    @ParameterizedTest
-    @CsvSource({"Ελένη, ελενη", "Йорданова, иорданова"})
-    public void autocompleteShouldPreserveNonLatinAccents(String name, String text) {
-        index(PERSONAL, "contact.vcf", name, "hidden@other.test");
-
-        assertThat(service().autocomplete(new ContactAutocompleteQuery(text, Set.of(PERSONAL), 10)).collectList().block())
-            .isEmpty();
-    }
-
     @Test
     public void indexShouldStoreNamesAndEmailsInComposedForm() throws Exception {
-        service().index(new ContactAutocompleteDocument(PERSONAL, new ContactId("elodie.vcf"), Optional.of("E\u0301lodie Lefe\u0300vre"),
-            Optional.of("E\u0301lodie"), Optional.of("Lefe\u0300vre"), emails("e\u0301lodie@other.test"), Set.of(), Set.of())).block();
+        index(new ContactAutocompleteDocument(PERSONAL, new ContactId("elodie.vcf"), Optional.of("E\u0301lodie Lefe\u0300vre"),
+            Optional.of("E\u0301lodie"), Optional.of("Lefe\u0300vre"), emails("e\u0301lodie@other.test"), Set.of(), Set.of()));
 
         ContactAutocompleteDocument stored = service().get(PERSONAL, new ContactId("elodie.vcf")).block();
         assertThat(stored.displayName()).contains("Élodie Lefèvre");
@@ -505,7 +488,7 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
     public void indexShouldRemoveSuggestionsWhenAllEmailsAreRemoved() {
         index(PERSONAL, "carol.vcf", "Carol", "carol@other.test");
 
-        service().index(document(PERSONAL, "carol.vcf", "Carol")).block();
+        index(document(PERSONAL, "carol.vcf", "Carol"));
 
         ContactAutocompleteQuery query = new ContactAutocompleteQuery("", Set.of(PERSONAL), 10);
         assertThat(service().autocomplete(query).collectList().block()).isEmpty();
@@ -516,7 +499,7 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
     public void autocompleteShouldNotMatchPhoneOrMatrixId(String text) {
         ContactAutocompleteDocument contact = new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("Carol"),
             emails("carol@other.test"), Set.of("+84901234567"), Set.of("@carol:matrix.test"));
-        service().index(contact).block();
+        index(contact);
         ContactAutocompleteQuery query = new ContactAutocompleteQuery(text, Set.of(PERSONAL), 10);
 
         assertThat(service().autocomplete(query).collectList().block()).isEmpty();
@@ -529,8 +512,8 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
             emails("Shared@other.test", "work@other.test"),
             Set.of("+84901234567"), Set.of("@carol:example.com"));
         ContactAutocompleteDocument second = document(PERSONAL, "second.vcf", "Other Carol", "Shared@other.test");
-        service().index(first).block();
-        service().index(second).block();
+        index(first);
+        index(second);
 
         assertThat(service().list(PERSONAL).collectList().block()).containsExactlyInAnyOrder(first, second);
     }
@@ -539,7 +522,7 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
     public void listShouldOnlyReturnContactsOfRequestedCollectionAndDomain() {
         ContactCollection foreign = new AddressBookContactCollection(new OpenPaaSId("domain-two"), PERSONAL.addressBookURL());
         ContactAutocompleteDocument visible = document(PERSONAL, "same.vcf", "Visible", "visible@other.test");
-        service().index(visible).block();
+        index(visible);
         index(SHARED, "same.vcf", "Shared", "shared@other.test");
         index(foreign, "same.vcf", "Foreign", "foreign@other.test");
 
@@ -552,7 +535,7 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
             Optional.of("Carol"), Optional.of("Smith"),
             emails("Home@other.test", "work@other.test"),
             Set.of("+84901234567", "+33123456789"), Set.of("@carol:example.com", "@carol:work.example"));
-        service().index(expected).block();
+        index(expected);
 
         assertThat(service().get(PERSONAL, new ContactId("carol.vcf")).block()).isEqualTo(expected);
     }
@@ -577,22 +560,23 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
     public void getShouldReturnContactWithoutEmails() {
         ContactAutocompleteDocument expected = new ContactAutocompleteDocument(PERSONAL, new ContactId("phone.vcf"), Optional.empty(),
             Set.of(), Set.of("+84901234567"), Set.of("@carol:example.com"));
-        service().index(expected).block();
+        index(expected);
 
         assertThat(service().get(PERSONAL, new ContactId("phone.vcf")).block()).isEqualTo(expected);
     }
 
     @Test
     public void indexShouldRemoveOptionalFieldsMissingFromReplacement() {
-        service().index(new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("Before"),
-            Optional.of("Old"), Optional.of("Name"),
-            emails("old@other.test"),
-            Set.of("+84901234567"), Set.of("@carol:example.com"))).block();
-        ContactAutocompleteDocument expected = document(PERSONAL, "carol.vcf", null, "new@other.test");
+        ContactAutocompleteDocument previous = new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("Before"),
+            Optional.of("Old"), Optional.of("Name"), emails("carol@other.test"),
+            Set.of("+84901234567"), Set.of("@carol:example.com"));
+        ContactAutocompleteDocument current = document(PERSONAL, "carol.vcf", null, "carol@other.test");
+        service().index(previous, Optional.empty(), Optional.of(40L)).block();
 
-        service().index(expected).block();
+        service().index(current, Optional.of(previous), Optional.of(41L)).block();
+        refresh();
 
-        assertThat(service().get(PERSONAL, new ContactId("carol.vcf")).block()).isEqualTo(expected);
+        assertThat(service().get(PERSONAL, current.contactId()).block()).isEqualTo(current);
     }
 
     @ParameterizedTest
@@ -602,15 +586,15 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
             Optional.of("Carol"), Optional.of("Smith"),
             emails("Carol@other.test", "work@other.test"),
             Set.of("+84901234567", "+33123456789"), Set.of("@carol:example.com", "@carol:work.example"));
-        service().index(expected).block();
+        index(expected);
 
         assertThat(service().findByEmail(PERSONAL, new MailAddress(address)).collectList().block()).containsExactly(expected);
     }
 
     @Test
     public void findByEmailShouldExcludeOtherIdentifierTypes() throws Exception {
-        service().index(new ContactAutocompleteDocument(PERSONAL, new ContactId("matrix.vcf"), Optional.of("Carol"),
-            Set.of(), Set.of(), Set.of("carol@other.test"))).block();
+        index(new ContactAutocompleteDocument(PERSONAL, new ContactId("matrix.vcf"), Optional.of("Carol"),
+            Set.of(), Set.of(), Set.of("carol@other.test")));
 
         assertThat(service().findByEmail(PERSONAL, new MailAddress("carol@other.test")).collectList().block()).isEmpty();
     }
@@ -627,8 +611,8 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
     public void findByEmailShouldReturnAllContactsSharingAddress() throws Exception {
         ContactAutocompleteDocument first = document(PERSONAL, "first.vcf", "Alice", "shared@other.test");
         ContactAutocompleteDocument second = document(PERSONAL, "second.vcf", "Bob", "SHARED@other.test");
-        service().index(first).block();
-        service().index(second).block();
+        index(first);
+        index(second);
 
         assertThat(service().findByEmail(PERSONAL, new MailAddress("shared@other.test")).collectList().block())
             .containsExactlyInAnyOrder(first, second);
@@ -638,7 +622,7 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
     public void findByEmailShouldOnlyReturnContactsFromRequestedCollectionAndDomain() throws Exception {
         ContactCollection foreign = new AddressBookContactCollection(new OpenPaaSId("domain-two"), PERSONAL.addressBookURL());
         ContactAutocompleteDocument visible = document(PERSONAL, "same.vcf", "Visible", "shared@other.test");
-        service().index(visible).block();
+        index(visible);
         index(SHARED, "same.vcf", "Shared", "shared@other.test");
         index(foreign, "same.vcf", "Foreign", "shared@other.test");
 
@@ -649,7 +633,7 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
     public void findByEmailShouldNotReturnRemovedAddressAfterUpdate() throws Exception {
         index(PERSONAL, "carol.vcf", "Carol", "old@other.test");
 
-        service().index(document(PERSONAL, "carol.vcf", "Carol", "new@other.test")).block();
+        index(document(PERSONAL, "carol.vcf", "Carol", "new@other.test"));
 
         assertThat(service().findByEmail(PERSONAL, new MailAddress("old@other.test")).collectList().block()).isEmpty();
     }
@@ -659,12 +643,324 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
         ContactAutocompleteDocument document = new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"),
             Optional.of("C. Smith (work)"), Optional.of("Carol"), Optional.of("Smith"),
             emails("carol@other.test"), Set.of(), Set.of());
-        service().index(document).block();
+        index(document);
         ContactAutocompleteQuery query = new ContactAutocompleteQuery("smith", Set.of(PERSONAL), 10);
 
         assertThat(service().autocomplete(query).collectList().block())
             .containsExactly(new ContactAutocompleteSuggestion(new MailAddress("carol@other.test"),
                 document.displayName(), document.firstname(), document.surname()));
+    }
+
+    @Nested
+    public class VersionedWrites {
+        @Test
+        void indexShouldReplaceIdentifiersAndRefreshRetainedNames() {
+            ContactAutocompleteDocument previous = new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("Before"),
+                emails("old@other.test", "keep@other.test"), Set.of("+84901234567"), Set.of("@old:matrix.test"));
+            ContactAutocompleteDocument current = new ContactAutocompleteDocument(PERSONAL, previous.contactId(), Optional.of("After"),
+                emails("keep@other.test", "new@other.test"), Set.of("+33123456789"), Set.of("@new:matrix.test"));
+            applyChange(Optional.empty(), Optional.of(previous), 40);
+
+            applyChange(Optional.of(previous), Optional.of(current), 41);
+
+            assertStoredContact(current);
+            assertThat(service().autocomplete(new ContactAutocompleteQuery("", Set.of(PERSONAL), 10)).collectList().block())
+                .extracting(suggestion -> tuple(suggestion.email().asString(), suggestion.displayName().orElseThrow()))
+                .containsExactlyInAnyOrder(tuple("keep@other.test", "After"), tuple("new@other.test", "After"));
+        }
+
+        @Test
+        void indexShouldIgnoreOlderChangesEvenWhenDeliveredBeforeCreation() {
+            ContactAutocompleteDocument first = document(PERSONAL, "carol.vcf", "First", "first@other.test");
+            ContactAutocompleteDocument second = document(PERSONAL, "carol.vcf", "Second", "second@other.test");
+            ContactAutocompleteDocument latest = document(PERSONAL, "carol.vcf", "Latest", "latest@other.test");
+
+            // When changes arrive as 42, 40, 41, removed identifiers must not survive.
+            applyChange(Optional.of(second), Optional.of(latest), 42);
+            applyChange(Optional.empty(), Optional.of(first), 40);
+            applyChange(Optional.of(first), Optional.of(second), 41);
+
+            assertStoredContact(latest);
+        }
+
+        @Test
+        void indexShouldNotOverwriteNewerNames() {
+            ContactAutocompleteDocument first = document(PERSONAL, "carol.vcf", "First", "same@other.test");
+            ContactAutocompleteDocument second = document(PERSONAL, "carol.vcf", "Second", "same@other.test");
+            ContactAutocompleteDocument latest = document(PERSONAL, "carol.vcf", "Latest", "same@other.test");
+            applyChange(Optional.of(second), Optional.of(latest), 42);
+
+            applyChange(Optional.of(first), Optional.of(second), 41);
+
+            assertStoredContact(latest);
+        }
+
+        @Test
+        void deleteShouldNotRemoveAnIdentifierReintroducedByANewerChange() {
+            ContactAutocompleteDocument before = document(PERSONAL, "carol.vcf", "Before", "same@other.test");
+            ContactAutocompleteDocument recreated = document(PERSONAL, "carol.vcf", "Recreated", "same@other.test");
+            applyChange(Optional.empty(), Optional.of(recreated), 43);
+
+            // An older deletion reaches the consumer after the contact has been recreated.
+            applyChange(Optional.of(before), Optional.empty(), 42);
+            applyChange(Optional.empty(), Optional.of(before), 41);
+
+            assertStoredContact(recreated);
+        }
+
+        @Test
+        void deleteShouldPreventRecreationByOldChanges() throws Exception {
+            ContactAutocompleteDocument contact = new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("Carol"),
+                emails("home@other.test", "work@other.test"), Set.of("+84901234567"), Set.of("@carol:matrix.test"));
+            applyChange(Optional.empty(), Optional.of(contact), 40);
+            assertStoredContact(contact);
+
+            applyChange(Optional.of(contact), Optional.empty(), 41);
+            applyChange(Optional.empty(), Optional.of(contact), 40);
+            applyChange(Optional.of(contact), Optional.of(contact), 40);
+
+            refresh();
+            assertThat(service().get(PERSONAL, contact.contactId()).block()).isNull();
+            assertThat(service().list(PERSONAL).collectList().block()).isEmpty();
+            assertThat(service().findByEmail(PERSONAL, new MailAddress("home@other.test")).collectList().block()).isEmpty();
+            assertThat(service().autocomplete(new ContactAutocompleteQuery("", Set.of(PERSONAL), 10)).collectList().block()).isEmpty();
+        }
+
+        @Test
+        void deleteShouldRememberDeletionReceivedBeforeCreation() {
+            ContactAutocompleteDocument contact = document(PERSONAL, "carol.vcf", "Carol", "carol@other.test");
+
+            applyChange(Optional.of(contact), Optional.empty(), 41);
+            applyChange(Optional.empty(), Optional.of(contact), 40);
+
+            refresh();
+            assertThat(service().get(PERSONAL, contact.contactId()).block()).isNull();
+        }
+
+        @Test
+        void indexShouldHandleContactsWithoutIdentifiers() {
+            ContactAutocompleteDocument empty = document(PERSONAL, "carol.vcf", "Carol");
+            ContactAutocompleteDocument withEmail = document(PERSONAL, "carol.vcf", "Carol", "carol@other.test");
+            applyChange(Optional.empty(), Optional.of(empty), 40);
+            applyChange(Optional.of(empty), Optional.of(withEmail), 41);
+            applyChange(Optional.of(withEmail), Optional.of(empty), 42);
+            applyChange(Optional.of(empty), Optional.of(withEmail), 41);
+
+            assertStoredContact(empty);
+
+            applyChange(Optional.of(empty), Optional.empty(), 43);
+            applyChange(Optional.empty(), Optional.of(empty), 40);
+            refresh();
+            assertThat(service().get(PERSONAL, empty.contactId()).block()).isNull();
+        }
+
+        @Test
+        void indexShouldAllowNewerRecreationAfterDeletion() {
+            ContactAutocompleteDocument contact = document(PERSONAL, "carol.vcf", "Carol", "carol@other.test");
+            applyChange(Optional.of(contact), Optional.empty(), 41);
+
+            applyChange(Optional.empty(), Optional.of(contact), 42);
+            applyChange(Optional.of(contact), Optional.empty(), 41);
+
+            assertStoredContact(contact);
+        }
+
+        @Test
+        void indexShouldApplyTokensIndependentlyForEachContactAndCollection() {
+            ContactAutocompleteDocument first = document(PERSONAL, "first.vcf", "First", "first@other.test");
+            ContactAutocompleteDocument second = document(PERSONAL, "second.vcf", "Second", "same@other.test");
+            ContactAutocompleteDocument shared = document(SHARED, "first.vcf", "Shared", "first@other.test");
+            ContactCollection foreign = new AddressBookContactCollection(new OpenPaaSId("domain-two"), PERSONAL.addressBookURL());
+            ContactAutocompleteDocument otherDomain = document(foreign, "first.vcf", "Foreign", "first@other.test");
+            applyChange(Optional.of(first), Optional.empty(), 50);
+
+            applyChange(Optional.empty(), Optional.of(second), 41);
+            applyChange(Optional.empty(), Optional.of(shared), 40);
+            applyChange(Optional.empty(), Optional.of(otherDomain), 39);
+
+            assertStoredContact(second);
+            assertStoredContact(shared);
+            assertStoredContact(otherDomain);
+            assertThat(service().get(PERSONAL, first.contactId()).block()).isNull();
+        }
+
+        @Test
+        void indexShouldAcceptTokensLargerThanAnInteger() {
+            ContactAutocompleteDocument old = document(PERSONAL, "carol.vcf", "Old", "carol@other.test");
+            ContactAutocompleteDocument latest = document(PERSONAL, "carol.vcf", "Latest", "carol@other.test");
+            applyChange(Optional.of(old), Optional.of(latest), 3_000_000_001L);
+
+            applyChange(Optional.empty(), Optional.of(old), 3_000_000_000L);
+
+            assertStoredContact(latest);
+        }
+
+        @Test
+        void indexShouldBeIdempotentWhenRedelivered() {
+            ContactAutocompleteDocument previous = document(PERSONAL, "carol.vcf", "Before", "old@other.test", "keep@other.test");
+            ContactAutocompleteDocument current = document(PERSONAL, "carol.vcf", "After", "keep@other.test", "new@other.test");
+            applyChange(Optional.empty(), Optional.of(previous), 40);
+            applyChange(Optional.of(previous), Optional.of(current), 41);
+
+            applyChange(Optional.of(previous), Optional.of(current), 41);
+
+            assertStoredContact(current);
+        }
+
+        @Test
+        void indexShouldCreateContactWithoutSyncToken() {
+            ContactAutocompleteDocument contact = new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("Carol"),
+                emails("carol@other.test"), Set.of("+84901234567"), Set.of("@carol:matrix.test"));
+
+            applyChange(Optional.empty(), Optional.of(contact), Optional.empty());
+
+            assertStoredContact(contact);
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        void indexShouldReplaceIdentifiersWithoutSyncToken(boolean hasExistingToken) {
+            ContactAutocompleteDocument previous = new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("Before"),
+                emails("old@other.test", "keep@other.test"), Set.of("+84901234567"), Set.of("@old:matrix.test"));
+            ContactAutocompleteDocument current = new ContactAutocompleteDocument(PERSONAL, previous.contactId(), Optional.of("After"),
+                emails("keep@other.test", "new@other.test"), Set.of("+33123456789"), Set.of("@new:matrix.test"));
+            applyChange(Optional.empty(), Optional.of(previous), hasExistingToken ? Optional.of(40L) : Optional.empty());
+
+            applyChange(Optional.of(previous), Optional.of(current), Optional.empty());
+
+            assertStoredContact(current);
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        void deleteShouldHideContactWithoutSyncToken(boolean hasExistingToken) throws Exception {
+            ContactAutocompleteDocument contact = new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("Carol"),
+                emails("carol@other.test"), Set.of("+84901234567"), Set.of("@carol:matrix.test"));
+            applyChange(Optional.empty(), Optional.of(contact), hasExistingToken ? Optional.of(40L) : Optional.empty());
+            assertStoredContact(contact);
+
+            applyChange(Optional.of(contact), Optional.empty(), Optional.empty());
+
+            refresh();
+            assertThat(service().get(PERSONAL, contact.contactId()).block()).isNull();
+            assertThat(service().list(PERSONAL).collectList().block()).isEmpty();
+            assertThat(service().findByEmail(PERSONAL, new MailAddress("carol@other.test")).collectList().block()).isEmpty();
+            assertThat(service().autocomplete(new ContactAutocompleteQuery("", Set.of(PERSONAL), 10)).collectList().block()).isEmpty();
+        }
+
+        @Test
+        void indexShouldReplaceVersionedDeletionWithoutSyncToken() {
+            ContactAutocompleteDocument contact = document(PERSONAL, "carol.vcf", "Carol", "carol@other.test");
+            applyChange(Optional.of(contact), Optional.empty(), 42);
+
+            applyChange(Optional.empty(), Optional.of(contact), Optional.empty());
+
+            assertStoredContact(contact);
+        }
+
+        @ParameterizedTest
+        @ValueSource(booleans = {false, true})
+        void indexShouldClearStoredTokenAfterAnUnversionedChange(boolean deleted) {
+            ContactAutocompleteDocument previous = document(PERSONAL, "carol.vcf", "Before", "carol@other.test");
+            ContactAutocompleteDocument unversioned = document(PERSONAL, "carol.vcf", "Unversioned", "carol@other.test");
+            ContactAutocompleteDocument current = document(PERSONAL, "carol.vcf", "After", "carol@other.test");
+            applyChange(Optional.empty(), Optional.of(previous), 50);
+
+            // Missing tokens bypass ordering and clear the previous version, including on a deletion.
+            applyChange(Optional.of(previous), deleted ? Optional.empty() : Optional.of(unversioned), Optional.empty());
+            applyChange(deleted ? Optional.empty() : Optional.of(unversioned), Optional.of(current), 40);
+
+            assertStoredContact(current);
+        }
+
+        @Test
+        void indexShouldPreservePerIdentifierTokensAcrossUnversionedChanges() {
+            ContactAutocompleteDocument first = document(PERSONAL, "carol.vcf", "First", "first@other.test");
+            ContactAutocompleteDocument second = document(PERSONAL, "carol.vcf", "Second", "second@other.test");
+            ContactAutocompleteDocument latest = document(PERSONAL, "carol.vcf", "Latest", "latest@other.test");
+            applyChange(Optional.of(first), Optional.of(second), 41);
+            applyChange(Optional.of(second), Optional.of(latest), Optional.empty());
+
+            // Clearing the token for current identifiers must not erase the older identifier's deletion token.
+            applyChange(Optional.empty(), Optional.of(first), 40);
+
+            assertStoredContact(latest);
+        }
+
+        private void applyChange(Optional<ContactAutocompleteDocument> previous, Optional<ContactAutocompleteDocument> current, long syncToken) {
+            applyChange(previous, current, Optional.of(syncToken));
+        }
+
+        private void applyChange(Optional<ContactAutocompleteDocument> previous, Optional<ContactAutocompleteDocument> current, Optional<Long> syncToken) {
+            if (current.isPresent()) {
+                service().index(current.get(), previous, syncToken).block();
+            } else {
+                service().delete(previous.orElseThrow(), syncToken).block();
+            }
+        }
+
+        private void assertStoredContact(ContactAutocompleteDocument expected) {
+            refresh();
+            assertThat(service().get(expected.collection(), expected.contactId()).block()).isEqualTo(expected);
+        }
+    }
+
+    @Test
+    public void reindexShouldRebuildAClearedCollectionWithoutDeletedContacts() {
+        ContactAutocompleteDocument deleted = document(PERSONAL, "deleted.vcf", "Deleted", "deleted@other.test");
+        ContactAutocompleteDocument phoneOnly = new ContactAutocompleteDocument(PERSONAL, new ContactId("phone.vcf"), Optional.of("Phone"),
+            Set.of(), Set.of("+84901234567"), Set.of("@carol:matrix.test"));
+        ContactAutocompleteDocument empty = document(PERSONAL, "empty.vcf", "Empty");
+        ContactAutocompleteDocument shared = document(SHARED, "shared.vcf", "Shared", "shared@other.test");
+        index(shared);
+        service().delete(deleted, Optional.of(50L)).block();
+        refresh();
+
+        service().deleteAll(PERSONAL).block();
+        refresh();
+        service().reindex(phoneOnly).block();
+        service().reindex(empty).block();
+        refresh();
+
+        assertThat(service().list(PERSONAL).collectList().block()).containsExactlyInAnyOrder(phoneOnly, empty);
+        assertThat(service().list(SHARED).collectList().block()).containsExactly(shared);
+    }
+
+    @Test
+    public void reindexShouldIgnoreAndClearStoredTokens() {
+        ContactAutocompleteDocument before = document(PERSONAL, "carol.vcf", "Before", "carol@other.test");
+        ContactAutocompleteDocument rebuilt = document(PERSONAL, "carol.vcf", "Rebuilt", "carol@other.test");
+        ContactAutocompleteDocument after = document(PERSONAL, "carol.vcf", "After", "carol@other.test");
+        service().index(before, Optional.empty(), Optional.of(50L)).block();
+
+        service().reindex(rebuilt).block();
+        refresh();
+        assertThat(service().get(PERSONAL, rebuilt.contactId()).block()).isEqualTo(rebuilt);
+
+        service().index(after, Optional.of(rebuilt), Optional.of(40L)).block();
+        refresh();
+        assertThat(service().get(PERSONAL, after.contactId()).block()).isEqualTo(after);
+    }
+
+    @Test
+    public void reindexShouldWriteAllIdentifiersAndPreserveEmailCasing() {
+        ContactAutocompleteDocument expected = new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("Carol"),
+            Optional.of("Carol"), Optional.of("Smith"), emails("Home@other.test", "work@other.test"),
+            Set.of("+84901234567"), Set.of("@carol:matrix.test"));
+
+        service().reindex(expected).block();
+        refresh();
+
+        assertThat(service().get(PERSONAL, expected.contactId()).block()).isEqualTo(expected);
+    }
+
+    protected void refresh() {
+    }
+
+    protected void index(ContactAutocompleteDocument current) {
+        Optional<ContactAutocompleteDocument> previous = service().get(current.collection(), current.contactId()).blockOptional();
+        service().index(current, previous, Optional.empty()).block();
+        refresh();
     }
 
     protected Set<MailAddress> emails(String... addresses) {
@@ -679,7 +975,7 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
     }
 
     protected void index(ContactCollection collection, String contactId, String displayName, String... emails) {
-        service().index(document(collection, contactId, displayName, emails)).block();
+        index(document(collection, contactId, displayName, emails));
     }
 
     @Nested

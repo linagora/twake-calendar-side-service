@@ -19,9 +19,18 @@
 package com.linagora.calendar.storage.opensearch;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.awaitility.Awaitility.await;
 
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.IntStream;
@@ -35,23 +44,25 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.opensearch.client.opensearch._types.Refresh;
 import org.opensearch.client.opensearch._types.query_dsl.Query;
 import org.opensearch.client.opensearch._types.query_dsl.QueryBuilders;
 import org.opensearch.client.opensearch.core.IndexRequest;
 import org.opensearch.client.opensearch.core.SearchRequest;
+import org.opensearch.client.opensearch.core.search.Hit;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.collect.ImmutableSet;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocument;
-import com.linagora.calendar.storage.contactautocomplete.ContactCollection;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteQuery;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteService;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteServiceContract;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteText;
+import com.linagora.calendar.storage.contactautocomplete.ContactCollection;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection.AddressBookContactCollection;
 import com.linagora.calendar.storage.contactautocomplete.ContactId;
 import com.linagora.calendar.storage.contactautocomplete.TmailContactAutocompleteAdapter;
@@ -60,6 +71,9 @@ import com.linagora.tmail.james.jmap.OpenSearchContactConfiguration;
 import com.linagora.tmail.james.jmap.contact.MatchAllQuery;
 import com.linagora.tmail.james.jmap.contact.MatchQuery;
 import com.linagora.tmail.james.jmap.contact.QueryType;
+
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServiceContract {
     // A single shard ensures isolation tests exercise collection filters rather than physical routing.
@@ -82,7 +96,7 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
         new ContactAutocompleteIndexMappingFactory.IndexCreator(CONFIGURATION,
             OpenSearchConfiguration.DEFAULT_CONFIGURATION, OpenSearchContactConfiguration.DEFAULT_CONFIGURATION, client).createIndexMapping();
         service = new OpenSearchContactAutocompleteService(client, CONFIGURATION);
-        adapter = new TmailContactAutocompleteAdapter(service);
+        adapter = new TmailContactAutocompleteAdapter(service, this::refresh);
     }
 
     @Override
@@ -93,6 +107,45 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
     @Override
     protected TmailContactAutocompleteAdapter adapter() {
         return adapter;
+    }
+
+    @Override
+    protected void refresh() {
+        sendRequest(HttpRequest.newBuilder(openSearchUri("/_refresh"))
+            .POST(HttpRequest.BodyPublishers.noBody()).build());
+    }
+
+    private void disableAutomaticRefresh() {
+        sendRequest(HttpRequest.newBuilder(openSearchUri("/" + CONFIGURATION.indexName().getValue() + "/_settings"))
+            .header("Content-Type", "application/json")
+            .PUT(HttpRequest.BodyPublishers.ofString("{\"index\":{\"refresh_interval\":\"-1\"}}"))
+            .build());
+    }
+
+    private URI openSearchUri(String path) {
+        var docker = openSearch.getDockerOpenSearch();
+        return URI.create("http://" + docker.getIp() + ":" + docker.getHttpPort() + path);
+    }
+
+    private void sendRequest(HttpRequest request) {
+        try (var http = HttpClient.newHttpClient()) {
+            assertThat(http.send(request, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private List<ObjectNode> indexedIdentifierSources() throws IOException {
+        SearchRequest request = new SearchRequest.Builder()
+            .index(CONFIGURATION.readAliasName().getValue())
+            .size(100)
+            .build();
+        return client.search(request).block().hits().hits().stream()
+            .map(Hit::source)
+            .toList();
     }
 
     @Override
@@ -108,10 +161,100 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
         SearchRequest request = new SearchRequest.Builder()
             .index(CONFIGURATION.readAliasName().getValue())
             .size(0)
-            .query(indexQuery)
+            .query(QueryBuilders.bool().filter(indexQuery)
+                .mustNot(QueryBuilders.term().field(ContactFields.DELETED).value(value -> value.booleanValue(true)).build().toQuery())
+                .build().toQuery())
             .build();
         await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(client.search(request).block().hits().total().value())
             .isEqualTo(documentCount));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"index", "delete", "reindex"})
+    void writesShouldReportContactContextWhenBulkItemsFail(String operation) {
+        ContactAutocompleteDocument contact = document(PERSONAL, "carol.vcf", "Carol", "carol@other.test", "work@other.test");
+        // OpenSearch accepts the bulk request but rejects each write with a real item-level error.
+        sendRequest(HttpRequest.newBuilder(openSearchUri("/" + CONFIGURATION.indexName().getValue() + "/_settings"))
+            .header("Content-Type", "application/json")
+            .PUT(HttpRequest.BodyPublishers.ofString("{\"index\":{\"blocks.write\":true}}"))
+            .build());
+        Mono<Void> write = switch (operation) {
+            case "index" -> service.index(contact, Optional.empty(), Optional.of(42L));
+            case "delete" -> service.delete(contact, Optional.of(42L));
+            case "reindex" -> service.reindex(contact);
+            default -> throw new IllegalArgumentException("Unexpected operation: " + operation);
+        };
+
+        assertThatThrownBy(write::block)
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessageContaining("Failed to " + operation + " contact carol.vcf")
+            .hasMessageContaining(PERSONAL.collectionId())
+            .hasMessageContaining(DOMAIN.value())
+            .hasMessageContaining(PERSONAL.type())
+            .hasMessageContaining("documentId=")
+            .hasMessageContaining("status=403")
+            .hasMessageContaining("cluster_block_exception")
+            .hasCauseInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void indexShouldKeepTheNewestContactWhenChangesRunConcurrently() {
+        ContactAutocompleteDocument original = document(PERSONAL, "carol.vcf", "Original", "carol@other.test");
+        service.index(original, Optional.empty(), Optional.of(1L)).block();
+
+        Flux.range(2, 12)
+            .flatMap(token -> service.index(document(PERSONAL, "carol.vcf", "Version " + token, "carol@other.test"),
+                Optional.of(original),
+                Optional.of(token.longValue())), 4)
+            .then().block();
+
+        await().atMost(Duration.ofSeconds(15)).untilAsserted(() ->
+            assertThat(service.get(PERSONAL, original.contactId()).block())
+                .isEqualTo(document(PERSONAL, "carol.vcf", "Version 13", "carol@other.test")));
+    }
+
+    @Test
+    void indexShouldReplaceUnrefreshedIdentifiersUsingThePreviousContact() {
+        disableAutomaticRefresh();
+        ContactAutocompleteDocument before = document(PERSONAL, "carol.vcf", "Before", "old@other.test");
+        ContactAutocompleteDocument after = document(PERSONAL, "carol.vcf", "After", "new@other.test");
+        service.index(before, Optional.empty(), Optional.of(41L)).block();
+
+        service.index(after, Optional.of(before), Optional.of(42L)).block();
+        refresh();
+
+        assertThat(service.get(PERSONAL, before.contactId()).block()).isEqualTo(after);
+    }
+
+    @Test
+    void deleteShouldHideUnrefreshedIdentifiersUsingThePreviousContact() {
+        disableAutomaticRefresh();
+        ContactAutocompleteDocument before = document(PERSONAL, "carol.vcf", "Before", "old@other.test");
+        service.index(before, Optional.empty(), Optional.of(41L)).block();
+
+        service.delete(before, Optional.of(42L)).block();
+        refresh();
+
+        assertThat(service.get(PERSONAL, before.contactId()).block()).isNull();
+    }
+
+    @Test
+    void deleteAllShouldRemoveDeletionMarkersAndPreserveOtherCollections() throws Exception {
+        ContactAutocompleteDocument deleted = document(PERSONAL, "carol.vcf", "Carol", "carol@other.test");
+        ContactAutocompleteDocument shared = document(SHARED, "carol.vcf", "Carol", "carol@other.test");
+        service.delete(deleted, Optional.of(42L)).block();
+        index(new ContactAutocompleteDocument(PERSONAL, new ContactId("phone.vcf"), Optional.of("Carol"),
+            Set.of(), Set.of("+84901234567"), Set.of("@carol:example.com")));
+        index(PERSONAL, "empty.vcf", "No identifiers");
+        index(shared);
+        assertThat(indexedIdentifierSources()).hasSize(5);
+
+        service.deleteAll(PERSONAL).block();
+        refresh();
+
+        assertThat(indexedIdentifierSources())
+            .extracting(source -> source.path("collectionId").asText())
+            .containsExactly(SHARED.collectionId());
     }
 
     @Test
@@ -136,6 +279,25 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
         assertThat(service.autocomplete(new ContactAutocompleteQuery("tell", Set.of(PERSONAL), 10)).collectList().block())
             .extracting(suggestion -> suggestion.email().asString())
             .containsExactly("first@other.test");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Søren, soren", "Ægir, aegir", "Straße, strasse", "Œdipe, oedipe", "Łukasz, lukasz"})
+    void autocompleteShouldUseAsciiFoldingForLatinNames(String name, String text) {
+        index(PERSONAL, "contact.vcf", name, "hidden@other.test");
+
+        assertThat(service().autocomplete(new ContactAutocompleteQuery(text, Set.of(PERSONAL), 10)).collectList().block())
+            .extracting(suggestion -> suggestion.email().asString())
+            .containsExactly("hidden@other.test");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"Ελένη, ελενη", "Йорданова, иорданова"})
+    void autocompleteShouldPreserveNonLatinAccents(String name, String text) {
+        index(PERSONAL, "contact.vcf", name, "hidden@other.test");
+
+        assertThat(service().autocomplete(new ContactAutocompleteQuery(text, Set.of(PERSONAL), 10)).collectList().block())
+            .isEmpty();
     }
 
     @Test
@@ -167,7 +329,8 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
         new ContactAutocompleteIndexMappingFactory.IndexCreator(configuration, OpenSearchConfiguration.DEFAULT_CONFIGURATION,
             OpenSearchContactConfiguration.fromProperties(properties), client).createIndexMapping();
         ContactAutocompleteService custom = new OpenSearchContactAutocompleteService(client, configuration);
-        custom.index(document(PERSONAL, "benjamin.vcf", "Benjamin", "benjamin@other.test")).block();
+        custom.index(document(PERSONAL, "benjamin.vcf", "Benjamin", "benjamin@other.test"), Optional.empty(), Optional.empty()).block();
+        refresh();
 
         assertThat(custom.autocomplete(new ContactAutocompleteQuery("be", Set.of(PERSONAL), 10)).collectList().block()).isEmpty();
         assertThat(custom.autocomplete(new ContactAutocompleteQuery("ben", Set.of(PERSONAL), 10)).collectList().block())
@@ -192,191 +355,64 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
     }
 
     @Test
-    void autocompleteShouldOnlyReturnContactsFromRequestedDomainAndCollectionPairs() {
-        OpenPaaSId otherDomain = new OpenPaaSId("domain-two");
-        ContactCollection allowed = new AddressBookContactCollection(otherDomain, SHARED.addressBookURL());
-        ContactCollection wrongDomain = new AddressBookContactCollection(otherDomain, PERSONAL.addressBookURL());
-        index(PERSONAL, "same.vcf", "Carol", "personal@other.test");
-        index(allowed, "same.vcf", "Carol", "allowed@other.test");
-        index(SHARED, "same.vcf", "Carol", "wrong-book@other.test");
-        index(wrongDomain, "same.vcf", "Carol", "wrong-domain@other.test");
-
-        assertThat(service.autocomplete(new ContactAutocompleteQuery("carol", Set.of(PERSONAL, allowed), 10)).collectList().block())
-            .extracting(suggestion -> suggestion.email().asString())
-            .containsExactlyInAnyOrder("personal@other.test", "allowed@other.test");
-    }
-
-    @Test
-    void shouldPersistTheProposedMappingAndReplaceOptionalIdentifiers() throws Exception {
-        service.index(new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("Carol"),
-            Optional.of("Carol"), Optional.of("Smith"),
-            document(PERSONAL, "carol.vcf", "Carol", "carol@other.test").emails(),
-            Set.of("+84901234567"), Set.of("@carol:example.com"))).block();
-        SearchRequest request = new SearchRequest.Builder().index(CONFIGURATION.readAliasName().getValue()).build();
-
-        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
-            var hits = client.search(request).block().hits().hits();
-            assertThat(hits).hasSize(3);
-            assertThat(hits).extracting(hit -> hit.source().path("identifierType").asText())
-                .containsExactlyInAnyOrder("EMAIL", "PHONE", "MATRIX");
-            assertThat(hits).extracting(hit -> hit.source().path("identifierValue").asText())
-                .containsExactlyInAnyOrder("carol@other.test", "+84901234567", "@carol:example.com");
-            JsonNode source = hits.getFirst().source();
-            assertThat(source.path("domainId").asText()).isEqualTo(DOMAIN.value());
-            assertThat(source.path("collectionType").asText()).isEqualTo(AddressBookContactCollection.TYPE);
-            assertThat(source.path("collectionId").asText()).isEqualTo(PERSONAL.addressBookURL().asUri().toASCIIString());
-            assertThat(source.path("firstname").asText()).isEqualTo("Carol");
-            assertThat(source.path("surname").asText()).isEqualTo("Smith");
-            assertThat(source.has("fullName")).isFalse();
-            assertThat(source.path("displayName").asText()).isEqualTo("Carol");
-            assertThat(hits).allSatisfy(hit -> {
-                assertThat(hit.source().has("email")).isFalse();
-                assertThat(hit.source().has("phones")).isFalse();
-                assertThat(hit.source().has("matrixIds")).isFalse();
-            });
-        });
-
-        service.index(document(PERSONAL, "carol.vcf", "Carol", "carol@other.test")).block();
-
-        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> {
-            var hits = client.search(request).block().hits().hits();
-            assertThat(hits).hasSize(1);
-            JsonNode source = hits.getFirst().source();
-            assertThat(source.has("firstname")).isFalse();
-            assertThat(source.has("surname")).isFalse();
-            assertThat(source.has("fullName")).isFalse();
-            assertThat(source.path("identifierType").asText()).isEqualTo("EMAIL");
-            assertThat(source.path("identifierValue").asText()).isEqualTo("carol@other.test");
-        });
-    }
-
-    @Test
-    void shouldReadAndReplaceStoredIdentifierDocuments() throws Exception {
-        // Given a stored email identifier under its deterministic document identity.
-        JsonNode stored = new ObjectMapper().readTree("""
-            {
-                "domainId": "domain-one",
-                "collectionType": "ADDRESS_BOOK",
-                "collectionId": "/addressbooks/alice/contacts",
-                "collectionKey": "domain-one\\u0000ADDRESS_BOOK\\u0000/addressbooks/alice/contacts",
-                "contactId": "carol.vcf",
-                "displayName": "Carol",
-                "identifierType": "EMAIL",
-                "identifierValue": "carol@other.test"
-            }
-            """);
-        String documentId = "66c23b9515d76b66771075dd8ea0645222bef52761cb992120dbc1b867318ca4";
+    void indexShouldUpdateStoredIdentifiersWithoutVersionFields() throws Exception {
+        ContactAutocompleteDocument previous = document(PERSONAL, "carol.vcf", "Before", "carol@other.test");
+        index(previous);
+        var stored = client.search(new SearchRequest.Builder().index(CONFIGURATION.readAliasName().getValue()).build())
+            .block().hits().hits().getFirst();
+        ObjectNode source = stored.source().deepCopy();
+        source.remove(List.of(ContactFields.SYNC_TOKEN, ContactFields.DELETED));
         client.index(new IndexRequest.Builder<JsonNode>()
             .refresh(Refresh.True)
             .index(CONFIGURATION.writeAliasName().getValue())
-            .routing("domain-one:ADDRESS_BOOK:/addressbooks/alice/contacts")
-            .id(documentId)
-            .document(stored)
+            .routing(String.join(":", PERSONAL.domainId().value(), PERSONAL.type(), PERSONAL.collectionId()))
+            .id(stored.id())
+            .document(source)
             .build()).block();
+        assertThat(service.get(PERSONAL, previous.contactId()).block()).isEqualTo(previous);
+        ContactAutocompleteDocument current = document(PERSONAL, "carol.vcf", "After", "carol@other.test");
 
-        ContactAutocompleteDocument expected = document(PERSONAL, "carol.vcf", "Carol", "carol@other.test");
-        assertThat(service.get(PERSONAL, new ContactId("carol.vcf")).block()).isEqualTo(expected);
+        service.index(current, Optional.of(previous), Optional.of(41L)).block();
+        refresh();
 
-        // When reindexing the same identifier, its persisted identity remains the same.
-        service.index(expected).block();
-
-        var hits = client.search(new SearchRequest.Builder().index(CONFIGURATION.readAliasName().getValue()).build()).block().hits().hits();
-        assertThat(hits).extracting(hit -> hit.id()).containsExactly(documentId);
+        assertThat(service.get(PERSONAL, current.contactId()).block()).isEqualTo(current);
+        assertThat(indexedIdentifierSources()).hasSize(1);
     }
 
     @Test
     void indexShouldStoreOneDocumentPerIdentifier() throws Exception {
-        ContactAutocompleteDocument contact = new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("Carol"),
-            document(PERSONAL, "carol.vcf", "Carol", "Home@other.test", "work@other.test").emails(),
+        ContactAutocompleteDocument contact = new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("C. Smith"),
+            Optional.of("Carol"), Optional.of("Smith"), emails("Home@other.test", "work@other.test"),
             Set.of("+84901234567", "+33123456789"), Set.of("@carol:example.com", "@carol:work.example"));
-        service.index(contact).block();
 
-        var hits = client.search(new SearchRequest.Builder().index(CONFIGURATION.readAliasName().getValue()).build()).block().hits().hits();
-        assertThat(hits).hasSize(6);
-        assertThat(hits).extracting(hit -> hit.source().path("identifierType").asText())
-            .containsExactlyInAnyOrder("EMAIL", "EMAIL", "PHONE", "PHONE", "MATRIX", "MATRIX");
-        assertThat(hits).extracting(hit -> hit.source().path("identifierValue").asText())
-            .containsExactlyInAnyOrder("Home@other.test", "work@other.test", "+84901234567", "+33123456789",
-                "@carol:example.com", "@carol:work.example");
-        assertThat(service.get(PERSONAL, new ContactId("carol.vcf")).block()).isEqualTo(contact);
-        assertThat(hits).allSatisfy(hit -> {
-            assertThat(hit.source().has("emails")).isFalse();
-            assertThat(hit.source().has("phones")).isFalse();
-            assertThat(hit.source().has("matrixIds")).isFalse();
-            assertThat(hit.source().path("contactId").asText()).isEqualTo("carol.vcf");
+        index(contact);
+
+        List<ObjectNode> identifiers = indexedIdentifierSources();
+        assertThat(identifiers)
+            .extracting(source -> tuple(source.path("identifierType").asText(), source.path("identifierValue").asText()))
+            .containsExactlyInAnyOrder(
+                tuple("EMAIL", "Home@other.test"), tuple("EMAIL", "work@other.test"),
+                tuple("PHONE", "+84901234567"), tuple("PHONE", "+33123456789"),
+                tuple("MATRIX", "@carol:example.com"), tuple("MATRIX", "@carol:work.example"));
+        assertThat(identifiers).allSatisfy(source -> {
+            assertThat(source.path("domainId").asText()).isEqualTo(DOMAIN.value());
+            assertThat(source.path("collectionType").asText()).isEqualTo(PERSONAL.type());
+            assertThat(source.path("collectionId").asText()).isEqualTo(PERSONAL.collectionId());
+            assertThat(source.path("contactId").asText()).isEqualTo("carol.vcf");
+            assertThat(source.path("displayName").asText()).isEqualTo("C. Smith");
+            assertThat(source.path("firstname").asText()).isEqualTo("Carol");
+            assertThat(source.path("surname").asText()).isEqualTo("Smith");
         });
     }
 
     @Test
     void indexShouldStorePhoneAndMatrixWithoutAnEmailPlaceholder() throws Exception {
-        ContactAutocompleteDocument contact = new ContactAutocompleteDocument(PERSONAL, new ContactId("phone.vcf"), Optional.of("Carol"),
-            Set.of(), Set.of("+84901234567"), Set.of("@carol:example.com"));
-        service.index(contact).block();
+        index(new ContactAutocompleteDocument(PERSONAL, new ContactId("phone.vcf"), Optional.of("Carol"),
+            Set.of(), Set.of("+84901234567"), Set.of("@carol:example.com")));
 
-        var hits = client.search(new SearchRequest.Builder().index(CONFIGURATION.readAliasName().getValue()).build()).block().hits().hits();
-        assertThat(hits).hasSize(2);
-        assertThat(hits).extracting(hit -> hit.source().path("identifierType").asText())
-            .containsExactlyInAnyOrder("PHONE", "MATRIX");
-        assertThat(hits).extracting(hit -> hit.source().path("identifierValue").asText())
-            .containsExactlyInAnyOrder("+84901234567", "@carol:example.com");
-        assertThat(service.get(PERSONAL, new ContactId("phone.vcf")).block()).isEqualTo(contact);
-    }
-
-    @Test
-    void indexShouldReplaceAllIdentifierDocumentsWithoutAnExternalRefresh() throws Exception {
-        // Given a contact with all identifier types followed immediately by an email-only replacement.
-        service.index(new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("Before"),
-            document(PERSONAL, "carol.vcf", "Before", "old@other.test", "keep@other.test").emails(),
-            Set.of("+84901234567"), Set.of("@carol:example.com"))).block();
-        ContactAutocompleteDocument replacement = document(PERSONAL, "carol.vcf", "After", "keep@other.test", "new@other.test");
-        service.index(replacement).block();
-
-        assertThat(service.get(PERSONAL, new ContactId("carol.vcf")).block()).isEqualTo(replacement);
-        var hits = client.search(new SearchRequest.Builder().index(CONFIGURATION.readAliasName().getValue()).build()).block().hits().hits();
-        assertThat(hits).hasSize(2);
-    }
-
-    @Test
-    void indexShouldReplaceMetadataAndIdentifierDocumentsInBothDirections() throws Exception {
-        ContactAutocompleteDocument empty = document(PERSONAL, "carol.vcf", "Carol");
-        service.index(empty).block();
-        ContactAutocompleteDocument withEmails = document(PERSONAL, "carol.vcf", "Carol", "home@other.test", "work@other.test");
-        service.index(withEmails).block();
-        assertThat(service.get(PERSONAL, new ContactId("carol.vcf")).block()).isEqualTo(withEmails);
-
-        service.index(empty).block();
-
-        var hits = client.search(new SearchRequest.Builder().index(CONFIGURATION.readAliasName().getValue()).build()).block().hits().hits();
-        assertThat(hits).hasSize(1);
-        assertThat(hits.getFirst().source().has("identifierType")).isFalse();
-        assertThat(hits.getFirst().source().has("identifierValue")).isFalse();
-        assertThat(service.get(PERSONAL, new ContactId("carol.vcf")).block()).isEqualTo(empty);
-    }
-
-    @Test
-    void deleteShouldRemoveAllIdentifierDocumentsWithoutAnExternalRefresh() throws Exception {
-        service.index(new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("Carol"),
-            document(PERSONAL, "carol.vcf", "Carol", "home@other.test", "work@other.test").emails(),
-            Set.of("+84901234567"), Set.of("@carol:example.com"))).block();
-        service.delete(PERSONAL, new ContactId("carol.vcf")).block();
-
-        assertThat(client.search(new SearchRequest.Builder().index(CONFIGURATION.readAliasName().getValue()).build()).block().hits().hits()).isEmpty();
-    }
-
-    @Test
-    void deleteAllShouldRemoveContactsWithoutEmail() throws Exception {
-        // Given a stored contact that never produces an email suggestion.
-        service.index(new ContactAutocompleteDocument(PERSONAL, new ContactId("phone.vcf"), Optional.of("Carol"),
-            Set.of(), Set.of("+84901234567"), Set.of("@carol:example.com"))).block();
-        SearchRequest request = new SearchRequest.Builder()
-            .index(CONFIGURATION.readAliasName().getValue()).build();
-        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(client.search(request).block().hits().hits()).hasSize(2));
-
-        // When deleting the collection, filtering must not depend on the identifier type.
-        service.deleteAll(PERSONAL).block();
-
-        // Then the document itself is removed, not just its suggestions.
-        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(client.search(request).block().hits().hits()).isEmpty());
+        assertThat(indexedIdentifierSources())
+            .extracting(source -> tuple(source.path("identifierType").asText(), source.path("identifierValue").asText()))
+            .containsExactlyInAnyOrder(tuple("PHONE", "+84901234567"), tuple("MATRIX", "@carol:example.com"));
     }
 
     @Test
@@ -391,7 +427,7 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
         ContactAutocompleteService custom = new OpenSearchContactAutocompleteService(client, configuration);
 
         ContactAutocompleteQuery query = new ContactAutocompleteQuery("carol", Set.of(PERSONAL), 1);
-        custom.index(document(PERSONAL, "carol.vcf", "Carol", "carol@other.test")).block();
+        custom.index(document(PERSONAL, "carol.vcf", "Carol", "carol@other.test"), Optional.empty(), Optional.empty()).block();
 
         await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(custom.autocomplete(query).collectList().block())
             .extracting(suggestion -> suggestion.email().asString()).containsExactly("carol@other.test"));
@@ -404,8 +440,9 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
         index(PERSONAL, "carol.vcf", "Carol", "default@other.test");
 
         custom.deleteAll(PERSONAL).block();
+        refresh();
 
-        await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(custom.autocomplete(query).collectList().block()).isEmpty());
+        assertThat(custom.autocomplete(query).collectList().block()).isEmpty();
         assertThat(service.autocomplete(query).collectList().block())
             .extracting(suggestion -> suggestion.email().asString())
             .containsExactly("default@other.test");

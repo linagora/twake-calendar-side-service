@@ -18,16 +18,27 @@
 
 package com.linagora.calendar.storage.contactautocomplete;
 
+import java.util.Optional;
+
 import org.apache.james.core.MailAddress;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 public interface ContactAutocompleteService {
-    Mono<Void> index(ContactAutocompleteDocument document);
+    /**
+     * Creates or updates a contact; previous, when present, must have the same collection and contact ID as current.
+     * Missing tokens bypass the version check and clear the stored token.
+     */
+    Mono<Void> index(ContactAutocompleteDocument current, Optional<ContactAutocompleteDocument> previous, Optional<Long> syncToken);
 
-    Mono<Void> delete(ContactCollection collection, ContactId contactId);
+    /** Retains deletion markers to reject older changes. */
+    Mono<Void> delete(ContactAutocompleteDocument previous, Optional<Long> syncToken);
 
+    /** Writes without version checks; does not remove obsolete identifiers. */
+    Mono<Void> reindex(ContactAutocompleteDocument document);
+
+    /** Physically removes all documents, including deletion markers. */
     Mono<Void> deleteAll(ContactCollection collection);
 
     Flux<ContactAutocompleteDocument> list(ContactCollection collection);

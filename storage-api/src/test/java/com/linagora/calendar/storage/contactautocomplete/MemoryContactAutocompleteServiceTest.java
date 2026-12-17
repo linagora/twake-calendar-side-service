@@ -23,10 +23,6 @@ import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 
-import org.junit.jupiter.api.Disabled;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
-
 import com.linagora.tmail.james.jmap.contact.MatchAllQuery;
 import com.linagora.tmail.james.jmap.contact.MatchQuery;
 import com.linagora.tmail.james.jmap.contact.QueryType;
@@ -45,22 +41,6 @@ class MemoryContactAutocompleteServiceTest extends ContactAutocompleteServiceCon
     @Override
     protected TmailContactAutocompleteAdapter adapter() {
         return adapter;
-    }
-
-    @Override
-    @ParameterizedTest
-    @CsvSource({"Søren, soren", "Ægir, aegir", "Straße, strasse", "Œdipe, oedipe", "Łukasz, lukasz"})
-    @Disabled("Development-only Memory uses stripAccents, which does not implement OpenSearch ASCII folding for letters such as ø, æ and ß")
-    public void autocompleteShouldUseAsciiFoldingForLatinNames(String name, String text) {
-        super.autocompleteShouldUseAsciiFoldingForLatinNames(name, text);
-    }
-
-    @Override
-    @ParameterizedTest
-    @CsvSource({"Ελένη, ελενη", "Йорданова, иорданова"})
-    @Disabled("Development-only Memory uses stripAccents, which removes non-Latin accents preserved by OpenSearch ASCII folding")
-    public void autocompleteShouldPreserveNonLatinAccents(String name, String text) {
-        super.autocompleteShouldPreserveNonLatinAccents(name, text);
     }
 
     @Override

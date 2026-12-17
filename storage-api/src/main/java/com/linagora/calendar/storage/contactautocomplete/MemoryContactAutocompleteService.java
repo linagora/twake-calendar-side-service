@@ -20,14 +20,17 @@ package com.linagora.calendar.storage.contactautocomplete;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 import org.apache.james.core.MailAddress;
 
 import com.google.common.collect.HashBasedTable;
+import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Table;
-import com.google.common.collect.Tables;
 import com.google.common.primitives.UnsignedBytes;
 
 import reactor.core.publisher.Flux;
@@ -43,35 +46,77 @@ public class MemoryContactAutocompleteService implements ContactAutocompleteServ
                 .map(ContactAutocompleteText::normalize).orElse(null), Comparator.nullsLast(KEYWORD_ORDER))
         .thenComparing(suggestion -> ContactAutocompleteText.normalize(suggestion.email().asString()), KEYWORD_ORDER);
 
-    private final Table<ContactCollection, ContactId, ContactAutocompleteDocument> documents = Tables.synchronizedTable(HashBasedTable.create());
-
-    @Override
-    public Mono<Void> index(ContactAutocompleteDocument document) {
-        return Mono.fromRunnable(() -> documents.put(document.collection(), document.contactId(), document));
+    private enum IdentifierType {
+        EMAIL, PHONE, MATRIX, NONE
     }
 
-    @Override
-    public Mono<Void> delete(ContactCollection collection, ContactId contactId) {
-        return Mono.fromRunnable(() -> documents.remove(collection, contactId));
+    private record Identifier(IdentifierType type, String value) {
     }
 
-    @Override
-    public Mono<Void> deleteAll(ContactCollection collection) {
-        return Mono.fromRunnable(() -> documents.row(collection).clear());
+    private record Entry(ContactAutocompleteDocument document, Optional<Long> syncToken, boolean deleted) {
     }
 
+    private final Table<ContactCollection, ContactId, Map<Identifier, Entry>> documents = HashBasedTable.create();
+
     @Override
-    public Flux<ContactAutocompleteDocument> list(ContactCollection collection) {
-        return Flux.defer(() -> {
+    public Mono<Void> index(ContactAutocompleteDocument current,
+                            Optional<ContactAutocompleteDocument> previous,
+                            Optional<Long> syncToken) {
+        return Mono.fromRunnable(() -> {
+            Map<Identifier, ContactAutocompleteDocument> currentIdentifiers = identifiers(current);
             synchronized (documents) {
-                return Flux.fromIterable(List.copyOf(documents.row(collection).values()));
+                previous.ifPresent(document -> identifiers(document).forEach((identifier, row) -> {
+                    if (!currentIdentifiers.containsKey(identifier)) {
+                        write(identifier, row, syncToken, true);
+                    }
+                }));
+                currentIdentifiers.forEach((identifier, row) -> write(identifier, row, syncToken, false));
             }
         });
     }
 
     @Override
+    public Mono<Void> delete(ContactAutocompleteDocument previous, Optional<Long> syncToken) {
+        return Mono.fromRunnable(() -> {
+            synchronized (documents) {
+                identifiers(previous).forEach((identifier, row) -> write(identifier, row, syncToken, true));
+            }
+        });
+    }
+
+    @Override
+    public Mono<Void> reindex(ContactAutocompleteDocument document) {
+        return index(document, Optional.empty(), Optional.empty());
+    }
+
+    @Override
+    public Mono<Void> deleteAll(ContactCollection collection) {
+        return Mono.fromRunnable(() -> {
+            synchronized (documents) {
+                documents.row(collection).clear();
+            }
+        });
+    }
+
+    @Override
+    public Flux<ContactAutocompleteDocument> list(ContactCollection collection) {
+        return Mono.fromSupplier(() -> {
+            synchronized (documents) {
+                return documents.row(collection).values().stream()
+                    .map(this::merge)
+                    .flatMap(Optional::stream)
+                    .toList();
+            }
+        }).flatMapMany(Flux::fromIterable);
+    }
+
+    @Override
     public Mono<ContactAutocompleteDocument> get(ContactCollection collection, ContactId contactId) {
-        return Mono.fromSupplier(() -> documents.get(collection, contactId));
+        return Mono.fromSupplier(() -> {
+            synchronized (documents) {
+                return Optional.ofNullable(documents.get(collection, contactId)).flatMap(this::merge).orElse(null);
+            }
+        });
     }
 
     @Override
@@ -93,14 +138,54 @@ public class MemoryContactAutocompleteService implements ContactAutocompleteServ
                 suggestion.displayName().map(ContactAutocompleteText::normalize))));
     }
 
+    // Called under the documents lock; deletion markers keep their version independently for each identifier.
+    private void write(Identifier identifier, ContactAutocompleteDocument document, Optional<Long> syncToken, boolean deleted) {
+        Map<Identifier, Entry> rows = documents.row(document.collection())
+            .computeIfAbsent(document.contactId(), ignored -> new LinkedHashMap<>());
+        Entry stored = rows.get(identifier);
+        if (syncToken.isEmpty() || stored == null || stored.syncToken().isEmpty() || syncToken.get() > stored.syncToken().get()) {
+            rows.put(identifier, new Entry(document, syncToken, deleted));
+        }
+    }
+
+    private Map<Identifier, ContactAutocompleteDocument> identifiers(ContactAutocompleteDocument document) {
+        Map<Identifier, ContactAutocompleteDocument> rows = new LinkedHashMap<>();
+        document.emails().forEach(email -> rows.put(new Identifier(IdentifierType.EMAIL, email.asString()),
+            withIdentifiers(document, Set.of(email), Set.of(), Set.of())));
+        document.phones().forEach(phone -> rows.put(new Identifier(IdentifierType.PHONE, phone),
+            withIdentifiers(document, Set.of(), Set.of(phone), Set.of())));
+        document.matrixIds().forEach(matrixId -> rows.put(new Identifier(IdentifierType.MATRIX, matrixId),
+            withIdentifiers(document, Set.of(), Set.of(), Set.of(matrixId))));
+        if (rows.isEmpty()) {
+            rows.put(new Identifier(IdentifierType.NONE, ""), document);
+        }
+        return rows;
+    }
+
+    private ContactAutocompleteDocument withIdentifiers(ContactAutocompleteDocument metadata, Set<MailAddress> emails,
+                                                        Set<String> phones, Set<String> matrixIds) {
+        return new ContactAutocompleteDocument(metadata.collection(), metadata.contactId(), metadata.displayName(),
+            metadata.firstname(), metadata.surname(), emails, phones, matrixIds);
+    }
+
+    private Optional<ContactAutocompleteDocument> merge(Map<Identifier, Entry> rows) {
+        List<ContactAutocompleteDocument> active = rows.values().stream()
+            .filter(entry -> !entry.deleted())
+            .map(Entry::document)
+            .toList();
+        return active.stream().findFirst().map(metadata -> withIdentifiers(metadata,
+            active.stream().flatMap(document -> document.emails().stream()).collect(ImmutableSet.toImmutableSet()),
+            active.stream().flatMap(document -> document.phones().stream()).collect(ImmutableSet.toImmutableSet()),
+            active.stream().flatMap(document -> document.matrixIds().stream()).collect(ImmutableSet.toImmutableSet())));
+    }
+
     private List<ContactAutocompleteDocument> snapshot(ContactAutocompleteQuery query) {
         synchronized (documents) {
             return query.collections().stream()
                 .flatMap(collection -> documents.row(collection).values().stream())
-                .sorted(Comparator.comparing((ContactAutocompleteDocument document) -> document.collection().domainId().value(), KEYWORD_ORDER)
-                    .thenComparing(document -> document.collection().type(), KEYWORD_ORDER)
-                    .thenComparing(document -> document.collection().collectionId(), KEYWORD_ORDER)
-                    .thenComparing(document -> document.contactId().value(), KEYWORD_ORDER))
+                .flatMap(rows -> rows.values().stream())
+                .filter(entry -> !entry.deleted())
+                .map(Entry::document)
                 .toList();
         }
     }
@@ -112,7 +197,6 @@ public class MemoryContactAutocompleteService implements ContactAutocompleteServ
             .isPresent();
         return document.emails().stream()
             .filter(email -> nameMatches || ContactAutocompleteText.normalize(email.asString()).contains(text))
-            .sorted(Comparator.comparing(MailAddress::asString))
             .map(email -> new ContactAutocompleteSuggestion(email, document.displayName(), document.firstname(), document.surname()))
             .toList();
     }

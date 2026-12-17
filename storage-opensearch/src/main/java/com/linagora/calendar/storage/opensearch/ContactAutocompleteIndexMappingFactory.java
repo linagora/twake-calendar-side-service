@@ -46,6 +46,8 @@ public class ContactAutocompleteIndexMappingFactory {
         String COLLECTION_ID = "collectionId";
         String COLLECTION_KEY = "collectionKey";
         String CONTACT_ID = "contactId";
+        String SYNC_TOKEN = "syncToken";
+        String DELETED = "deleted";
         String DISPLAY_NAME = "displayName";
         String AUTOCOMPLETE_DISPLAY_NAME = "displayName.autocomplete";
         String AUTOCOMPLETE_IDENTIFIER_VALUE = "identifierValue.autocomplete";
@@ -53,7 +55,6 @@ public class ContactAutocompleteIndexMappingFactory {
         String SURNAME = "surname";
         String IDENTIFIER_TYPE = "identifierType";
         String IDENTIFIER_VALUE = "identifierValue";
-        String ORIGINAL_IDENTIFIER_VALUE = "identifierValue.raw";
     }
 
     static final String LOWERCASE_NORMALIZER = "contact_autocomplete_lowercase";
@@ -93,7 +94,6 @@ public class ContactAutocompleteIndexMappingFactory {
             .fields("autocomplete", tmailProperties.get(ContactMappingFactory.FIRSTNAME))
             .build());
         Property identifierValue = new Property(new KeywordProperty.Builder().normalizer(LOWERCASE_NORMALIZER)
-            .fields("raw", keyword)
             .fields("autocomplete", tmailProperties.get(ContactMappingFactory.EMAIL))
             .build());
 
@@ -104,6 +104,8 @@ public class ContactAutocompleteIndexMappingFactory {
                 .put(ContactFields.COLLECTION_ID, keyword)
                 .put(ContactFields.COLLECTION_KEY, keyword)
                 .put(ContactFields.CONTACT_ID, keyword)
+                .put(ContactFields.SYNC_TOKEN, new Property.Builder().long_(value -> value).build())
+                .put(ContactFields.DELETED, new Property.Builder().boolean_(value -> value).build())
                 .put(ContactFields.DISPLAY_NAME, name)
                 .put(ContactFields.FIRSTNAME, lowerCasedKeyword)
                 .put(ContactFields.SURNAME, lowerCasedKeyword)
