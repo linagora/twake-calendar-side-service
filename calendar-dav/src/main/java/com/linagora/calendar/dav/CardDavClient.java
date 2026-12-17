@@ -44,9 +44,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.json.JsonMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
@@ -138,6 +136,20 @@ public class CardDavClient extends DavClient {
             Preconditions.checkArgument(name.isPresent() || description.isPresent(),
                 "At least one of 'dav:name', 'carddav:description' must be provided");
             Preconditions.checkArgument(name.map(StringUtils::isNotBlank).orElse(true), "'dav:name' must not be blank");
+        }
+    }
+
+    public record AddressBookSharingUpdate(@JsonProperty("dav:share-resource") ShareResource resource) {
+        public AddressBookSharingUpdate {
+            Preconditions.checkArgument(resource != null, "Field 'dav:share-resource' is required");
+        }
+
+        public record ShareResource(@JsonProperty("dav:sharee") List<AddressBookSharee> sharees) {
+            public ShareResource {
+                Preconditions.checkArgument(sharees != null, "Field 'dav:sharee' must be a JSON array");
+                Preconditions.checkArgument(sharees.stream().noneMatch(sharee -> sharee == null), "Sharees must not be null");
+                sharees = List.copyOf(sharees);
+            }
         }
     }
 
@@ -325,10 +337,8 @@ public class CardDavClient extends DavClient {
                 }
                 return responseBodyAsString(byteBufMono)
                     .flatMap(responseBody ->
-                        Mono.error(new DavClientException("""
-                                Unexpected status code: %d when exporting contact for addressBookURL %s
-                                %s
-                                """.formatted(response.status().code(), addressBookURL, responseBody))));
+                        Mono.error(new DavResponseException(response.status().code(),
+                            "exporting contact for addressBookURL %s".formatted(addressBookURL), responseBody)));
             });
     }
 
@@ -344,10 +354,8 @@ public class CardDavClient extends DavClient {
             }
             default -> responseBodyAsString(responseContent)
                 .flatMap(responseBody ->
-                    Mono.error(new DavClientException("""
-                        Unexpected status code: %d when creating contact %s
-                        %s
-                        """.formatted(response.status().code(), addressBookURL.vcardUri(vcardUid).toASCIIString(), responseBody))));
+                    Mono.error(new DavResponseException(response.status().code(),
+                        "creating contact %s".formatted(addressBookURL.vcardUri(vcardUid).toASCIIString()), responseBody)));
         };
     }
 
@@ -595,7 +603,7 @@ public class CardDavClient extends DavClient {
 
     private List<JsonNode> extractAddressBooks(String json) {
         try {
-            JsonNode node = JsonMapper.builder().build().readTree(json);
+            JsonNode node = OBJECT_MAPPER.readTree(json);
             ArrayNode books = (ArrayNode) node.path("_embedded").path("dav:addressbook");
             return Streams.stream(books.elements()).toList();
         } catch (JsonProcessingException e) {
@@ -654,13 +662,25 @@ public class CardDavClient extends DavClient {
     }
 
     public Mono<Void> deleteUserAddressBook(Username username, AddressBookURL addressBookURL) {
-        return httpClientWithImpersonation(username).headers(headers -> headers
+        return deleteAddressBook(httpClientWithImpersonation(username), addressBookURL, false);
+    }
+
+    public Mono<Void> deleteDomainAddressBook(OpenPaaSId domainId, AddressBookURL addressBookURL) {
+        return httpClientWithTechnicalToken(domainId)
+            .flatMap(client -> deleteAddressBook(client, addressBookURL, true));
+    }
+
+    private Mono<Void> deleteAddressBook(HttpClient authenticatedClient, AddressBookURL addressBookURL, boolean ignoreMissing) {
+        return authenticatedClient.headers(headers -> headers
                 .add(HttpHeaderNames.ACCEPT, CONTENT_TYPE_VCARD_JSON))
             .delete()
             .uri(addressBookURL.asUri().toASCIIString())
             .responseSingle((response, buf) -> {
                 if (response.status().code() == HttpStatus.SC_NO_CONTENT) {
                     return Mono.empty();
+                }
+                if (ignoreMissing && response.status().code() == HttpStatus.SC_NOT_FOUND) {
+                    return buf.then();
                 }
                 if (response.status().code() == HttpStatus.SC_NOT_IMPLEMENTED) {
                     return Mono.error(new SystemAddressBookException(addressBookURL));
@@ -738,6 +758,10 @@ public class CardDavClient extends DavClient {
         return listAddressBooksAsBytes(Mono.just(httpClientWithImpersonation(username)), userId);
     }
 
+    public Mono<byte[]> listDomainAddressBooksAsBytes(OpenPaaSId domainId, OpenPaaSId baseId) {
+        return listAddressBooksAsBytes(httpClientWithTechnicalToken(domainId), baseId);
+    }
+
     private Mono<byte[]> listAddressBooksAsBytes(Mono<HttpClient> authenticatedClient, OpenPaaSId baseId) {
         String uri = ADDRESS_BOOK_LIST_URI_TEMPLATE.formatted(baseId.value());
         return authenticatedClient.flatMap(client -> client
@@ -750,9 +774,8 @@ public class CardDavClient extends DavClient {
                 }
                 return buf.asString(StandardCharsets.UTF_8)
                     .defaultIfEmpty(StringUtils.EMPTY)
-                    .flatMap(errorBody -> Mono.error(new DavClientException(
-                        "Unexpected status code: %d when listing address books for %s\n%s"
-                            .formatted(response.status().code(), baseId.value(), errorBody))));
+                    .flatMap(errorBody -> Mono.error(new DavResponseException(response.status().code(),
+                        "listing address books for %s".formatted(baseId.value()), errorBody)));
             }));
     }
 
@@ -825,6 +848,10 @@ public class CardDavClient extends DavClient {
             .hasElement();
     }
 
+    public Mono<Long> countContacts(OpenPaaSId domainId, AddressBookURL addressBookURL) {
+        return countContacts(httpClientWithTechnicalToken(domainId), addressBookURL);
+    }
+
     private Mono<Long> countContacts(Mono<HttpClient> authenticatedClient, AddressBookURL addressBookURL) {
         return retrieveAddressBookMetadata(authenticatedClient, addressBookURL)
             .flatMap(addressBook -> Optional.of(addressBook.path(NUMBER_OF_CONTACTS_PROPERTY))
@@ -837,6 +864,10 @@ public class CardDavClient extends DavClient {
 
     public Mono<JsonNode> fetchAddressBookMetadata(Username username, AddressBookURL addressBookURL) {
         return retrieveAddressBookMetadata(Mono.just(httpClientWithImpersonation(username)), addressBookURL);
+    }
+
+    public Mono<JsonNode> fetchAddressBookMetadata(OpenPaaSId domainId, AddressBookURL addressBookURL) {
+        return retrieveAddressBookMetadata(httpClientWithTechnicalToken(domainId), addressBookURL);
     }
 
     private Mono<JsonNode> retrieveAddressBookMetadata(Mono<HttpClient> authenticatedClient, AddressBookURL addressBookURL) {
@@ -892,8 +923,17 @@ public class CardDavClient extends DavClient {
      * through a PROPPATCH on the address book JSON endpoint.
      */
     public Mono<Void> updateAddressBookProperties(Username username, AddressBookURL addressBookURL, AddressBookPropertiesUpdate update) {
+        return updateAddressBookProperties(httpClientWithImpersonation(username), addressBookURL, update);
+    }
+
+    public Mono<Void> updateAddressBookProperties(OpenPaaSId domainId, AddressBookURL addressBookURL, AddressBookPropertiesUpdate update) {
+        return httpClientWithTechnicalToken(domainId)
+            .flatMap(client -> updateAddressBookProperties(client, addressBookURL, update));
+    }
+
+    private Mono<Void> updateAddressBookProperties(HttpClient authenticatedClient, AddressBookURL addressBookURL, AddressBookPropertiesUpdate update) {
         String uri = addressBookURL.asUri().toASCIIString();
-        return httpClientWithImpersonation(username)
+        return authenticatedClient
             .headers(headers -> headers
                 .add(HttpHeaderNames.CONTENT_TYPE, "application/json")
                 .add(HttpHeaderNames.ACCEPT, "application/json"))
@@ -910,12 +950,21 @@ public class CardDavClient extends DavClient {
     }
 
     public Mono<Void> updateAddressBookPublicRight(Username username, AddressBookURL addressBookURL, boolean publish) {
+        return updateAddressBookPublicRight(httpClientWithImpersonation(username), addressBookURL, publish);
+    }
+
+    public Mono<Void> updateAddressBookPublicRight(OpenPaaSId domainId, AddressBookURL addressBookURL, boolean publish) {
+        return httpClientWithTechnicalToken(domainId)
+            .flatMap(client -> updateAddressBookPublicRight(client, addressBookURL, publish));
+    }
+
+    private Mono<Void> updateAddressBookPublicRight(HttpClient authenticatedClient, AddressBookURL addressBookURL, boolean publish) {
         String uri = addressBookURL.asUri().toASCIIString();
         byte[] payload = publish
             ? "{\"dav:publish-addressbook\":{\"privilege\":\"{DAV:}read\"}}".getBytes(StandardCharsets.UTF_8)
             : "{\"dav:unpublish-addressbook\":true}".getBytes(StandardCharsets.UTF_8);
 
-        return httpClientWithImpersonation(username)
+        return authenticatedClient
             .headers(headers -> headers
                 .add(HttpHeaderNames.CONTENT_TYPE, "application/json")
                 .add(HttpHeaderNames.ACCEPT, "application/json"))
@@ -933,18 +982,27 @@ public class CardDavClient extends DavClient {
 
     public Mono<Void> updateAddressBookShares(Username username, AddressBookURL addressBookURL,
                                               List<AddressBookSharee> sharees) {
+        return updateAddressBookShares(httpClientWithImpersonation(username), addressBookURL,
+            new AddressBookSharingUpdate(new AddressBookSharingUpdate.ShareResource(sharees)));
+    }
+
+    public Mono<Void> updateAddressBookShares(OpenPaaSId domainId, AddressBookURL addressBookURL,
+                                              AddressBookSharingUpdate update) {
+        return httpClientWithTechnicalToken(domainId)
+            .flatMap(client -> updateAddressBookShares(client, addressBookURL, update));
+    }
+
+    private Mono<Void> updateAddressBookShares(HttpClient authenticatedClient, AddressBookURL addressBookURL,
+                                               AddressBookSharingUpdate update) {
         String uri = addressBookURL.asUri().toASCIIString();
         byte[] payload;
         try {
-            ObjectNode body = OBJECT_MAPPER.createObjectNode()
-                .set("dav:share-resource", OBJECT_MAPPER.createObjectNode()
-                    .set("dav:sharee", OBJECT_MAPPER.valueToTree(sharees)));
-            payload = OBJECT_MAPPER.writeValueAsBytes(body);
+            payload = OBJECT_MAPPER.writeValueAsBytes(update);
         } catch (JsonProcessingException e) {
             return Mono.error(new DavClientException("Failed to serialize address book sharing request", e));
         }
 
-        return httpClientWithImpersonation(username)
+        return authenticatedClient
             .headers(headers -> headers
                 .add(HttpHeaderNames.CONTENT_TYPE, "application/json")
                 .add(HttpHeaderNames.ACCEPT, "application/json"))

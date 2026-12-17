@@ -1785,6 +1785,182 @@ The task details are available on `GET /tasks/{taskId}`:
 - `404`: the domain or the address book does not exist
 - `500`: error while calling the DAV server
 
+## Team address book management routes
+
+A team address book belongs to a domain, independently of any user. Routes are scoped under
+`/domains/{domain}/team-addressbooks` and use that domain's technical token to call Sabre.
+Team address books are private by default. Their metadata is stored separately in `team_addressbooks`
+(`_id`, `domainId`, `displayName`); Sabre owns the DAV books, contacts and sharing rights.
+The canonical DAV path is `/addressbooks/{id}/{id}`.
+
+All routes return `400` for an invalid domain name and `404` for an unknown domain.
+Except for idempotent deletion, an unknown book or a book belonging to another domain returns `404`.
+DAV refusals retain the existing address-book error mapping; an unavailable DAV server returns `500`.
+
+### Creating a team address book
+
+```http
+POST /domains/linagora.com/team-addressbooks
+Content-Type: application/json
+
+{
+  "dav:name": "Partners",
+  "carddav:description": "Partner contacts"
+}
+```
+
+`dav:name` is required and must not be blank. `carddav:description` is optional.
+The repository generates a new ObjectId for every creation. Do not send an `id` in the request: the endpoint rejects it with `400 Bad Request`.
+
+Returns `201 Created`:
+
+```json
+{"id": "507f1f77bcf86cd799439011"}
+```
+
+Creation inserts metadata before initializing the DAV book and applying its properties. A failed
+initialization triggers cleanup of both DAV and metadata. Posting the same properties twice creates two separate books.
+Malformed bodies return `400`.
+
+### Listing team address books
+
+```http
+GET /domains/linagora.com/team-addressbooks
+```
+
+Returns `200 OK`, with the same HAL structure as the user address-book listing:
+
+```json
+{
+  "_links": {
+    "self": {"href": "/domains/linagora.com/team-addressbooks"}
+  },
+  "_embedded": {
+    "dav:addressbook": [
+      {
+        "_links": {"self": {"href": "/addressbooks/507f1f77bcf86cd799439011/507f1f77bcf86cd799439011.json"}},
+        "dav:name": "Partners",
+        "carddav:description": "Partner contacts",
+        "type": "team"
+      }
+    ]
+  }
+}
+```
+
+The example omits additional Sabre fields for brevity: each book's representation is preserved,
+including its DAV links, ACLs and contact count. Only books belonging to the requested domain are
+included. An empty domain returns `"dav:addressbook": []`.
+
+### Retrieving a team address book
+
+```http
+GET /domains/linagora.com/team-addressbooks/507f1f77bcf86cd799439011
+```
+
+Returns `200 OK` with the full Sabre book representation used in the listing, not its vCards and not
+a custom metadata DTO.
+
+### Updating a team address book
+
+```http
+PATCH /domains/linagora.com/team-addressbooks/507f1f77bcf86cd799439011
+Content-Type: application/json
+
+{
+  "dav:name": "Customers",
+  "carddav:description": "Customer contacts"
+}
+```
+
+Returns `204 No Content`. At least one supported property is required; omitted properties stay
+unchanged, and unknown properties are rejected with `400`. A blank name is rejected. Properties are
+updated in Sabre first, then `dav:name`, when supplied, is saved as metadata `displayName`.
+
+### Deleting a team address book
+
+```http
+DELETE /domains/linagora.com/team-addressbooks/507f1f77bcf86cd799439011
+```
+
+Returns `204 No Content`. The DAV book, contacts and delegated/subscribed copies are deleted before
+the metadata, so Sabre can still resolve the team principal during cleanup. A failed DAV deletion
+leaves the metadata in place. Like team-calendar deletion, deleting an absent book, or an id outside
+the requested domain, is a no-op returning `204`.
+
+### Counting, importing and exporting team contacts
+
+```http
+GET /domains/linagora.com/team-addressbooks/507f1f77bcf86cd799439011/contactCount
+```
+
+Returns `200 OK` and `{"count": 805}` (zero for an empty book).
+
+```http
+POST /domains/linagora.com/team-addressbooks/507f1f77bcf86cd799439011?action=export
+```
+
+Returns `200 OK` and `text/vcard; charset=utf-8`, empty when there are no contacts.
+
+```http
+POST /domains/linagora.com/team-addressbooks/507f1f77bcf86cd799439011?action=import
+Content-Type: text/vcard
+
+BEGIN:VCARD
+VERSION:4.0
+UID:partner-contact
+FN:Partner Contact
+EMAIL:partner@example.com
+END:VCARD
+```
+
+Import follows the [domain address-book import](#importing-contacts-into-a-domain-address-book):
+contacts are written under their UID, overwriting existing contacts of that UID. Returns `201` with
+`{"taskId": "..."}` and a `Location` header. `GET /tasks/{taskId}` exposes the existing
+`domain-addressbook-import` details, including the domain, team book id and imported/failed counts.
+No separate team import task type is introduced.
+
+Missing or unsupported `action` values return `400`; `export` and `import` are case-insensitive.
+An import with no contact or an invalid vCard returns `400` without starting a task.
+
+### Changing the public visibility of a team address book
+
+```http
+POST /domains/linagora.com/team-addressbooks/507f1f77bcf86cd799439011/publicRight
+Content-Type: application/json
+
+{"public_right": "{DAV:}read"}
+```
+
+Returns `204`. As for other address books, `"{DAV:}read"` publishes the book and `""` unpublishes it;
+missing or unsupported values return `400`. For a team address book, Sabre restricts public access
+to authenticated users of the owning domain. Unpublishing removes subscriptions but preserves
+explicit delegations.
+
+### Adding, changing or removing team address book members
+
+```http
+POST /domains/linagora.com/team-addressbooks/507f1f77bcf86cd799439011/invitee
+Content-Type: application/json
+
+{
+  "dav:share-resource": {
+    "dav:sharee": [
+      {"dav:href": "mailto:alice@linagora.com", "dav:share-access": 2},
+      {"dav:href": "mailto:bob@linagora.com", "dav:share-access": 3},
+      {"dav:href": "mailto:cedric@linagora.com", "dav:share-access": 5},
+      {"dav:href": "mailto:david@linagora.com", "dav:share-access": 4}
+    ]
+  }
+}
+```
+
+Uses Sabre's CardDAV `dav:share-resource` request body:
+`2` grants read access, `3` read-write, `5` administration, and `4` revokes sharing.
+Returns `204`; changes are incremental and omitted members are left unchanged. Added members must
+exist and belong to the book's domain (`400` otherwise). Revocation does not require the user to
+still exist. Sabre automatically accepts these delegations; no separate membership metadata is stored.
+
 ## User address book management routes
 
 Administrative management of user address books. These routes proxy the Sabre DAV server,

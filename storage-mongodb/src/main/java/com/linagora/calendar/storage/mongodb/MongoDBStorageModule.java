@@ -45,6 +45,7 @@ import com.linagora.calendar.storage.OpenPaaSDomainDAO;
 import com.linagora.calendar.storage.OpenPaaSDomainList;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
 import com.linagora.calendar.storage.ResourceDAO;
+import com.linagora.calendar.storage.TeamAddressBookRepository;
 import com.linagora.calendar.storage.TeamCalendarRepository;
 import com.linagora.calendar.storage.UploadedFileDAO;
 import com.linagora.calendar.storage.booking.BookingLinkDAO;
@@ -88,6 +89,9 @@ public class MongoDBStorageModule extends AbstractModule {
 
         bind(MongoDBTeamCalendarRepository.class).in(Scopes.SINGLETON);
         bind(TeamCalendarRepository.class).to(MongoDBTeamCalendarRepository.class);
+
+        bind(MongoDBTeamAddressBookRepository.class).in(Scopes.SINGLETON);
+        bind(TeamAddressBookRepository.class).to(MongoDBTeamAddressBookRepository.class);
 
         bind(MongoDBTicketDAO.class).in(Scopes.SINGLETON);
         bind(TicketStore.class).to(MongoDBTicketDAO.class);

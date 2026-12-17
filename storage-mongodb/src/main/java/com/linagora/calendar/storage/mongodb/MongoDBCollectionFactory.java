@@ -42,6 +42,7 @@ public class MongoDBCollectionFactory {
     public static final String BOOKING_LINKS = MongoDBBookingLinkDAO.COLLECTION;
     public static final String DOMAIN_SETTINGS = MongoDBDomainSettingsDAO.COLLECTION;
     public static final String TEAM_CALENDAR = MongoDBTeamCalendarRepository.COLLECTION;
+    public static final String TEAM_ADDRESS_BOOK = MongoDBTeamAddressBookRepository.COLLECTION;
     public static final String EVENT_TOKENS = MongoDBEventTokenDAO.COLLECTION;
     static final String SEARCH_INDEX_PREFIX = "search_";
     static final List<String> SEARCH_INDEXED_USER_FIELDS = List.of("accounts.emails", "firstname", "lastname", "firstnames");
@@ -55,6 +56,7 @@ public class MongoDBCollectionFactory {
         createBookingLinksCollection(database);
         createDomainSettingsCollection(database);
         createTeamCalendarCollection(database);
+        createTeamAddressBookCollection(database);
         createEventTokensCollection(database);
     }
 
@@ -166,6 +168,13 @@ public class MongoDBCollectionFactory {
             Mono.from(database.createCollection(TEAM_CALENDAR)).block();
         }
         MongoDBTeamCalendarRepository.declareIndex(database.getCollection(TEAM_CALENDAR)).block();
+    }
+
+    private static void createTeamAddressBookCollection(MongoDatabase database) {
+        if (!collectionExists(database, TEAM_ADDRESS_BOOK)) {
+            Mono.from(database.createCollection(TEAM_ADDRESS_BOOK)).block();
+        }
+        MongoDBTeamAddressBookRepository.declareIndex(database.getCollection(TEAM_ADDRESS_BOOK)).block();
     }
 
     private static void createEventTokensCollection(MongoDatabase database) {

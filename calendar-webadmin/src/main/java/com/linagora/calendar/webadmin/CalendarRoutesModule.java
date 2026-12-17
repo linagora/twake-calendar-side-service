@@ -66,6 +66,7 @@ public class CalendarRoutesModule extends AbstractModule {
         routesMultibinder.addBinding().to(ResourceRoutes.class);
         routesMultibinder.addBinding().to(TeamCalendarRoutes.class);
         routesMultibinder.addBinding().to(TeamCalendarMemberRoutes.class);
+        routesMultibinder.addBinding().to(TeamAddressBookRoutes.class);
         routesMultibinder.addBinding().to(DomainAdminRoutes.class);
         routesMultibinder.addBinding().to(DomainRegisteredUsersRoutes.class);
         routesMultibinder.addBinding().to(DomainSettingsRoutes.class);
