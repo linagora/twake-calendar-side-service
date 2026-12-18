@@ -53,7 +53,7 @@ public class MemoryContactAutocompleteService implements ContactAutocompleteServ
     private record Identifier(IdentifierType type, String value) {
     }
 
-    private record Entry(ContactAutocompleteDocument document, Optional<Long> syncToken, boolean deleted) {
+    private record Entry(ContactAutocompleteDocument document, Optional<Long> syncToken) {
         boolean canBeReplacedBy(Optional<Long> nextToken) {
             return nextToken.isEmpty() || syncToken.isEmpty() || nextToken.get() > syncToken.get();
         }
@@ -68,21 +68,17 @@ public class MemoryContactAutocompleteService implements ContactAutocompleteServ
         return Mono.fromRunnable(() -> {
             Map<Identifier, ContactAutocompleteDocument> currentIdentifiers = identifiers(current);
             synchronized (documents) {
-                previous.ifPresent(document -> identifiers(document).forEach((identifier, row) -> {
-                    if (!currentIdentifiers.containsKey(identifier)) {
-                        write(identifier, row, syncToken, true);
-                    }
-                }));
-                currentIdentifiers.forEach((identifier, row) -> write(identifier, row, syncToken, false));
+                previous.ifPresent(document -> removeIdentifiers(document, currentIdentifiers.keySet()));
+                currentIdentifiers.forEach((identifier, row) -> write(identifier, row, syncToken));
             }
         });
     }
 
     @Override
-    public Mono<Void> delete(ContactAutocompleteDocument previous, Optional<Long> syncToken) {
+    public Mono<Void> delete(ContactAutocompleteDocument previous) {
         return Mono.fromRunnable(() -> {
             synchronized (documents) {
-                identifiers(previous).forEach((identifier, row) -> write(identifier, row, syncToken, true));
+                removeIdentifiers(previous, Set.of());
             }
         });
     }
@@ -141,13 +137,25 @@ public class MemoryContactAutocompleteService implements ContactAutocompleteServ
                 suggestion.displayName().map(ContactAutocompleteText::normalize))));
     }
 
-    // Called under the documents lock; deletion markers keep their version independently for each identifier.
-    private void write(Identifier identifier, ContactAutocompleteDocument document, Optional<Long> syncToken, boolean deleted) {
+    // Called under the documents lock.
+    private void write(Identifier identifier, ContactAutocompleteDocument document, Optional<Long> syncToken) {
         Map<Identifier, Entry> rows = documents.row(document.collection())
             .computeIfAbsent(document.contactId(), ignored -> new LinkedHashMap<>());
         Entry stored = rows.get(identifier);
         if (stored == null || stored.canBeReplacedBy(syncToken)) {
-            rows.put(identifier, new Entry(document, syncToken, deleted));
+            rows.put(identifier, new Entry(document, syncToken));
+        }
+    }
+
+    private void removeIdentifiers(ContactAutocompleteDocument previous, Set<Identifier> retained) {
+        Map<Identifier, Entry> rows = documents.get(previous.collection(), previous.contactId());
+        if (rows != null) {
+            identifiers(previous).keySet().stream()
+                .filter(identifier -> !retained.contains(identifier))
+                .forEach(rows::remove);
+            if (rows.isEmpty()) {
+                documents.remove(previous.collection(), previous.contactId());
+            }
         }
     }
 
@@ -173,7 +181,6 @@ public class MemoryContactAutocompleteService implements ContactAutocompleteServ
 
     private Optional<ContactAutocompleteDocument> merge(Map<Identifier, Entry> rows) {
         List<ContactAutocompleteDocument> active = rows.values().stream()
-            .filter(entry -> !entry.deleted())
             .map(Entry::document)
             .toList();
         return active.stream().findFirst().map(metadata -> withIdentifiers(metadata,
@@ -187,7 +194,6 @@ public class MemoryContactAutocompleteService implements ContactAutocompleteServ
             return query.collections().stream()
                 .flatMap(collection -> documents.row(collection).values().stream())
                 .flatMap(rows -> rows.values().stream())
-                .filter(entry -> !entry.deleted())
                 .map(Entry::document)
                 .toList();
         }

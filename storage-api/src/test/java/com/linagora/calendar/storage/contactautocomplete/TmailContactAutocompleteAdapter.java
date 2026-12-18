@@ -140,7 +140,7 @@ public class TmailContactAutocompleteAdapter implements EmailAddressContactSearc
 
     private Mono<Void> delete(ContactCollection collection, MailAddress address) {
         return service.findByEmail(collection, address)
-            .concatMap(document -> service.delete(document, Optional.empty()))
+            .concatMap(document -> service.delete(document))
             .then(Mono.fromRunnable(refresh));
     }
 

@@ -32,13 +32,11 @@ public interface ContactAutocompleteService {
      */
     Mono<Void> index(ContactAutocompleteDocument current, Optional<ContactAutocompleteDocument> previous, Optional<Long> syncToken);
 
-    /** Retains deletion markers to reject older changes. */
-    Mono<Void> delete(ContactAutocompleteDocument previous, Optional<Long> syncToken);
+    Mono<Void> delete(ContactAutocompleteDocument previous);
 
     /** Writes without version checks; does not remove obsolete identifiers. */
     Mono<Void> reindex(ContactAutocompleteDocument document);
 
-    /** Physically removes all documents, including deletion markers. */
     Mono<Void> deleteAll(ContactCollection collection);
 
     Flux<ContactAutocompleteDocument> list(ContactCollection collection);

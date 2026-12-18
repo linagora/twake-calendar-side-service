@@ -122,17 +122,18 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
                             Optional<ContactAutocompleteDocument> previous,
                             Optional<Long> syncToken) {
         return Mono.fromCallable(() -> identifierChanges(current, previous, syncToken))
-            .flatMap(identifiers -> indexIdentifiers(current.collection(), identifiers)
+            .flatMap(operations -> executeBulk(BulkRequest.of(builder -> builder.operations(operations)))
                 .onErrorMap(error -> indexingFailure("index", current, error)));
     }
 
     @Override
-    public Mono<Void> delete(ContactAutocompleteDocument previous, Optional<Long> syncToken) {
-        return Mono.fromCallable(() -> ContactAutocompleteIndexDocument.from(previous).stream()
-                .map(row -> row.withState(syncToken, true))
-                .toList())
-            .flatMap(identifiers -> indexIdentifiers(previous.collection(), identifiers)
-                .onErrorMap(error -> indexingFailure("delete", previous, error)));
+    public Mono<Void> delete(ContactAutocompleteDocument previous) {
+        BulkRequest request = BulkRequest.of(builder -> builder.operations(
+            ContactAutocompleteIndexDocument.from(previous).stream()
+                .map(identifier -> deleteOperation(previous.collection(), identifier))
+                .toList()));
+        return executeBulk(request)
+            .onErrorMap(error -> indexingFailure("delete", previous, error));
     }
 
     @Override
@@ -194,7 +195,7 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
                 suggestion.displayName().map(ContactAutocompleteText::normalize)));
     }
 
-    private List<ContactAutocompleteIndexDocument> identifierChanges(
+    private List<BulkOperation> identifierChanges(
         ContactAutocompleteDocument current,
         Optional<ContactAutocompleteDocument> previous,
         Optional<Long> syncToken) {
@@ -203,31 +204,41 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
             .map(OpenSearchContactAutocompleteService::documentId)
             .collect(Collectors.toSet());
 
-        Stream<ContactAutocompleteIndexDocument> removedIdentifiers = previous
+        Stream<BulkOperation> removedIdentifiers = previous
             .map(ContactAutocompleteIndexDocument::from)
             .orElseGet(List::of)
             .stream()
             .filter(identifier -> !currentDocumentIds.contains(documentId(identifier)))
-            .map(identifier -> identifier.withState(syncToken, true));
+            .map(identifier -> deleteOperation(current.collection(), identifier));
 
-        Stream<ContactAutocompleteIndexDocument> activeIdentifiers = currentIdentifiers.stream()
-            .map(identifier -> identifier.withState(syncToken, false));
+        Stream<BulkOperation> activeIdentifiers = currentIdentifiers.stream()
+            .map(identifier -> identifier.withSyncToken(syncToken))
+            .map(identifier -> writeOperation(current.collection(), identifier));
 
         return Streams.concat(removedIdentifiers, activeIdentifiers)
             .toList();
     }
 
-    private Mono<Void> indexIdentifiers(ContactCollection collection, List<ContactAutocompleteIndexDocument> identifiers) {
-        BulkRequest.Builder builder = new BulkRequest.Builder();
-        identifiers.forEach(row -> {
-            if (row.syncToken() == null) {
-                builder.operations(indexOperation(collection, row));
-            } else {
-                addVersionedUpdate(builder, collection, row);
-            }
-        });
-        BulkRequest request = builder.build();
-        return executeBulk(request);
+    private BulkOperation writeOperation(ContactCollection collection, ContactAutocompleteIndexDocument identifier) {
+        if (identifier.syncToken() == null) {
+            return indexOperation(collection, identifier);
+        }
+        ObjectNode source = mapper.valueToTree(identifier);
+        return BulkOperation.of(operation -> operation.update(update -> update
+            .index(configuration.writeAliasName().getValue())
+            .routing(routingKey(collection).asString())
+            .id(documentId(identifier).asString())
+            .script(UPSERT_WITH_SYNC_TOKEN_SCRIPT.apply(source))
+            .scriptedUpsert(false)
+            .upsert(source)
+            .retryOnConflict(MAX_RETRY_ON_CONFLICT)));
+    }
+
+    private BulkOperation deleteOperation(ContactCollection collection, ContactAutocompleteIndexDocument identifier) {
+        return BulkOperation.of(operation -> operation.delete(delete -> delete
+            .index(configuration.writeAliasName().getValue())
+            .routing(routingKey(collection).asString())
+            .id(documentId(identifier).asString())));
     }
 
     private BulkOperation indexOperation(ContactCollection collection, ContactAutocompleteIndexDocument row) {
@@ -236,18 +247,6 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
             .routing(routingKey(collection).asString())
             .id(documentId(row).asString())
             .document(mapper.valueToTree(row))));
-    }
-
-    private void addVersionedUpdate(BulkRequest.Builder request, ContactCollection collection, ContactAutocompleteIndexDocument row) {
-        ObjectNode source = mapper.valueToTree(row);
-        request.operations(operation -> operation.update(update -> update
-            .index(configuration.writeAliasName().getValue())
-            .routing(routingKey(collection).asString())
-            .id(documentId(row).asString())
-            .script(UPSERT_WITH_SYNC_TOKEN_SCRIPT.apply(source))
-            .scriptedUpsert(false)
-            .upsert(source)
-            .retryOnConflict(MAX_RETRY_ON_CONFLICT)));
     }
 
     private Mono<Void> executeBulk(BulkRequest request) {
@@ -321,7 +320,7 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
         SearchRequest request = new SearchRequest.Builder()
             .index(configuration.readAliasName().getValue())
             .routing(routingKey(collection).asString())
-            .query(excludeDeleted(query))
+            .query(query)
             .size(READ_PAGE_SIZE)
             .scroll(SCROLL_TIMEOUT)
             .build();
@@ -346,7 +345,7 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
     private Query searchQuery(ContactAutocompleteQuery query) {
         String text = query.normalizedText();
         var builder = QueryBuilders.bool()
-            .filter(excludeDeleted(scope(query)))
+            .filter(scope(query))
             .filter(term(ContactFields.IDENTIFIER_TYPE, IdentifierType.EMAIL.name()));
         if (!text.isEmpty()) {
             builder.must(text.contains("@")
@@ -415,19 +414,6 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
         return QueryBuilders.bool()
             .filter(collectionQuery(collection))
             .filter(term(ContactFields.CONTACT_ID, contactId.value()))
-            .build()
-            .toQuery();
-    }
-
-    private static Query excludeDeleted(Query query) {
-        // Older experimental documents have no deleted field and remain readable until rebuilt.
-        return QueryBuilders.bool()
-            .filter(query)
-            .mustNot(QueryBuilders.term()
-                .field(ContactFields.DELETED)
-                .value(value -> value.booleanValue(true))
-                .build()
-                .toQuery())
             .build()
             .toQuery();
     }

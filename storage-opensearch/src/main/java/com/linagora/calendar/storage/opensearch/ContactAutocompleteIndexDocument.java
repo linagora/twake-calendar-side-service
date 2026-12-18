@@ -47,8 +47,7 @@ public record ContactAutocompleteIndexDocument(String domainId,
                                                String surname,
                                                IdentifierType identifierType,
                                                String identifierValue,
-                                               Long syncToken,
-                                               boolean deleted) {
+                                               Long syncToken) {
     public enum IdentifierType {
         EMAIL, PHONE, MATRIX
     }
@@ -76,24 +75,22 @@ public record ContactAutocompleteIndexDocument(String domainId,
             document.surname().orElse(null),
             identifierType,
             identifierValue,
-            null,
-            false);
+            null);
     }
 
-    public ContactAutocompleteIndexDocument withState(Optional<Long> syncToken, boolean deleted) {
+    public ContactAutocompleteIndexDocument withSyncToken(Optional<Long> syncToken) {
         return new ContactAutocompleteIndexDocument(
             domainId,
             collectionType,
             collectionId,
             collectionKey,
             contactId,
-            deleted ? null : displayName,
-            deleted ? null : firstname,
-            deleted ? null : surname,
+            displayName,
+            firstname,
+            surname,
             identifierType,
             identifierValue,
-            syncToken.orElse(null),
-            deleted);
+            syncToken.orElse(null));
     }
 
     public static String collectionKey(ContactCollection collection) {

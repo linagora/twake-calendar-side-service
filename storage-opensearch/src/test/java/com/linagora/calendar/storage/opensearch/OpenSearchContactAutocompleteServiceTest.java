@@ -164,9 +164,7 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
         SearchRequest request = new SearchRequest.Builder()
             .index(CONFIGURATION.readAliasName().getValue())
             .size(0)
-            .query(QueryBuilders.bool().filter(indexQuery)
-                .mustNot(QueryBuilders.term().field(ContactFields.DELETED).value(value -> value.booleanValue(true)).build().toQuery())
-                .build().toQuery())
+            .query(indexQuery)
             .build();
         await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(client.search(request).block().hits().total().value())
             .isEqualTo(documentCount));
@@ -183,7 +181,7 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
             .build());
         Mono<Void> write = switch (operation) {
             case "index" -> service.index(contact, Optional.empty(), Optional.of(42L));
-            case "delete" -> service.delete(contact, Optional.of(42L));
+            case "delete" -> service.delete(contact);
             case "reindex" -> service.reindex(contact);
             default -> throw new IllegalArgumentException("Unexpected operation: " + operation);
         };
@@ -230,22 +228,21 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
     }
 
     @Test
-    void deleteShouldHideUnrefreshedIdentifiersUsingThePreviousContact() {
+    void deleteShouldRemoveUnrefreshedIdentifiersUsingThePreviousContact() throws Exception {
         disableAutomaticRefresh();
         ContactAutocompleteDocument before = document(PERSONAL, "carol.vcf", "Before", "old@other.test");
         service.index(before, Optional.empty(), Optional.of(41L)).block();
 
-        service.delete(before, Optional.of(42L)).block();
+        service.delete(before).block();
         refresh();
 
-        assertThat(service.get(PERSONAL, before.contactId()).block()).isNull();
+        assertThat(indexedIdentifierSources()).isEmpty();
     }
 
     @Test
-    void deleteAllShouldRemoveDeletionMarkersAndPreserveOtherCollections() throws Exception {
-        ContactAutocompleteDocument deleted = document(PERSONAL, "carol.vcf", "Carol", "carol@other.test");
+    void deleteAllShouldRemoveAllIdentifierTypesAndPreserveOtherCollections() throws Exception {
         ContactAutocompleteDocument shared = document(SHARED, "carol.vcf", "Carol", "carol@other.test");
-        service.delete(deleted, Optional.of(42L)).block();
+        index(PERSONAL, "carol.vcf", "Carol", "carol@other.test");
         index(new ContactAutocompleteDocument(PERSONAL, new ContactId("phone.vcf"), Optional.of("Carol"),
             Set.of(), Set.of("+84901234567"), Set.of("@carol:example.com")));
         index(PERSONAL, "empty.vcf", "No identifiers");
@@ -393,7 +390,7 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
         var stored = client.search(new SearchRequest.Builder().index(CONFIGURATION.readAliasName().getValue()).build())
             .block().hits().hits().getFirst();
         ObjectNode source = stored.source().deepCopy();
-        source.remove(List.of(ContactFields.SYNC_TOKEN, ContactFields.DELETED));
+        source.remove(ContactFields.SYNC_TOKEN);
         client.index(new IndexRequest.Builder<JsonNode>()
             .refresh(Refresh.True)
             .index(CONFIGURATION.writeAliasName().getValue())

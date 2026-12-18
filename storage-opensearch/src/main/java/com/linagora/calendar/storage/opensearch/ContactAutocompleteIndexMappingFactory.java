@@ -45,7 +45,6 @@ public class ContactAutocompleteIndexMappingFactory {
         String COLLECTION_KEY = "collectionKey";
         String CONTACT_ID = "contactId";
         String SYNC_TOKEN = "syncToken";
-        String DELETED = "deleted";
         String DISPLAY_NAME = "displayName";
         String AUTOCOMPLETE_DISPLAY_NAME = "displayName.autocomplete";
         String AUTOCOMPLETE_IDENTIFIER_VALUE = "identifierValue.autocomplete";
@@ -98,7 +97,6 @@ public class ContactAutocompleteIndexMappingFactory {
                 .put(ContactFields.COLLECTION_KEY, keyword)
                 .put(ContactFields.CONTACT_ID, keyword)
                 .put(ContactFields.SYNC_TOKEN, new Property.Builder().long_(value -> value).build())
-                .put(ContactFields.DELETED, new Property.Builder().boolean_(value -> value).build())
                 .put(ContactFields.DISPLAY_NAME, name)
                 .put(ContactFields.FIRSTNAME, lowerCasedKeyword)
                 .put(ContactFields.SURNAME, lowerCasedKeyword)
