@@ -35,7 +35,7 @@
     <inceptionYear>2025</inceptionYear>
 
     <modules>
-        <module>amqp-publish-api</module>
+        <module>amqp-publish-rest-api</module>
         <module>app</module>
         <module>calendar-amqp</module>
         <module>calendar-api</module>
@@ -172,7 +172,7 @@
             </dependency>
             <dependency>
                 <groupId>${project.groupId}</groupId>
-                <artifactId>amqp-publish-api</artifactId>
+                <artifactId>amqp-publish-rest-api</artifactId>
                 <version>${project.version}</version>
             </dependency>
             <dependency>

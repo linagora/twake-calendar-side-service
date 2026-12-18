@@ -28,8 +28,8 @@
     </parent>
     <modelVersion>4.0.0</modelVersion>
 
-    <artifactId>amqp-publish-api</artifactId>
-    <name>Twake Calendar :: Side service :: AMQP publish API</name>
+    <artifactId>amqp-publish-rest-api</artifactId>
+    <name>Twake Calendar :: Side service :: AMQP publish REST API</name>
 
     <dependencies>
         <dependency>
