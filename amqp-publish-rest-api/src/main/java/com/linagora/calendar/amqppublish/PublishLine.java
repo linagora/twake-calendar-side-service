@@ -58,22 +58,26 @@ final class PublishLine {
 
     static OutboundMessage parse(byte[] line) {
         try (JsonParser parser = JSON.createParser(line)) {
-            if (parser.nextToken() != JsonToken.START_OBJECT) {
-                throw new IllegalArgumentException("not a JSON object");
-            }
-            Fields fields = new Fields();
-            while (parser.nextToken() == JsonToken.FIELD_NAME) {
-                fields.read(parser, line);
-            }
-            if (parser.nextToken() != null) {
-                throw new IllegalArgumentException("not a single JSON object");
-            }
-            return fields.toMessage();
+            return readObject(parser, line);
         } catch (JsonProcessingException e) {
             throw new IllegalArgumentException("not a JSON object: " + e.getOriginalMessage());
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
+    }
+
+    private static OutboundMessage readObject(JsonParser parser, byte[] line) throws IOException {
+        if (parser.nextToken() != JsonToken.START_OBJECT) {
+            throw new IllegalArgumentException("not a JSON object");
+        }
+        Fields fields = new Fields();
+        while (parser.nextToken() == JsonToken.FIELD_NAME) {
+            fields.read(parser, line);
+        }
+        if (parser.nextToken() != null) {
+            throw new IllegalArgumentException("not a single JSON object");
+        }
+        return fields.toMessage();
     }
 
     private static final class Fields {
