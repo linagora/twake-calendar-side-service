@@ -45,8 +45,12 @@ final class PublishLine {
 
     static boolean isBlank(byte[] line) {
         for (byte b : line) {
-            if (b != ' ' && b != '\t' && b != '\r') {
-                return false;
+            switch (b) {
+                case ' ', '\t', '\r' -> {
+                }
+                default -> {
+                    return false;
+                }
             }
         }
         return true;
@@ -57,22 +61,38 @@ final class PublishLine {
             if (parser.nextToken() != JsonToken.START_OBJECT) {
                 throw new IllegalArgumentException("not a JSON object");
             }
-            String exchange = null;
-            String routingKey = "";
-            byte[] body = null;
+            Fields fields = new Fields();
             while (parser.nextToken() == JsonToken.FIELD_NAME) {
-                String field = parser.currentName();
-                JsonToken value = parser.nextToken();
-                switch (field) {
-                    case "exchange" -> exchange = string(parser, value, "exchange");
-                    case "routingKey" -> routingKey = StringUtils.defaultString(string(parser, value, "routingKey"));
-                    case "body" -> body = rawObject(parser, value, line);
-                    default -> parser.skipChildren();
-                }
+                fields.read(parser, line);
             }
             if (parser.nextToken() != null) {
                 throw new IllegalArgumentException("not a single JSON object");
             }
+            return fields.toMessage();
+        } catch (JsonProcessingException e) {
+            throw new IllegalArgumentException("not a JSON object: " + e.getOriginalMessage());
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static final class Fields {
+        private String exchange;
+        private String routingKey = "";
+        private byte[] body;
+
+        void read(JsonParser parser, byte[] line) throws IOException {
+            String field = parser.currentName();
+            JsonToken value = parser.nextToken();
+            switch (field) {
+                case "exchange" -> exchange = string(parser, value, "exchange");
+                case "routingKey" -> routingKey = StringUtils.defaultString(string(parser, value, "routingKey"));
+                case "body" -> body = rawObject(parser, value, line);
+                default -> parser.skipChildren();
+            }
+        }
+
+        OutboundMessage toMessage() {
             if (StringUtils.isBlank(exchange)) {
                 throw new IllegalArgumentException("'exchange' is required");
             }
@@ -80,10 +100,6 @@ final class PublishLine {
                 throw new IllegalArgumentException("'body' is required");
             }
             return new OutboundMessage(exchange, routingKey, body);
-        } catch (JsonProcessingException e) {
-            throw new IllegalArgumentException("not a JSON object: " + e.getOriginalMessage());
-        } catch (IOException e) {
-            throw new UncheckedIOException(e);
         }
     }
 
