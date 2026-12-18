@@ -420,7 +420,7 @@ class AmqpPublishApiTest {
     }
 
     @Test
-    void shouldRejectALineAboveTenMebibytes() {
+    void shouldRejectALineAboveTenMB() {
         // When a line above 10 MiB is posted
         String response = given()
             .body("{\"exchange\":\"test:amqp-publish-api\",\"body\":{\"big\":\"" + "x".repeat(10 * 1024 * 1024) + "\"}}\n")
