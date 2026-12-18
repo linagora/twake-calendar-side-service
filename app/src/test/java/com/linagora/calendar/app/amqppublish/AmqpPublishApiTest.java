@@ -126,12 +126,14 @@ class AmqpPublishApiTest {
 
     @Test
     void shouldPublishTheBodyOfTheLineToItsExchange() throws Exception {
+        // When a line is posted
         given()
             .body("""
                 {"exchange":"test:amqp-publish-api","body":{"eventPath":"/calendars/abc/def/event.ics","event":["vcalendar",[],[]]}}
                 """)
         .when()
             .post()
+        // Then it is accepted and its body is published to its exchange, with an empty routing key
         .then()
             .statusCode(HttpStatus.SC_ACCEPTED);
 
@@ -145,6 +147,7 @@ class AmqpPublishApiTest {
 
     @Test
     void shouldPublishEveryLineInTheOrderOfTheBody() throws Exception {
+        // When three lines are posted
         given()
             .body("""
                 {"exchange":"test:amqp-publish-api","body":{"n":1}}
@@ -153,6 +156,7 @@ class AmqpPublishApiTest {
                 """)
         .when()
             .post()
+        // Then they are accepted and published in the order of the body
         .then()
             .statusCode(HttpStatus.SC_ACCEPTED);
 
@@ -163,12 +167,14 @@ class AmqpPublishApiTest {
 
     @Test
     void shouldPublishTheBodyAsWrittenInTheLine() throws Exception {
+        // When a line whose body has spaces and escaped characters is posted
         given()
             .body("""
                 {"routingKey":"","body":{ "summary" : "Réunion \\u00e9t\\u00e9" , "attendees":[1, 2] },"exchange":"test:amqp-publish-api"}
                 """)
         .when()
             .post()
+        // Then the body is published with the very bytes it has in the line
         .then()
             .statusCode(HttpStatus.SC_ACCEPTED);
 
@@ -179,10 +185,12 @@ class AmqpPublishApiTest {
 
     @Test
     void shouldAcceptALastLineWithoutLineBreak() throws Exception {
+        // When the last line has no line break
         given()
             .body("{\"exchange\":\"test:amqp-publish-api\",\"body\":{\"last\":true}}")
         .when()
             .post()
+        // Then it is published nevertheless
         .then()
             .statusCode(HttpStatus.SC_ACCEPTED);
 
@@ -191,12 +199,14 @@ class AmqpPublishApiTest {
 
     @Test
     void shouldPublishWithTheGivenRoutingKey() throws Exception {
+        // When a line names a routing key
         given()
             .body("""
                 {"exchange":"test:amqp-publish-api","routingKey":"some-key","body":{}}
                 """)
         .when()
             .post()
+        // Then the message is published with it
         .then()
             .statusCode(HttpStatus.SC_ACCEPTED);
 
@@ -205,6 +215,7 @@ class AmqpPublishApiTest {
 
     @Test
     void unknownExchangeShouldNotPreventLaterPublishes() throws Exception {
+        // Given messages were posted to an exchange that does not exist
         for (int i = 0; i < 5; i++) {
             given()
                 .body("""
@@ -216,12 +227,14 @@ class AmqpPublishApiTest {
                 .statusCode(HttpStatus.SC_ACCEPTED);
         }
 
+        // When a message is posted to an existing exchange
         given()
             .body("""
                 {"exchange":"test:amqp-publish-api","body":{"after":"unknown"}}
                 """)
         .when()
             .post()
+        // Then it is published
         .then()
             .statusCode(HttpStatus.SC_ACCEPTED);
 
@@ -230,6 +243,7 @@ class AmqpPublishApiTest {
 
     @Test
     void shouldAcceptEveryConfiguredSecret() throws Exception {
+        // When a request carries the second configured secret
         given()
             .header("Authorization", "Bearer " + SECRET_2)
             .body("""
@@ -237,6 +251,7 @@ class AmqpPublishApiTest {
                 """)
         .when()
             .post()
+        // Then it is accepted and published
         .then()
             .statusCode(HttpStatus.SC_ACCEPTED);
 
@@ -245,6 +260,7 @@ class AmqpPublishApiTest {
 
     @Test
     void shouldRejectRequestsWithoutToken() {
+        // When a request carries no token
         given()
             .header("Authorization", "")
             .body("""
@@ -252,6 +268,7 @@ class AmqpPublishApiTest {
                 """)
         .when()
             .post()
+        // Then it is rejected and the Bearer scheme is announced
         .then()
             .statusCode(HttpStatus.SC_UNAUTHORIZED)
             .header("WWW-Authenticate", equalTo("Bearer"));
@@ -259,6 +276,7 @@ class AmqpPublishApiTest {
 
     @Test
     void shouldRejectUnknownToken() {
+        // When a request carries an unknown token
         given()
             .header("Authorization", "Bearer unknown")
             .body("""
@@ -266,23 +284,27 @@ class AmqpPublishApiTest {
                 """)
         .when()
             .post()
+        // Then it is rejected
         .then()
             .statusCode(HttpStatus.SC_UNAUTHORIZED);
     }
 
     @Test
     void shouldAuthenticateBeforeRouting() {
+        // When an unknown route is requested with an unknown token
         given()
             .header("Authorization", "Bearer unknown")
             .basePath("/other")
         .when()
             .post()
+        // Then the request is rejected as unauthorized rather than not found
         .then()
             .statusCode(HttpStatus.SC_UNAUTHORIZED);
     }
 
     @Test
     void shouldReturnNotFoundOnOtherPaths() {
+        // When another path is requested
         given()
             .basePath("/other")
             .body("""
@@ -290,21 +312,25 @@ class AmqpPublishApiTest {
                 """)
         .when()
             .post()
+        // Then it is not found
         .then()
             .statusCode(HttpStatus.SC_NOT_FOUND);
     }
 
     @Test
     void shouldReturnNotFoundOnOtherMethods() {
+        // When the publish path is requested with GET
         given()
         .when()
             .get()
+        // Then it is not found
         .then()
             .statusCode(HttpStatus.SC_NOT_FOUND);
     }
 
     @Test
     void shouldPublishTheValidLinesAndNameTheInvalidOnes() throws Exception {
+        // When valid and invalid lines are posted
         String response = given()
             .body("""
                 {"exchange":"test:amqp-publish-api","body":{"n":1}}
@@ -316,6 +342,7 @@ class AmqpPublishApiTest {
                 """)
         .when()
             .post()
+        // Then the invalid lines are named in a 400 and the valid ones are published
         .then()
             .statusCode(HttpStatus.SC_BAD_REQUEST)
             .extract()
@@ -337,6 +364,7 @@ class AmqpPublishApiTest {
 
     @Test
     void shouldNotPublishOnTheExchangesThatAreNotAllowed() throws Exception {
+        // When a line names an exchange that is not allowed, between two allowed ones
         String response = given()
             .body("""
                 {"exchange":"test:amqp-publish-api","body":{"n":1}}
@@ -345,6 +373,7 @@ class AmqpPublishApiTest {
                 """)
         .when()
             .post()
+        // Then that line is named in a 400 and only the allowed ones are published
         .then()
             .statusCode(HttpStatus.SC_BAD_REQUEST)
             .extract()
@@ -367,10 +396,12 @@ class AmqpPublishApiTest {
 
     @Test
     void shouldRejectABodyWithoutMessage() {
+        // When a body of blank lines is posted
         String response = given()
             .body("\n\n")
         .when()
             .post()
+        // Then it is rejected
         .then()
             .statusCode(HttpStatus.SC_BAD_REQUEST)
             .extract()
@@ -390,10 +421,12 @@ class AmqpPublishApiTest {
 
     @Test
     void shouldRejectALineAboveTenMebibytes() {
+        // When a line above 10 MiB is posted
         String response = given()
             .body("{\"exchange\":\"test:amqp-publish-api\",\"body\":{\"big\":\"" + "x".repeat(10 * 1024 * 1024) + "\"}}\n")
         .when()
             .post()
+        // Then it is rejected as too large
         .then()
             .statusCode(HttpStatus.SC_REQUEST_TOO_LONG)
             .extract()
