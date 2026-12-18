@@ -1,0 +1,172 @@
+/********************************************************************
+ *  As a subpart of Twake Mail, this file is edited by Linagora.    *
+ *                                                                  *
+ *  https://twake-mail.com/                                         *
+ *  https://linagora.com                                            *
+ *                                                                  *
+ *  This file is subject to The Affero Gnu Public License           *
+ *  version 3.                                                      *
+ *                                                                  *
+ *  https://www.gnu.org/licenses/agpl-3.0.en.html                   *
+ *                                                                  *
+ *  This program is distributed in the hope that it will be         *
+ *  useful, but WITHOUT ANY WARRANTY; without even the implied      *
+ *  warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR         *
+ *  PURPOSE. See the GNU Affero General Public License for          *
+ *  more details.                                                   *
+ ********************************************************************/
+
+package com.linagora.calendar.amqp;
+
+import static com.linagora.calendar.amqp.CalendarAmqpModule.INJECT_KEY_DAV;
+import static org.apache.james.backends.rabbitmq.Constants.EMPTY_ROUTING_KEY;
+import static org.apache.james.util.ReactorUtils.DEFAULT_CONCURRENCY;
+
+import java.io.Closeable;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Supplier;
+
+import jakarta.annotation.PreDestroy;
+import jakarta.inject.Named;
+
+import org.apache.james.backends.rabbitmq.QueueArguments;
+import org.apache.james.backends.rabbitmq.ReactorRabbitMQChannelPool;
+import org.apache.james.lifecycle.api.Startable;
+import org.apache.james.metrics.api.MetricFactory;
+import org.apache.james.util.ReactorUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocument;
+import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteService;
+import com.linagora.calendar.storage.contactautocomplete.ContactCollection;
+import com.linagora.tmail.rabbitmq.ManagedRabbitMQConsumer;
+import com.linagora.tmail.rabbitmq.QueueDeclaration;
+import com.rabbitmq.client.BuiltinExchangeType;
+
+import reactor.core.publisher.Mono;
+import reactor.rabbitmq.AcknowledgableDelivery;
+
+/**
+ * Standalone, explicitly started consumer; not registered in production DI or health checks.
+ *
+ * <p>Indexing tokens are forwarded to storage's per-identifier version protection. This does not provide
+ * collection-wide ordering: reordered changes introducing different identifiers can still leave stale rows.</p>
+ */
+public class ContactIndexerConsumer implements Closeable, Startable {
+    private static final Logger LOGGER = LoggerFactory.getLogger(ContactIndexerConsumer.class);
+    private static final String METRIC_NAME = "contact.autocomplete.indexing";
+
+    public enum Queue {
+        CREATE("sabre:contact:created", Action.CREATE,
+            "tcalendar:contact:created:autocomplete", "tcalendar:contact:created:autocomplete-dead-letter"),
+        UPDATE("sabre:contact:updated", Action.UPDATE,
+            "tcalendar:contact:updated:autocomplete", "tcalendar:contact:updated:autocomplete-dead-letter"),
+        DELETE("sabre:contact:deleted", Action.DELETE,
+            "tcalendar:contact:deleted:autocomplete", "tcalendar:contact:deleted:autocomplete-dead-letter");
+
+        private final String exchangeName;
+        private final Action action;
+        private final String queueName;
+        private final String deadLetter;
+
+        Queue(String exchangeName, Action action, String queueName, String deadLetter) {
+            this.exchangeName = exchangeName;
+            this.action = action;
+            this.queueName = queueName;
+            this.deadLetter = deadLetter;
+        }
+
+        public String exchangeName() {
+            return exchangeName;
+        }
+
+        public String queueName() {
+            return queueName;
+        }
+
+        public String deadLetter() {
+            return deadLetter;
+        }
+    }
+
+    private enum Action {
+        CREATE,
+        UPDATE,
+        DELETE
+    }
+
+    private final ContactAutocompleteService contactAutocompleteService;
+    private final ContactCollectionResolver collectionResolver;
+    private final MetricFactory metricFactory;
+    private final List<ManagedRabbitMQConsumer> consumers;
+
+    public ContactIndexerConsumer(ReactorRabbitMQChannelPool channelPool,
+                                  ContactAutocompleteService contactAutocompleteService,
+                                  ContactCollectionResolver collectionResolver,
+                                  @Named(INJECT_KEY_DAV) Supplier<QueueArguments.Builder> queueArgumentSupplier,
+                                  MetricFactory metricFactory) {
+        this.contactAutocompleteService = contactAutocompleteService;
+        this.collectionResolver = collectionResolver;
+        this.metricFactory = metricFactory;
+        ManagedRabbitMQConsumer.Factory factory = new ManagedRabbitMQConsumer.Factory(channelPool);
+        this.consumers = Arrays.stream(Queue.values())
+            .map(queue -> factory.create(ManagedRabbitMQConsumer.Parameters.builder()
+                .queueDeclaration(QueueDeclaration.builder()
+                    .binding(queue.exchangeName, BuiltinExchangeType.FANOUT, EMPTY_ROUTING_KEY)
+                    .queue(queue.queueName)
+                    .deadLetterQueue(queue.deadLetter)
+                    .build())
+                .queueArguments(queueArgumentSupplier)
+                .qos(DEFAULT_CONCURRENCY)
+                .concurrency(DEFAULT_CONCURRENCY)
+                .handleDelivery(delivery -> consume(delivery, queue))
+                .build()))
+            .toList();
+    }
+
+    public void init() {
+        consumers.forEach(ManagedRabbitMQConsumer::init);
+    }
+
+    public void restart() {
+        consumers.forEach(ManagedRabbitMQConsumer::restart);
+    }
+
+    @Override
+    @PreDestroy
+    public void close() {
+        consumers.forEach(ManagedRabbitMQConsumer::close);
+    }
+
+    private Mono<Void> consume(AcknowledgableDelivery delivery, Queue queue) {
+        return Mono.fromCallable(() -> ContactIndexingMessage.deserialize(delivery.getBody()))
+            .flatMap(message -> handle(message, queue));
+    }
+
+    Mono<Void> handle(ContactIndexingMessage message, Queue queue) {
+        if (message.isMirror()) {
+            LOGGER.debug("Skipping contact autocomplete indexing of mirror message for {}", message.contactPath());
+            return Mono.empty();
+        }
+        return Mono.from(metricFactory.decoratePublisherWithTimerMetric(METRIC_NAME,
+            collectionResolver.resolve(message.addressBookURL())
+                .flatMap(collection -> apply(message, collection, queue.action))))
+            .then(ReactorUtils.logAsMono(() -> LOGGER.debug("Applied {} of contact {} to autocomplete (syncToken: {}, etag: {})",
+                queue.action, message.contactPath(), message.syncToken().orElse(null), message.etag().orElse(null))));
+    }
+
+    private Mono<Void> apply(ContactIndexingMessage message, ContactCollection collection, Action action) {
+        ContactAutocompleteDocument current = VCardContactAutocompleteDocumentFactory.from(message, collection, message.requireCardData());
+        return switch (action) {
+            case CREATE -> contactAutocompleteService.index(current, Optional.empty(), message.syncToken());
+            case UPDATE -> {
+                ContactAutocompleteDocument previous = VCardContactAutocompleteDocumentFactory.from(message, collection, message.requireOldCardData());
+                yield contactAutocompleteService.index(current, Optional.of(previous), message.syncToken());
+            }
+            case DELETE -> contactAutocompleteService.delete(current);
+        };
+    }
+}
