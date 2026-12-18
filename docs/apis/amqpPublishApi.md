@@ -5,8 +5,8 @@ RabbitMQ connection and channels of the side service, instead of opening an AMQP
 ([esn-sabre#946](https://github.com/linagora/esn-sabre/issues/946)).
 
 It runs on a dedicated port, like the [Common Contacts API](commonContactsApi.md), and is authenticated with shared
-secrets. Keep the port private to the platform network: it is not meant to be exposed publicly. A secret allows
-publishing to any exchange of the broker the side service is connected to, so treat it as a RabbitMQ credential.
+secrets. Keep the port private to the platform network: it is not meant to be exposed publicly. The API publishes
+only to [the exchanges Sabre publishes to](#allowed-exchanges), with the RabbitMQ user of the side service.
 
 ## Configuration
 
@@ -17,7 +17,12 @@ In `configuration.properties`:
 amqp.publish.api.port=82
 # Coma separated list of accepted Bearer tokens
 amqp.publish.api.secrets=abcdef,ghijz
+# Optional. Coma separated list of the allowed exchanges, replacing the default one
+#amqp.publish.api.exchanges=calendar:event:created,calendar:event:updated
 ```
+
+The messages are published with the RabbitMQ user of the side service (`uri` in `rabbitmq.properties`) rather than
+the one of Sabre: it needs the write permission on the allowed exchanges. The Helm chart gives both the same user.
 
 On the Sabre side, set `SIDE_SERVICE_PUBLISH_URL` (e.g. `http://tcalendar-side-service:82/publish`) and
 `SIDE_SERVICE_PUBLISH_SECRET` to one of the secrets.
@@ -51,7 +56,7 @@ object. Sabre sends the messages of a request in one call.
 
 | Field | Required | Description |
 |-------|----------|-------------|
-| `exchange` | Yes | Exchange to publish to. Any exchange is accepted: the secrets grant the same publishing rights as RabbitMQ credentials. |
+| `exchange` | Yes | Exchange to publish to, one of the [allowed exchanges](#allowed-exchanges). |
 | `routingKey` | No | Routing key. Defaults to an empty string, which is what Sabre uses. |
 | `body` | Yes | The message, a JSON object. It is published as the very bytes it has in the line, without message properties, as Sabre's direct AMQP publish did. |
 
@@ -64,10 +69,31 @@ reported to the caller, and the lines that follow it in the same call may be los
 
 Errors:
 
-- `400 Bad Request` when lines cannot be read (not a JSON object, missing `exchange` or `body`, `body` not an object):
-  the details name them, for instance `2 lines were not published, the others were: line 2: 'exchange' is required;
-  line 5: not a JSON object`. The other lines are published nevertheless. Also returned for a body without any message.
+- `400 Bad Request` when lines cannot be read (not a JSON object, missing `exchange` or `body`, `body` not an object)
+  or name an exchange that is not allowed: the details name them, for instance `2 lines were not published, the others
+  were: line 2: 'exchange' is required; line 5: exchange 'calendar:event:notificationEmail:send' is not allowed`. The other lines are published nevertheless. Also returned for a body without any message.
   The body follows the [error format](errorTypes.md).
 - `401 Unauthorized` for a missing or invalid Bearer token.
 - `404 Not Found` for any other route.
 - `413 Payload Too Large` for a line above 10 MiB. The lines before it are published.
+
+## Allowed exchanges
+
+By default, the API publishes only to the exchanges Sabre publishes to:
+
+- `calendar:calendar:created`, `calendar:calendar:updated`, `calendar:calendar:deleted`
+- `calendar:event:created`, `calendar:event:updated`, `calendar:event:deleted`, `calendar:event:request`,
+  `calendar:event:reply`, `calendar:event:cancel`
+- `calendar:event:alarm:created`, `calendar:event:alarm:updated`, `calendar:event:alarm:deleted`,
+  `calendar:event:alarm:request`, `calendar:event:alarm:cancel`
+- `calendar:itip:localDelivery`
+- `calendar:subscription:created`, `calendar:subscription:updated`, `calendar:subscription:deleted`
+- `resource:calendar:event:created`, `resource:calendar:event:accepted`, `resource:calendar:event:declined`
+- `sabre:addressbook:created`, `sabre:addressbook:updated`, `sabre:addressbook:deleted`
+- `sabre:addressbook:subscription:created`, `sabre:addressbook:subscription:updated`,
+  `sabre:addressbook:subscription:deleted`
+- `sabre:contact:created`, `sabre:contact:updated`, `sabre:contact:deleted`
+
+The exchanges of the side service itself, such as `calendar:event:notificationEmail:send` which sends emails, are not
+allowed. `amqp.publish.api.exchanges` replaces this list, for instance when a Sabre version publishes to a new exchange
+before the side service knows it.

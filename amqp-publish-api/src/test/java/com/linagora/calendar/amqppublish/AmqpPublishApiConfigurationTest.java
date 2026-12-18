@@ -83,6 +83,74 @@ class AmqpPublishApiConfigurationTest {
     }
 
     @Test
+    void shouldAllowTheExchangesOfSabreByDefault() throws Exception {
+        AmqpPublishApiConfiguration configuration = AmqpPublishApiConfiguration.parse(configuration("""
+            amqp.publish.api.port=8082
+            amqp.publish.api.secrets=abcdef
+            """, true));
+
+        assertThat(configuration.exchanges()).containsExactlyInAnyOrder(
+            "calendar:calendar:created",
+            "calendar:calendar:updated",
+            "calendar:calendar:deleted",
+            "calendar:event:created",
+            "calendar:event:updated",
+            "calendar:event:deleted",
+            "calendar:event:request",
+            "calendar:event:reply",
+            "calendar:event:cancel",
+            "calendar:event:alarm:created",
+            "calendar:event:alarm:updated",
+            "calendar:event:alarm:deleted",
+            "calendar:event:alarm:request",
+            "calendar:event:alarm:cancel",
+            "calendar:itip:localDelivery",
+            "calendar:subscription:created",
+            "calendar:subscription:updated",
+            "calendar:subscription:deleted",
+            "resource:calendar:event:created",
+            "resource:calendar:event:accepted",
+            "resource:calendar:event:declined",
+            "sabre:addressbook:created",
+            "sabre:addressbook:updated",
+            "sabre:addressbook:deleted",
+            "sabre:addressbook:subscription:created",
+            "sabre:addressbook:subscription:updated",
+            "sabre:addressbook:subscription:deleted",
+            "sabre:contact:created",
+            "sabre:contact:updated",
+            "sabre:contact:deleted");
+    }
+
+    @Test
+    void shouldReplaceTheAllowedExchangesWhenConfigured() throws Exception {
+        AmqpPublishApiConfiguration configuration = AmqpPublishApiConfiguration.parse(configuration("""
+            amqp.publish.api.port=8082
+            amqp.publish.api.secrets=abcdef
+            amqp.publish.api.exchanges= calendar:event:created , ,calendar:event:new,
+            """, false));
+
+        assertThat(configuration.exchanges()).containsExactlyInAnyOrder("calendar:event:created", "calendar:event:new");
+    }
+
+    @Test
+    void shouldAllowTheExchangesOfSabreWhenTheConfiguredListIsEmpty() throws Exception {
+        AmqpPublishApiConfiguration configuration = AmqpPublishApiConfiguration.parse(configuration("""
+            amqp.publish.api.port=8082
+            amqp.publish.api.secrets=abcdef
+            amqp.publish.api.exchanges=
+            """, true));
+
+        assertThat(configuration.exchanges()).isEqualTo(AmqpPublishApiConfiguration.SABRE_EXCHANGES);
+    }
+
+    @Test
+    void shouldRejectNoAllowedExchange() {
+        assertThatThrownBy(() -> new AmqpPublishApiConfiguration(Optional.of(0), Set.of(new Secret("abcdef")), Set.of()))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void shouldRejectPortWithoutSecrets() {
         assertThatThrownBy(() -> AmqpPublishApiConfiguration.parse(configuration("""
             amqp.publish.api.port=8082
@@ -101,7 +169,7 @@ class AmqpPublishApiConfigurationTest {
 
     @Test
     void shouldAcceptRandomPort() {
-        assertThat(new AmqpPublishApiConfiguration(Optional.of(0), Set.of(new Secret("abcdef"))).enabled())
+        assertThat(new AmqpPublishApiConfiguration(Optional.of(0), Set.of(new Secret("abcdef")), Set.of("calendar:event:created")).enabled())
             .isTrue();
     }
 

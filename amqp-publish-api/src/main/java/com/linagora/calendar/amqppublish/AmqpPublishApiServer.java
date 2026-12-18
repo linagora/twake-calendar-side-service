@@ -63,9 +63,10 @@ import reactor.rabbitmq.Sender;
  *
  * <p>{@code POST /publish} with a body of newline delimited JSON objects, one message per line:
  * {@code {"exchange": "...", "routingKey": "...", "body": {...}}}, the routing key being optional and empty by default.
- * Each line is published as soon as it is received, in the order of the body, on one channel. The answer comes once the
- * whole body is received, without waiting for the publish: {@code 202 Accepted}, or {@code 400 Bad Request} naming the
- * lines that could not be read, the other lines being published nevertheless. The publish is best effort, as Sabre's
+ * Only the configured exchanges are accepted, by default the ones Sabre publishes on. Each line is published as soon
+ * as it is received, in the order of the body, on one channel. The answer comes once the whole body is received,
+ * without waiting for the publish: {@code 202 Accepted}, or {@code 400 Bad Request} naming the lines that could not be
+ * read or name another exchange, the other lines being published nevertheless. The publish is best effort, as Sabre's
  * direct AMQP publish was.
  */
 public class AmqpPublishApiServer implements Startable {
@@ -138,7 +139,7 @@ public class AmqpPublishApiServer implements Startable {
                     return;
                 }
                 try {
-                    sink.next(PublishLine.parse(line));
+                    sink.next(allowedMessage(line));
                     messageCount.incrementAndGet();
                 } catch (IllegalArgumentException e) {
                     invalidLines.add("line " + lineNumber + ": " + e.getMessage());
@@ -169,6 +170,14 @@ public class AmqpPublishApiServer implements Startable {
                 }
                 return response.status(ACCEPTED).send();
             }));
+    }
+
+    private OutboundMessage allowedMessage(byte[] line) {
+        OutboundMessage message = PublishLine.parse(line);
+        if (!configuration.exchanges().contains(message.getExchange())) {
+            throw new IllegalArgumentException("exchange '" + message.getExchange() + "' is not allowed");
+        }
+        return message;
     }
 
     private Mono<Void> handleError(HttpServerRequest request, HttpServerResponse response, Throwable e) {

@@ -65,6 +65,7 @@ class AmqpPublishApiTest {
     private static final String SECRET_1 = "abcdef";
     private static final String SECRET_2 = "ghijz";
     private static final String EXCHANGE = "test:amqp-publish-api";
+    private static final String NOT_ALLOWED_EXCHANGE = "test:not-allowed";
     private static final String TEST_QUEUE = "test:amqp-publish-api";
     private static final ConditionFactory AWAIT = Awaitility.await().atMost(Duration.ofSeconds(30)).pollInterval(Duration.ofMillis(200));
 
@@ -83,7 +84,8 @@ class AmqpPublishApiTest {
         AppTestHelper.BY_PASS_MODULE.apply(rabbitMQExtension),
         binder -> binder.bind(AmqpPublishApiConfiguration.class)
             .toInstance(new AmqpPublishApiConfiguration(Optional.of(AmqpPublishApiConfiguration.RANDOM_PORT),
-                Set.of(new Secret(SECRET_1), new Secret(SECRET_2)))));
+                Set.of(new Secret(SECRET_1), new Secret(SECRET_2)),
+                Set.of(EXCHANGE, "unknown:exchange"))));
 
     @AfterAll
     static void afterAll() {
@@ -97,6 +99,8 @@ class AmqpPublishApiTest {
             channel.exchangeDeclare(EXCHANGE, BuiltinExchangeType.FANOUT, true);
             channel.queueDeclare(TEST_QUEUE, false, false, false, null);
             channel.queueBind(TEST_QUEUE, EXCHANGE, "");
+            channel.exchangeDeclare(NOT_ALLOWED_EXCHANGE, BuiltinExchangeType.FANOUT, true);
+            channel.queueBind(TEST_QUEUE, NOT_ALLOWED_EXCHANGE, "");
         }
 
         RestAssured.requestSpecification = new RequestSpecBuilder()
@@ -116,6 +120,7 @@ class AmqpPublishApiTest {
              Channel channel = connection.createChannel()) {
             channel.queueDelete(TEST_QUEUE);
             channel.exchangeDelete(EXCHANGE);
+            channel.exchangeDelete(NOT_ALLOWED_EXCHANGE);
         }
     }
 
@@ -326,6 +331,36 @@ class AmqpPublishApiTest {
                 "details": "3 lines were not published, the others were: line 2: 'exchange' is required; line 3: 'body' must be a JSON object; line 5: not a JSON object"
               }
             }""");
+        assertThat(new String(awaitMessage().getBody(), StandardCharsets.UTF_8)).isEqualTo("{\"n\":1}");
+        assertThat(new String(awaitMessage().getBody(), StandardCharsets.UTF_8)).isEqualTo("{\"n\":2}");
+    }
+
+    @Test
+    void shouldNotPublishOnTheExchangesThatAreNotAllowed() throws Exception {
+        String response = given()
+            .body("""
+                {"exchange":"test:amqp-publish-api","body":{"n":1}}
+                {"exchange":"test:not-allowed","body":{"n":"not allowed"}}
+                {"exchange":"test:amqp-publish-api","body":{"n":2}}
+                """)
+        .when()
+            .post()
+        .then()
+            .statusCode(HttpStatus.SC_BAD_REQUEST)
+            .extract()
+            .body()
+            .asString();
+
+        assertThatJson(response).isEqualTo("""
+            {
+              "error": {
+                "code": 400,
+                "type": "BadRequest",
+                "message": "Bad request",
+                "details": "1 line was not published, the others were: line 2: exchange 'test:not-allowed' is not allowed"
+              }
+            }""");
+        // The queue is bound to both exchanges and the lines are published in order: n 2 comes right after n 1
         assertThat(new String(awaitMessage().getBody(), StandardCharsets.UTF_8)).isEqualTo("{\"n\":1}");
         assertThat(new String(awaitMessage().getBody(), StandardCharsets.UTF_8)).isEqualTo("{\"n\":2}");
     }
