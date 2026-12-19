@@ -77,9 +77,13 @@ public class BookingLinkExtraAttendeeUtil {
         JsonNode and = raw.get(FIELD_AND);
         Preconditions.checkArgument(and.isArray(), "'extraAttendees.and' must be an array");
 
-        List<OpenPaaSId> participants = Streams.stream(and)
+        List<OpenPaaSId> givenParticipants = Streams.stream(and)
             .map(BookingLinkExtraAttendeeUtil::parseParticipant)
+            .toList();
+        // Stops at the first participant over the limit: the next ones need no deduplication
+        List<OpenPaaSId> participants = givenParticipants.stream()
             .distinct()
+            .limit(MAX_EXTRA_ATTENDEES + 1)
             .toList();
         Preconditions.checkArgument(participants.size() <= MAX_EXTRA_ATTENDEES,
             "'extraAttendees' must not contain more than %s entries", MAX_EXTRA_ATTENDEES);
