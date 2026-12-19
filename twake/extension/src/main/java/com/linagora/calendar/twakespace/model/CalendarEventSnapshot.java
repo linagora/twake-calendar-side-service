@@ -19,6 +19,7 @@
 package com.linagora.calendar.twakespace.model;
 
 import java.time.Instant;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -96,8 +97,8 @@ public record CalendarEventSnapshot(String uid, TeamCalendarId teamCalendarId, S
     }
 
     public CalendarEventSnapshot {
-        attendees = attendees.entrySet().stream()
-            .collect(Collectors.toUnmodifiableMap(entry -> normalize(entry.getKey()), Map.Entry::getValue, (first, second) -> first));
+        attendees = Collections.unmodifiableMap(attendees.entrySet().stream()
+            .collect(Collectors.toMap(entry -> normalize(entry.getKey()), Map.Entry::getValue, (first, second) -> first)));
         organizer = organizer.map(CalendarEventSnapshot::normalize);
     }
 
@@ -115,7 +116,7 @@ public record CalendarEventSnapshot(String uid, TeamCalendarId teamCalendarId, S
         return attendees.entrySet().stream()
             .filter(entry -> previous.attendees.containsKey(entry.getKey()))
             .filter(entry -> !entry.getValue().equals(previous.attendees.get(entry.getKey())))
-            .collect(Collectors.toUnmodifiableMap(Map.Entry::getKey, Map.Entry::getValue));
+            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
     }
 
     public boolean onlyPartStatsChangedFrom(CalendarEventSnapshot previous) {
