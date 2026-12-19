@@ -597,3 +597,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, [issue #1768](https://github.com/linagora/twake-calendar-side-service/issues/1768); leaving the check to the storage chosen by agent (PR for #1768), to be confirmed by chibenwa
 - Why: the catch-all of `CalendarUserRoutes.updateUser` turned the ObjectId error into a `500 ServerError`, while `HEAD /registeredUsers?id=` already answered 400.
 - Scope: calendar-webadmin `CalendarUserRoutes`, `DomainRegisteredUsersRoutes`; storage-mongodb `MongoDBOpenPaaSUserDAO`.
+
+## 2026-12-19, [Tech] Imported events only hold the time zones they refer to
+
+- Decision: each calendar object split out of an imported ICS file holds the VTIMEZONEs its VEVENTs refer to (`TZID` parameter of any property, of the event, of its overrides and of their alarms, or `TZID` property), along with those the parts of the file copied to each object refer to (its properties, `X-WR-TIMEZONE` included, and its components other than VEVENT). A TZID spelled differently (case, quotes, backslashes) still finds its VTIMEZONE. They keep the order of the file. Of several VTIMEZONEs sharing a TZID, only the one the file is read with is kept, the first one when none can be used.
+- Decided by: agent, to be confirmed by chibenwa
+- Why: every VTIMEZONE of the file was copied to each of its events, while RFC 5545 only requires the ones an event refers to, once each.
+- Scope: calendar-api `CalendarUtil`, calendar-dav `EventToImport`, `ImportedCalendar`. The calendars emitted by the notifications are unchanged.

@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 import com.linagora.calendar.api.CalendarUtil;
+import com.linagora.calendar.api.CalendarUtil.CustomizedTimeZoneRegistry;
 import com.linagora.calendar.storage.event.EventParseUtils;
 
 import net.fortuna.ical4j.model.Calendar;
@@ -31,19 +32,21 @@ import net.fortuna.ical4j.model.component.VEvent;
  * A single calendar object, as stored on the DAV server: the VEVENTs sharing a given UID - a master event
  * and its recurrence overrides - alongside the calendar level properties and time zones they rely on.
  */
-public record EventToImport(String uid, String resourceName, List<VEvent> vEvents, Calendar calendar) {
+public record EventToImport(String uid, String resourceName, List<VEvent> vEvents, ImportedCalendar calendar) {
 
     public static List<EventToImport> parse(byte[] icsPayload) {
-        Calendar calendar = CalendarUtil.parseIcs(icsPayload);
+        CustomizedTimeZoneRegistry timeZoneRegistry = new CustomizedTimeZoneRegistry();
+        Calendar calendar = CalendarUtil.parseIcs(icsPayload, timeZoneRegistry);
+        ImportedCalendar importedCalendar = ImportedCalendar.of(calendar, timeZoneRegistry);
 
         return EventParseUtils.groupByUid(calendar)
             .entrySet()
             .stream()
-            .map(entry -> of(calendar, entry.getKey(), entry.getValue()))
+            .map(entry -> of(importedCalendar, entry.getKey(), entry.getValue()))
             .toList();
     }
 
-    private static EventToImport of(Calendar calendar, String uid, List<VEvent> vEvents) {
+    private static EventToImport of(ImportedCalendar calendar, String uid, List<VEvent> vEvents) {
         return new EventToImport(uid, DavResourceName.fromUid(uid), vEvents, calendar);
     }
 
@@ -51,6 +54,6 @@ public record EventToImport(String uid, String resourceName, List<VEvent> vEvent
      * Rendered on demand: ical4j keeps unreadable dates as text and fails on rendering them, which must only fail this event.
      */
     public byte[] ics() {
-        return CalendarUtil.withVEvents(calendar, vEvents).toString().getBytes(StandardCharsets.UTF_8);
+        return calendar.withVEvents(vEvents).toString().getBytes(StandardCharsets.UTF_8);
     }
 }
