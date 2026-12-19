@@ -92,12 +92,15 @@ public class UserConfigurationsRoute extends CalendarRoute {
 
     private final UserConfigurationDAO userConfigurationDAO;
     private final ObjectMapper objectMapper;
+    private final UserSettingsConfiguration configuration;
 
     @Inject
-    public UserConfigurationsRoute(Authenticator authenticator, MetricFactory metricFactory, UserConfigurationDAO userConfigurationDAO) {
+    public UserConfigurationsRoute(Authenticator authenticator, MetricFactory metricFactory, UserConfigurationDAO userConfigurationDAO,
+                                   UserSettingsConfiguration configuration) {
         super(authenticator, metricFactory);
         this.userConfigurationDAO = userConfigurationDAO;
         this.objectMapper = new ObjectMapper();
+        this.configuration = configuration;
     }
 
     @Override
@@ -117,8 +120,19 @@ public class UserConfigurationsRoute extends CalendarRoute {
             .flatMap(bodyAsBytes -> Mono.fromCallable(() -> serializeBodyRequest().apply(bodyAsBytes))
                 .doOnError(e -> LOGGER.error("Failed to deserialize body request of {} bytes. User: {}", bodyAsBytes.length, session.getUser().asString())))
             .map(toConfigurationEntries())
-            .flatMap(configurationEntries -> userConfigurationDAO.persistConfiguration(configurationEntries, session))
+            .flatMap(configurationEntries -> checkCount(configurationEntries, session)
+                .then(Mono.defer(() -> userConfigurationDAO.persistConfiguration(configurationEntries, session))))
             .then(response.status(204).send());
+    }
+
+    private Mono<Void> checkCount(Set<ConfigurationEntry> configurationEntries, MailboxSession session) {
+        if (configuration.accepts(configurationEntries.size())) {
+            return Mono.empty();
+        }
+        return userConfigurationDAO.retrieveConfiguration(session)
+            .count()
+            .doOnNext(storedCount -> configuration.checkStoredCount(configurationEntries.size(), Math.toIntExact(storedCount)))
+            .then();
     }
 
     private String extractScopeParam(HttpServerRequest request) {

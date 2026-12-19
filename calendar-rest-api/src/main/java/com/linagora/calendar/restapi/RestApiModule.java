@@ -130,6 +130,7 @@ import com.linagora.calendar.restapi.routes.UserConfigurationPatchRoute;
 import com.linagora.calendar.restapi.routes.UserConfigurationsRoute;
 import com.linagora.calendar.restapi.routes.UserProfileRoute;
 import com.linagora.calendar.restapi.routes.UserRoute;
+import com.linagora.calendar.restapi.routes.UserSettingsConfiguration;
 import com.linagora.calendar.restapi.routes.UsersRoute;
 import com.linagora.calendar.restapi.routes.VisioMeetLinkGenerator;
 import com.linagora.calendar.restapi.routes.WebsocketRoute;
@@ -299,6 +300,16 @@ public class RestApiModule extends AbstractModule {
             return ContactSearchConfiguration.parse(propertiesProvider.getConfiguration("configuration"));
         } catch (FileNotFoundException e) {
             return ContactSearchConfiguration.DEFAULT;
+        }
+    }
+
+    @Provides
+    @Singleton
+    UserSettingsConfiguration provideUserSettingsConfiguration(PropertiesProvider propertiesProvider) throws ConfigurationException {
+        try {
+            return UserSettingsConfiguration.parse(propertiesProvider.getConfiguration("configuration"));
+        } catch (FileNotFoundException e) {
+            return UserSettingsConfiguration.DEFAULT;
         }
     }
 

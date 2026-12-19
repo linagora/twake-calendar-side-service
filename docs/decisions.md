@@ -618,3 +618,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, 2026-12-19 session
 - Why: the limit of 256 was hard-coded in the search services, and checked once the calendars were resolved.
 - Scope: calendar-rest-api `CalendarSearchRoute`, `CalendarSearchConfiguration`; storage-api `MemoryCalendarSearchService`; storage-opensearch `OpensearchCalendarSearchService`.
+
+## 2026-12-19, [Functional] A user stores at most 500 settings
+
+- Decision: `PATCH` and `PUT /api/configurations` answer 400 and store nothing when the user would end up with more than `user.settings.max.count` settings (default 500, `-1` for no limit), unless their count does not grow. `POST /api/configurations` answers 400 when it looks up more distinct keys. The settings written by the service itself (Twake Workplace settings) are not limited.
+- Decided by: chibenwa, 2026-12-19 session
+- Why: the count of stored settings was not bounded and grew with each `PATCH`, while the known settings are about ten.
+- Scope: calendar-rest-api `UserConfigurationPatchRoute`, `UserConfigurationsRoute`, `ConfigurationRoute`, `UserSettingsConfiguration`.

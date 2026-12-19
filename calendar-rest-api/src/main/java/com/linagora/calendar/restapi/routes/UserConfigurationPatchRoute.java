@@ -57,16 +57,19 @@ public class UserConfigurationPatchRoute extends CalendarRoute {
     private final UserConfigurationDAO userConfigurationDAO;
     private final ObjectMapper objectMapper;
     private final ReadOnlyPropertyProvider readOnlyPropertyProvider;
+    private final UserSettingsConfiguration configuration;
 
     @Inject
     public UserConfigurationPatchRoute(Authenticator authenticator,
                                        MetricFactory metricFactory,
                                        UserConfigurationDAO userConfigurationDAO,
-                                       ReadOnlyPropertyProvider readOnlyPropertyProvider) {
+                                       ReadOnlyPropertyProvider readOnlyPropertyProvider,
+                                       UserSettingsConfiguration configuration) {
         super(authenticator, metricFactory);
         this.userConfigurationDAO = userConfigurationDAO;
         this.objectMapper = new ObjectMapper();
         this.readOnlyPropertyProvider = readOnlyPropertyProvider;
+        this.configuration = configuration;
     }
 
     @Override
@@ -91,7 +94,11 @@ public class UserConfigurationPatchRoute extends CalendarRoute {
         return userConfigurationDAO.retrieveConfiguration(session)
             .collect(ConfigurationEntryUtils.toEntrySet())
             .defaultIfEmpty(EMPTY_CONFIGURATION_ENTRIES)
-            .map(existingEntries -> ConfigurationEntryUtils.mergeIncomingWithExistingConfiguration(patchEntries, existingEntries));
+            .map(existingEntries -> {
+                Set<ConfigurationEntry> mergedEntries = ConfigurationEntryUtils.mergeIncomingWithExistingConfiguration(patchEntries, existingEntries);
+                configuration.checkStoredCount(mergedEntries.size(), existingEntries.size());
+                return mergedEntries;
+            });
     }
 
     private Set<ConfigurationEntry> toConfigurationEntries(List<UserConfigDTO> dtos) {
