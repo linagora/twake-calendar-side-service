@@ -18,10 +18,16 @@
 
 package com.linagora.calendar.storage.event;
 
+import static com.google.common.collect.Comparators.emptiesFirst;
+import static com.google.common.collect.Comparators.lexicographical;
+import static java.util.Comparator.naturalOrder;
+import static java.util.Comparator.nullsFirst;
+
 import java.time.Instant;
 import java.time.chrono.ChronoZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 
@@ -32,6 +38,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.google.common.base.Preconditions;
+import com.linagora.calendar.storage.AddressComparators;
 import com.linagora.calendar.storage.CalendarURL;
 import com.linagora.calendar.storage.eventsearch.EventUid;
 
@@ -59,11 +66,40 @@ public record EventFields(EventUid uid,
                           Optional<Integer> sequence,
                           Optional<String> recurrenceId,
                           Optional<String> resourceName,
-                          CalendarURL calendarURL) {
+                          CalendarURL calendarURL) implements Comparable<EventFields> {
 
     public static final Logger LOGGER = LoggerFactory.getLogger(EventFields.class);
 
+    /**
+     * Consistent with equals: every component is compared.
+     */
+    private static final Comparator<EventFields> ORDER = Comparator.comparing((EventFields event) -> event.uid().value(), nullsFirst(naturalOrder()))
+        .thenComparing(EventFields::recurrenceId, emptiesFirst(naturalOrder()))
+        .thenComparing(EventFields::start, nullsFirst(naturalOrder()))
+        .thenComparing(EventFields::end, nullsFirst(naturalOrder()))
+        .thenComparing(EventFields::dtStamp, nullsFirst(naturalOrder()))
+        .thenComparing(EventFields::sequence, emptiesFirst(naturalOrder()))
+        .thenComparing(EventFields::summary, nullsFirst(naturalOrder()))
+        .thenComparing(EventFields::location, nullsFirst(naturalOrder()))
+        .thenComparing(EventFields::description, nullsFirst(naturalOrder()))
+        .thenComparing(EventFields::clazz, nullsFirst(naturalOrder()))
+        .thenComparing(EventFields::allDay, nullsFirst(naturalOrder()))
+        .thenComparing(EventFields::hasResources, nullsFirst(naturalOrder()))
+        .thenComparing(EventFields::isRecurrentMaster, nullsFirst(naturalOrder()))
+        .thenComparing(EventFields::durationInDays, nullsFirst(naturalOrder()))
+        .thenComparing(EventFields::videoconferenceUrl, nullsFirst(naturalOrder()))
+        .thenComparing(EventFields::bookingLinkId, nullsFirst(naturalOrder()))
+        .thenComparing(EventFields::resourceName, emptiesFirst(naturalOrder()))
+        .thenComparing(event -> event.calendarURL().base().value())
+        .thenComparing(event -> event.calendarURL().calendarId().value())
+        .thenComparing(EventFields::organizer, nullsFirst(Person.ORDER))
+        .thenComparing(EventFields::attendees, nullsFirst(lexicographical(Person.ORDER)))
+        .thenComparing(EventFields::resources, nullsFirst(lexicographical(Person.ORDER)));
+
     public record Person(String cn, MailAddress email, Optional<PartStat> partStat) {
+        private static final Comparator<Person> ORDER = Comparator.comparing(Person::email, AddressComparators.MAIL_ADDRESS)
+            .thenComparing(Person::cn, nullsFirst(naturalOrder()))
+            .thenComparing(Person::partStat, emptiesFirst(Comparator.comparing(PartStat::getValue)));
 
         public static Person of(String cn, String email) throws AddressException {
             return new Person(cn, new MailAddress(email), Optional.empty());
@@ -81,6 +117,11 @@ public record EventFields(EventUid uid,
     public EventFields {
         Preconditions.checkNotNull(uid, "uid must not be null");
         Preconditions.checkNotNull(calendarURL, "calendarURL must not be null");
+    }
+
+    @Override
+    public int compareTo(EventFields other) {
+        return ORDER.compare(this, other);
     }
 
     public static Builder builder() {
