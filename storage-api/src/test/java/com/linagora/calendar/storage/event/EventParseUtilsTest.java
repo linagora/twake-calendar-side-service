@@ -1619,4 +1619,53 @@ class EventParseUtilsTest {
                 .containsExactly("Room");
         });
     }
+
+    @Test
+    void createInstanceVEventShouldOnlyReplaceTheRecurrenceAndTheDatesOfTheMaster() {
+        VEvent master = EventParseUtils.getFirstEvent(CalendarUtil.parseIcs("""
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTAMP:20350901T090000Z
+            DTSTART:20350926T090000Z
+            DURATION:PT1H
+            SUMMARY:Daily
+            RRULE:FREQ=DAILY;COUNT=5
+            RDATE:20351010T090000Z
+            EXDATE:20350927T090000Z
+            ATTENDEE;CN=Bob:mailto:bob@example.com
+            X-CUSTOM:value
+            BEGIN:VALARM
+            ACTION:DISPLAY
+            TRIGGER:-PT10M
+            END:VALARM
+            END:VEVENT
+            END:VCALENDAR
+            """));
+        String masterBefore = master.toString();
+
+        VEvent instance = EventParseUtils.createInstanceVEvent(master, Instant.parse("2035-09-28T09:00:00Z"));
+
+        assertSoftly(softly -> {
+            softly.assertThat(instance.toString()).isEqualToNormalizingNewlines("""
+                BEGIN:VEVENT
+                UID:event-1
+                DTSTAMP:20350901T090000Z
+                SUMMARY:Daily
+                ATTENDEE;CN=Bob:mailto:bob@example.com
+                X-CUSTOM:value
+                RECURRENCE-ID:20350928T090000Z
+                DTSTART:20350928T090000Z
+                DTEND:20350928T100000Z
+                BEGIN:VALARM
+                ACTION:DISPLAY
+                TRIGGER:-PT10M
+                END:VALARM
+                END:VEVENT
+                """);
+            softly.assertThat(master.toString()).isEqualTo(masterBefore);
+            softly.assertThat(instance.getAlarms().getFirst()).isNotSameAs(master.getAlarms().getFirst());
+        });
+    }
 }

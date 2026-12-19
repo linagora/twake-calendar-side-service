@@ -495,10 +495,12 @@ public class EventParseUtils {
     }
 
     public static VEvent createInstanceVEvent(VEvent master, Temporal recurrenceDate) {
-        VEvent instance = CalendarUtil.copy(master);
+        // Shares the properties of the master: those an instance does not have are left out before copying the others
+        VEvent template = new VEvent(master.getPropertyList());
+        template.setComponentList(master.getComponentList());
+        removeProperties(template, Property.RRULE, Property.RDATE, Property.EXRULE, Property.EXDATE, Property.DTSTART, Property.DTEND, Property.DURATION);
+        VEvent instance = CalendarUtil.copy(template);
         Period actualPeriod = calculateRecurrenceSet(master, recurrenceDate);
-
-        removeProperties(instance, Property.RRULE, Property.RDATE, Property.EXRULE, Property.EXDATE, Property.DTSTART, Property.DTEND, Property.DURATION);
 
         Optional<ZoneId> masterZoneId = getZoneIdFromStartDate(master);
         addProperties(instance,
