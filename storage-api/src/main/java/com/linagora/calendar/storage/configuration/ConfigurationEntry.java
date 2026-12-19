@@ -20,7 +20,11 @@ package com.linagora.calendar.storage.configuration;
 
 import com.fasterxml.jackson.databind.JsonNode;
 
-public record ConfigurationEntry(ModuleName moduleName, ConfigurationKey configurationKey, JsonNode node) {
+/**
+ * Ordered by identifier, the value being ignored: a configuration holds a single entry per identifier. This order is not
+ * consistent with equals: do not use it in a sorted set.
+ */
+public record ConfigurationEntry(ModuleName moduleName, ConfigurationKey configurationKey, JsonNode node) implements Comparable<ConfigurationEntry> {
 
     public static ConfigurationEntry of(String moduleName, String configurationKey, JsonNode node) {
         return new ConfigurationEntry(new ModuleName(moduleName), new ConfigurationKey(configurationKey), node);
@@ -32,5 +36,10 @@ public record ConfigurationEntry(ModuleName moduleName, ConfigurationKey configu
 
     public EntryIdentifier getEntryIdentifier() {
         return new EntryIdentifier(moduleName, configurationKey);
+    }
+
+    @Override
+    public int compareTo(ConfigurationEntry other) {
+        return getEntryIdentifier().compareTo(other.getEntryIdentifier());
     }
 }

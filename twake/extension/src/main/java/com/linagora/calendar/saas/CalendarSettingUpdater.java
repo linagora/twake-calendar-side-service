@@ -113,7 +113,7 @@ public class CalendarSettingUpdater implements TWPSettingsUpdater {
 
     private Mono<Set<ConfigurationEntry>> getConfigurationEntries(MailboxSession session) {
         return userConfigurationDAO.retrieveConfiguration(session)
-            .collect(Collectors.toUnmodifiableSet())
+            .collect(ConfigurationEntryUtils.toEntrySet())
             .defaultIfEmpty(EMPTY_CONFIGURATION_ENTRIES);
     }
 
