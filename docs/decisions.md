@@ -625,3 +625,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, 2026-12-19 session
 - Why: the count of stored settings was not bounded and grew with each `PATCH`, while the known settings are about ten.
 - Scope: calendar-rest-api `UserConfigurationPatchRoute`, `UserConfigurationsRoute`, `ConfigurationRoute`, `UserSettingsConfiguration`.
+
+## 2026-12-19, [Functional] A websocket connection registers to at most 512 calendars and address books
+
+- Decision: a websocket message holding more than `websocket.max.subscriptions` entries (default 512, `-1` for no limit), `register` and `unregister` together, is answered with an error and changes nothing. So is a message that would leave the connection registered to more calendars and address books. The messages of a connection are handled one after the other, and the DAV server receives a bounded count of concurrent calls for each.
+- Decided by: chibenwa, 2026-12-19 session
+- Why: each registered entry calls the DAV server. 512 is 256 calendars and 256 address books.
+- Scope: calendar-rest-api `WebsocketRoute`, `WebsocketSubscriptionConfiguration`.
