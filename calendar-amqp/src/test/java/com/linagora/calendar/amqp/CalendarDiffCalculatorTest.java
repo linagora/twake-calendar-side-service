@@ -1576,4 +1576,85 @@ class CalendarDiffCalculatorTest {
                         }
                     }"""));
     }
+
+    @Nested
+    class OccurrencesWithoutPreviousOverride {
+        private static final String VERSION = """
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:series
+            DTSTART;TZID=Europe/Paris:20260401T100000
+            DURATION:PT1H
+            RRULE:FREQ=DAILY;COUNT=5
+            EXDATE;TZID=Europe/Paris:20260404T100000
+            SUMMARY:Standup
+            LOCATION:Room 1
+            X-CUSTOM:value
+            ORGANIZER:mailto:alice@example.com
+            ATTENDEE;PARTSTAT=%s:mailto:alice@example.com
+            ATTENDEE:mailto:%s
+            BEGIN:VALARM
+            ACTION:DISPLAY
+            TRIGGER:-PT10M
+            END:VALARM
+            END:VEVENT
+            %sEND:VCALENDAR
+            """;
+
+        private static String override(String recurrenceId, String organizerPartStat, String attendee, String summary) {
+            return """
+                BEGIN:VEVENT
+                UID:series
+                RECURRENCE-ID;TZID=Europe/Paris:%s
+                DTSTART;TZID=Europe/Paris:%s
+                DURATION:PT1H
+                SUMMARY:%s
+                LOCATION:Room 1
+                ORGANIZER:mailto:alice@example.com
+                ATTENDEE;PARTSTAT=%s:mailto:alice@example.com
+                ATTENDEE:mailto:%s
+                END:VEVENT
+                """.formatted(recurrenceId, recurrenceId, summary, organizerPartStat, attendee);
+        }
+
+        @Test
+        void shouldBeComparedToTheOccurrencesOfTheMaster() {
+            String overrides = override("20260402T100000", "ACCEPTED", RECIPIENT, "Renamed")
+                + override("20260403T100000", "ACCEPTED", RECIPIENT, "Standup")
+                + override("20260404T100000", "ACCEPTED", RECIPIENT, "Excluded before");
+
+            List<EventDiff> diffs = CalendarDiffCalculator.calculate(RECIPIENT,
+                parse(VERSION.formatted("ACCEPTED", RECIPIENT, overrides)), parse(VERSION.formatted("ACCEPTED", RECIPIENT, "")));
+
+            assertSoftly(softly -> {
+                softly.assertThat(diffs).extracting(EventDiff::isNewEvent).containsOnly(false);
+                softly.assertThat(diffs).extracting(diff -> EventParseUtils.getRecurrenceId(diff.vevent()).orElseThrow())
+                    .containsExactly("20260402T100000", "20260403T100000", "20260404T100000");
+                softly.assertThat(diffs).extracting(diff -> diff.serializeChanges().map(changes -> String.join(",", changes.propertyStream().map(java.util.Map.Entry::getKey).toList())).orElse(""))
+                    // An excluded date is no occurrence of the master: the override is compared to the master itself
+                    .containsExactly("summary", "", "summary,dtstart,dtend");
+            });
+        }
+
+        @Test
+        void shouldBeNewWhenTheRecipientWasNotAttendingTheMaster() {
+            String overrides = override("20260402T100000", "ACCEPTED", RECIPIENT, "Standup");
+
+            assertThat(CalendarDiffCalculator.calculate(RECIPIENT,
+                parse(VERSION.formatted("ACCEPTED", "carol@example.com", overrides)), parse(VERSION.formatted("ACCEPTED", "carol@example.com", ""))))
+                .singleElement()
+                .satisfies(diff -> assertThat(diff.isNewEvent()).isTrue());
+        }
+
+        @Test
+        void shouldBeNotifiedWhenTheRecipientWasAttendingTheMasterOnly() {
+            String overrides = override("20260402T100000", "ACCEPTED", "carol@example.com", "Standup");
+
+            assertThat(CalendarDiffCalculator.calculate(RECIPIENT,
+                parse(VERSION.formatted("ACCEPTED", RECIPIENT, overrides)), parse(VERSION.formatted("ACCEPTED", RECIPIENT, ""))))
+                .singleElement()
+                .satisfies(diff -> assertThat(diff.isNewEvent()).isFalse());
+        }
+    }
 }
