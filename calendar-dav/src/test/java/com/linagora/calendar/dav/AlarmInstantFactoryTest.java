@@ -462,6 +462,42 @@ public class AlarmInstantFactoryTest {
     }
 
     @Test
+    void shouldFilterTheRecipientsOfEachEmailAlarm() {
+        Calendar calendar = CalendarUtil.parseIcs("""
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:several-email-alarms
+            DTSTART:20250829T100000Z
+            ATTENDEE;PARTSTAT=ACCEPTED:mailto:bob@example.com
+            ATTENDEE;PARTSTAT=ACCEPTED:mailto:Alice@example.com
+            BEGIN:VALARM
+            ACTION:EMAIL
+            ATTENDEE:mailto:alice@example.com
+            TRIGGER:-PT30M
+            END:VALARM
+            BEGIN:VALARM
+            ACTION:EMAIL
+            ATTENDEE:mailto:zoe@example.com
+            ATTENDEE:mailto:alice@example.com
+            ATTENDEE:mailto:BOB@example.com
+            ATTENDEE:mailto:bob@example.com
+            ATTENDEE:mailto:zoe@example.com
+            TRIGGER:-PT20M
+            END:VALARM
+            END:VEVENT
+            END:VCALENDAR
+            """);
+
+        assertThat(testee(Instant.parse("2025-07-28T00:00:00Z")).computeNextAlarmInstant(calendar, Username.of("bob@example.com")))
+            .get()
+            .satisfies(alarmInstant -> {
+                assertThat(alarmInstant.alarmTime()).isEqualTo(Instant.parse("2025-08-29T09:40:00Z"));
+                assertThat(alarmInstant.recipients()).isEqualTo(List.of(asMailAddress("zoe@example.com"), asMailAddress("bob@example.com")));
+            });
+    }
+
+    @Test
     void shouldNotComputeAlarmWhenEmailAlarmTargetsOnlyOtherEventAttendee() {
         String ics = """
             BEGIN:VCALENDAR
