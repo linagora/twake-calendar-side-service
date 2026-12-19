@@ -94,10 +94,14 @@ public record TrustedOrigins(ImmutableSet<String> origins) {
     }
 
     private static String portSuffix(String scheme, int port) {
-        if (port == NO_PORT || DEFAULT_PORTS.get(scheme) == port) {
+        if (port == NO_PORT || isDefaultPort(scheme, port)) {
             return "";
         }
         return ":" + port;
+    }
+
+    private static boolean isDefaultPort(String scheme, int port) {
+        return Integer.valueOf(port).equals(DEFAULT_PORTS.get(scheme));
     }
 
     public TrustedOrigins {

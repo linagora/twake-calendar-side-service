@@ -56,6 +56,12 @@ class TrustedOriginsTest {
         assertThat(TrustedOrigins.asOrigin(value)).isEmpty();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"ws://calendar.example.com:8080", "ftp://calendar.example.com:21", "custom://calendar.example.com:443"})
+    void asOriginShouldRejectUnknownSchemesWithExplicitPort(String value) {
+        assertThat(TrustedOrigins.asOrigin(value)).isEmpty();
+    }
+
     @Test
     void containsShouldMatchOnlyExactOrigins() {
         TrustedOrigins trustedOrigins = TrustedOrigins.of(List.of("https://calendar.example.com/"));
