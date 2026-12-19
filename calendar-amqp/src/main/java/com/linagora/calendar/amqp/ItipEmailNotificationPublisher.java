@@ -18,8 +18,6 @@
 
 package com.linagora.calendar.amqp;
 
-import static com.linagora.calendar.storage.event.EventParseUtils.createInstanceVEvent;
-
 import java.net.URI;
 import java.time.Clock;
 import java.time.DateTimeException;
@@ -52,6 +50,7 @@ import com.linagora.calendar.amqp.CalendarDiffCalculator.EventDiff;
 import com.linagora.calendar.amqp.ItipEmailNotificationPublisher.NotificationEmailDTO.Builder;
 import com.linagora.calendar.api.CalendarUtil;
 import com.linagora.calendar.storage.event.EventParseUtils;
+import com.linagora.calendar.storage.event.RecurringSeries;
 
 import net.fortuna.ical4j.model.Calendar;
 import net.fortuna.ical4j.model.Component;
@@ -350,9 +349,10 @@ class ItipEmailNotificationPublisher {
         }
 
         private Map<Temporal, Calendar> computeCancelledCalendars(ExDateChanges changes, Calendar newCalendar) {
+            RecurringSeries previousSeries = RecurringSeries.of(changes.previousMaster());
             return changes.addedExDates()
                 .stream()
-                .flatMap(temporal -> buildCancelCalendar(temporal, changes.previousMaster(), newCalendar)
+                .flatMap(temporal -> buildCancelCalendar(temporal, previousSeries, newCalendar)
                     .map(calendar -> Map.entry(temporal, calendar))
                     .stream())
                 .collect(LinkedHashMap::new,
@@ -360,8 +360,8 @@ class ItipEmailNotificationPublisher {
                     Map::putAll);
         }
 
-        private Optional<Calendar> buildCancelCalendar(Temporal temporal, VEvent previousMaster, Calendar templateCalendar) {
-            return occurrence(previousMaster, temporal)
+        private Optional<Calendar> buildCancelCalendar(Temporal temporal, RecurringSeries previousSeries, Calendar templateCalendar) {
+            return occurrence(previousSeries, temporal)
                 .map(cancelledEvent -> {
                     cancelledEvent.removeAll(Property.STATUS);
                     cancelledEvent.add(new Status(Status.VALUE_CANCELLED));
@@ -377,15 +377,16 @@ class ItipEmailNotificationPublisher {
          * Occurrences no longer excluded (and not overridden) are back in the series: the attendee is invited to them.
          */
         private Stream<Calendar> computeRestoredCalendars(ExDateChanges changes, Calendar newCalendar) {
+            RecurringSeries currentSeries = RecurringSeries.of(changes.currentMaster());
             return changes.removedExDates()
                 .stream()
-                .flatMap(temporal -> occurrence(changes.currentMaster(), temporal).stream())
+                .flatMap(temporal -> occurrence(currentSeries, temporal).stream())
                 .map(restoredEvent -> CalendarUtil.withSingleVEvent(newCalendar, restoredEvent));
         }
 
-        private Optional<VEvent> occurrence(VEvent master, Temporal recurrenceId) {
+        private Optional<VEvent> occurrence(RecurringSeries series, Temporal recurrenceId) {
             try {
-                return Optional.of(createInstanceVEvent(master, recurrenceId));
+                return Optional.of(series.createInstance(recurrenceId));
             } catch (IllegalArgumentException exception) {
                 LOGGER.warn("Skipping notification for occurrence {} not part of the series", recurrenceId, exception);
                 return Optional.empty();
