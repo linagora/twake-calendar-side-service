@@ -22,6 +22,7 @@ import static org.apache.http.HttpStatus.SC_FORBIDDEN;
 import static org.apache.http.HttpStatus.SC_NOT_FOUND;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -139,8 +140,17 @@ public class ContactSearchRoute extends CalendarRoute {
                 .toList();
         }
 
-        public record AddressBookRef(String userId, String addressBookId) {
+        public record AddressBookRef(String userId, String addressBookId) implements Comparable<AddressBookRef> {
+            // Consistent with equals
+            private static final Comparator<AddressBookRef> ORDER = Comparator
+                .comparing(AddressBookRef::userId, Comparator.nullsFirst(Comparator.naturalOrder()))
+                .thenComparing(AddressBookRef::addressBookId, Comparator.nullsFirst(Comparator.naturalOrder()));
             private static final Pattern VALID_PATH_SEGMENT = Pattern.compile("[a-zA-Z0-9._~-]+");
+
+            @Override
+            public int compareTo(AddressBookRef other) {
+                return ORDER.compare(this, other);
+            }
 
             AddressBookURL toURL() {
                 validateSegment(userId);
