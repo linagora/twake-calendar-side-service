@@ -950,18 +950,25 @@ public interface CalendarSearchServiceContract {
     }
 
     @Test
-    default void searchShouldRejectTooManyCalendars() {
-        List<CalendarURL> calendarURLs = IntStream.rangeClosed(0, MAX_LIMIT)
+    default void searchShouldSupportManyCalendars() {
+        List<CalendarURL> calendarURLs = IntStream.range(0, 300)
             .mapToObj(ignored -> generateCalendarURL())
             .toList();
+        EventFields event = EventFields.builder()
+            .uid(new EventUid("event-" + UUID.randomUUID()))
+            .summary("Meeting")
+            .calendarURL(calendarURLs.getLast())
+            .start(Instant.now())
+            .build();
+        testee().index(CalendarEvents.of(event)).block();
 
         EventSearchQuery query = EventSearchQuery.builder()
             .query("Meeting")
             .calendars(calendarURLs)
             .build();
 
-        assertThatThrownBy(() -> testee().search(query).collectList().block())
-            .isInstanceOf(IllegalArgumentException.class);
+        CALMLY_AWAIT.untilAsserted(() -> assertThat(testee().search(query).map(EventFields::uid).collectList().block())
+            .containsExactly(event.uid()));
     }
 
     @Test

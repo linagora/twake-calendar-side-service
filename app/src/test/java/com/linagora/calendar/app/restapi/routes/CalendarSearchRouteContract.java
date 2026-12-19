@@ -26,6 +26,9 @@ import static org.hamcrest.Matchers.startsWith;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import org.apache.james.core.Domain;
 import org.apache.james.core.MailAddress;
@@ -516,6 +519,45 @@ public interface CalendarSearchRouteContract {
             .body("error.code", equalTo(400))
             .body("error.message", equalTo("Bad request"))
             .body("error.details", equalTo("calendarId field is missing"));
+    }
+
+    @Test
+    default void shouldAcceptAsManyCalendarsAsTheLimit(TwakeCalendarGuiceServer server) {
+        given()
+            .body(requestWithCalendars(calendarRefs(256)))
+            .post("/calendar/api/events/search")
+        .then()
+            .statusCode(200);
+    }
+
+    @Test
+    default void shouldCountARepeatedCalendarOnce(TwakeCalendarGuiceServer server) {
+        given()
+            .body(requestWithCalendars(Stream.concat(calendarRefs(256), calendarRefs(1))))
+            .post("/calendar/api/events/search")
+        .then()
+            .statusCode(200);
+    }
+
+    @Test
+    default void shouldReturn400WhenMoreCalendarsThanTheLimit(TwakeCalendarGuiceServer server) {
+        given()
+            .body(requestWithCalendars(calendarRefs(257)))
+            .post("/calendar/api/events/search")
+        .then()
+            .statusCode(400)
+            .body("error.code", equalTo(400))
+            .body("error.message", equalTo("Bad request"))
+            .body("error.details", equalTo("Must not request more than 256 calendars"));
+    }
+
+    private static Stream<String> calendarRefs(int count) {
+        return IntStream.range(0, count)
+            .mapToObj(i -> "{\"userId\": \"6053022c9da5ef001f430b43\", \"calendarId\": \"calendar-%d\"}".formatted(i));
+    }
+
+    private static String requestWithCalendars(Stream<String> calendarRefs) {
+        return "{\"query\": \"test\", \"calendars\": [%s]}".formatted(calendarRefs.collect(Collectors.joining(",")));
     }
 
     @Test

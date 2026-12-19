@@ -85,6 +85,7 @@ import com.linagora.calendar.restapi.routes.BookingLinkReservationRoute;
 import com.linagora.calendar.restapi.routes.BookingLinkResetPublicIdRoute;
 import com.linagora.calendar.restapi.routes.BookingLinkSlotsRoute;
 import com.linagora.calendar.restapi.routes.BookingLinkSlotsService;
+import com.linagora.calendar.restapi.routes.CalendarSearchConfiguration;
 import com.linagora.calendar.restapi.routes.CalendarSearchRoute;
 import com.linagora.calendar.restapi.routes.CalendarTicketRoutes;
 import com.linagora.calendar.restapi.routes.CheckTechnicalUserTokenRoute;
@@ -278,6 +279,16 @@ public class RestApiModule extends AbstractModule {
             return EventTokenConfiguration.parse(propertiesProvider.getConfiguration("configuration"));
         } catch (FileNotFoundException e) {
             return EventTokenConfiguration.DEFAULT;
+        }
+    }
+
+    @Provides
+    @Singleton
+    CalendarSearchConfiguration provideCalendarSearchConfiguration(PropertiesProvider propertiesProvider) throws ConfigurationException {
+        try {
+            return CalendarSearchConfiguration.parse(propertiesProvider.getConfiguration("configuration"));
+        } catch (FileNotFoundException e) {
+            return CalendarSearchConfiguration.DEFAULT;
         }
     }
 

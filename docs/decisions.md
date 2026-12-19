@@ -611,3 +611,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, 2026-12-19 session; `-1` to disable the limit chosen by agent, to be confirmed by chibenwa
 - Why: each address book requested is a DAV request, and nothing bounded their count.
 - Scope: calendar-rest-api `ContactSearchRoute`, `ContactSearchConfiguration`. twake-contacts-frontend requests every address book of the user in a single search.
+
+## 2026-12-19, [Functional] An event search requests at most 256 calendars, as configured
+
+- Decision: `POST /calendar/api/events/search` answers 400 when `calendars` holds more than `calendar.search.max.calendars` distinct entries (default 256, `-1` for no limit). A repeated calendar counts once. The request is refused before any DAV, MongoDB or OpenSearch call; the search services no longer hold a limit of their own.
+- Decided by: chibenwa, 2026-12-19 session
+- Why: the limit of 256 was hard-coded in the search services, and checked once the calendars were resolved.
+- Scope: calendar-rest-api `CalendarSearchRoute`, `CalendarSearchConfiguration`; storage-api `MemoryCalendarSearchService`; storage-opensearch `OpensearchCalendarSearchService`.
