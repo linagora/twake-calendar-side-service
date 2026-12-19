@@ -18,10 +18,10 @@
 
 package com.linagora.calendar.twakespace;
 
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 
 import jakarta.inject.Inject;
 
@@ -34,6 +34,7 @@ import com.linagora.calendar.dav.CalendarSharingUpdate;
 import com.linagora.calendar.dav.DavRight;
 import com.linagora.calendar.dav.TeamCalendarMemberService;
 import com.linagora.calendar.saas.SaaSUserProvisioner;
+import com.linagora.calendar.storage.AddressComparators;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
 import com.linagora.calendar.storage.model.TeamCalendar;
 import com.linagora.calendar.twakespace.model.TwakeSpace;
@@ -60,7 +61,8 @@ public class TeamCalendarSharing {
     public Mono<Void> apply(TeamCalendar teamCalendar, TwakeSpace space) {
         Map<Username, DavRight> wanted = space.isDeleted() ? Map.of() : sharees(teamCalendar, space.members());
         return memberService.list(teamCalendar.domainId(), teamCalendar.id())
-            .collectMap(TeamCalendarMemberService.TeamCalendarMember::username, member -> member.role().davRight())
+            .collectMap(TeamCalendarMemberService.TeamCalendarMember::username, member -> member.role().davRight(),
+                () -> new TreeMap<>(AddressComparators.USERNAME))
             .flatMap(current -> {
                 List<Username> grants = wanted.keySet().stream()
                     .filter(username -> !wanted.get(username).value().equals(current.get(username)))
@@ -85,7 +87,7 @@ public class TeamCalendarSharing {
     // A team calendar is shared within its domain only, as its webadmin routes require.
     private static Map<Username, DavRight> sharees(TeamCalendar teamCalendar, Map<Username, TwakeSpace.Membership> members) {
         Domain domain = teamCalendar.domain().domain();
-        Map<Username, DavRight> sharees = new HashMap<>();
+        Map<Username, DavRight> sharees = new TreeMap<>(AddressComparators.USERNAME);
         members.forEach((username, membership) -> membership.role().ifPresent(role -> {
             if (username.getDomainPart().equals(Optional.of(domain))) {
                 sharees.put(username, davRight(teamCalendar, username, role));

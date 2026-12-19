@@ -22,7 +22,6 @@ import java.time.Clock;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 import jakarta.inject.Inject;
 
@@ -32,6 +31,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.google.common.annotations.VisibleForTesting;
+import com.google.common.collect.ImmutableSortedMap;
+import com.linagora.calendar.storage.AddressComparators;
 import com.linagora.calendar.storage.model.TeamCalendar;
 import com.linagora.calendar.twakespace.model.ActivityEvent;
 import com.linagora.calendar.twakespace.model.SpaceEvent;
@@ -146,7 +147,8 @@ public class TwakeSpaceProvisioner {
 
     private static Map<Username, TwakeSpace.Membership> memberships(SpaceEvent event, Function<SpaceEvent.Member, TwakeSpace.Membership> membership) {
         return event.members().stream()
-            .collect(Collectors.toMap(member -> Username.of(member.email()), membership, (first, second) -> second));
+            .collect(ImmutableSortedMap.toImmutableSortedMap(AddressComparators.USERNAME,
+                member -> Username.of(member.email()), membership, (first, second) -> second));
     }
 
     // organizationDomain is absent when the organization has none: the domain of an admin stands for it.

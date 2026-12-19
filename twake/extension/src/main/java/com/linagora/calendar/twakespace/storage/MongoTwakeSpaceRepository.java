@@ -29,7 +29,6 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Collectors;
 
 import jakarta.inject.Inject;
 
@@ -38,6 +37,8 @@ import org.apache.james.core.Username;
 import org.bson.Document;
 import org.bson.conversions.Bson;
 
+import com.google.common.collect.ImmutableSortedMap;
+import com.linagora.calendar.storage.AddressComparators;
 import com.linagora.calendar.twakespace.model.OrganizationId;
 import com.linagora.calendar.twakespace.model.SpaceId;
 import com.linagora.calendar.twakespace.model.TwakeSpace;
@@ -134,7 +135,8 @@ public class MongoTwakeSpaceRepository implements TwakeSpaceRepository {
 
     private static TwakeSpace toSpace(Document document) {
         Map<Username, TwakeSpace.Membership> members = document.getList(MEMBERS_FIELD, Document.class, List.of()).stream()
-            .collect(Collectors.toMap(member -> Username.of(member.getString(EMAIL_FIELD)),
+            .collect(ImmutableSortedMap.toImmutableSortedMap(AddressComparators.USERNAME,
+                member -> Username.of(member.getString(EMAIL_FIELD)),
                 member -> new TwakeSpace.Membership(Optional.ofNullable(member.getString(ROLE_FIELD)),
                     member.getDate(TIMESTAMP_FIELD).toInstant())));
         return new TwakeSpace(new SpaceId(document.getString(ID_FIELD)),

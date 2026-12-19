@@ -20,16 +20,17 @@ package com.linagora.calendar.twakespace.model;
 
 import java.time.Instant;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
+import java.util.TreeMap;
 import java.util.function.BinaryOperator;
 import java.util.stream.Stream;
 
 import org.apache.james.core.Domain;
 import org.apache.james.core.Username;
 
-import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSortedMap;
+import com.linagora.calendar.storage.AddressComparators;
 
 // What the events of a space say about it. Merging keeps the latest value of each field, by event timestamp,
 // so that the events of a space give the same space whatever order they are handled in.
@@ -87,7 +88,7 @@ public record TwakeSpace(SpaceId id, Optional<OrganizationId> organization, Opti
     }
 
     public TwakeSpace {
-        members = ImmutableMap.copyOf(members);
+        members = ImmutableSortedMap.copyOf(members, AddressComparators.USERNAME);
     }
 
     public TwakeSpace withName(Name name) {
@@ -104,7 +105,8 @@ public record TwakeSpace(SpaceId id, Optional<OrganizationId> organization, Opti
 
     // The organization of a space does not change: the first known stays.
     public TwakeSpace merge(TwakeSpace other) {
-        Map<Username, Membership> mergedMembers = new HashMap<>(members);
+        Map<Username, Membership> mergedMembers = new TreeMap<>(AddressComparators.USERNAME);
+        mergedMembers.putAll(members);
         other.members.forEach((username, membership) -> mergedMembers.merge(username, membership, BinaryOperator.maxBy(Membership.LATEST)));
         return new TwakeSpace(id,
             organization.or(other::organization),
