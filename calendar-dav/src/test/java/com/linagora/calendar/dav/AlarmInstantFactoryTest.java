@@ -3260,6 +3260,31 @@ public class AlarmInstantFactoryTest {
             assertThat(nextAlarm(calendar).map(AlarmInstant::alarmTime))
                 .contains(Instant.parse("2026-10-29T09:00:00Z"));
         }
+
+        @Test
+        void eachExcludedDateShouldBeSkippedWhateverThePropertyHoldingIt() {
+            Calendar calendar = CalendarUtil.parseIcs("""
+                BEGIN:VCALENDAR
+                VERSION:2.0
+                BEGIN:VEVENT
+                UID:long-running-series
+                DTSTART;VALUE=DATE:20000101
+                RRULE:FREQ=DAILY;COUNT=20000
+                EXDATE;VALUE=DATE:20261029,20261030
+                EXDATE;VALUE=DATE:20261030
+                EXDATE;VALUE=DATE:20261031
+                ATTENDEE;CN=Bob;PARTSTAT=ACCEPTED:mailto:bob@example.com
+                BEGIN:VALARM
+                TRIGGER:-PT15H
+                ACTION:DISPLAY
+                END:VALARM
+                END:VEVENT
+                END:VCALENDAR
+                """);
+
+            assertThat(nextAlarm(calendar).map(AlarmInstant::alarmTime))
+                .contains(Instant.parse("2026-10-31T09:00:00Z"));
+        }
     }
 
     @Test

@@ -385,7 +385,7 @@ public interface AlarmInstantFactory {
             private final Recur<Temporal> recur;
             private final Supplier<Set<Temporal>> countedOccurrences;
             private final Temporal seed;
-            private final List<Temporal> excludedDates;
+            private final Set<Temporal> excludedDates;
             private final Instant now;
             private final Temporal periodEnd;
 
@@ -491,12 +491,12 @@ public interface AlarmInstantFactory {
                 };
             }
 
-            private static List<Temporal> extractExDates(VEvent master) {
+            private static Set<Temporal> extractExDates(VEvent master) {
                 return master.getProperties(Property.EXDATE).stream()
                     .map(ExDate.class::cast)
                     .flatMap(UpcomingOccurrences::readableDates)
                     .map(Default::normalizeTemporal)
-                    .toList();
+                    .collect(Collectors.toSet());
             }
 
             // ical4j parses date lists lazily: an unreadable EXDATE only fails here, it is ignored
