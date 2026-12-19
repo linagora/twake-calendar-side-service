@@ -1589,4 +1589,34 @@ class EventParseUtilsTest {
             });
         }
     }
+
+    @Test
+    void keepFirstShouldKeepTheFirstEntryOfEachAddressInOrder() {
+        VEvent event = EventParseUtils.getFirstEvent(CalendarUtil.parseIcs("""
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART:20350926T090000Z
+            ATTENDEE;CN=Zoe;PARTSTAT=ACCEPTED:mailto:zoe@example.com
+            ATTENDEE;CN=Alice:mailto:alice@example.com
+            ATTENDEE;CN=Zoe again;PARTSTAT=DECLINED:mailto:ZOE@example.com
+            ATTENDEE;CN=Other Zoe:mailto:zoe@example.org
+            ATTENDEE;CN=Room;CUTYPE=RESOURCE:mailto:room@example.com
+            ATTENDEE;CN=Same room;CUTYPE=RESOURCE:mailto:room@EXAMPLE.com
+            ATTENDEE;CN=Bob:mailto:bob@example.com
+            ATTENDEE;CN=Alice again:mailto:alice@example.com
+            END:VEVENT
+            END:VCALENDAR
+            """));
+
+        assertSoftly(softly -> {
+            softly.assertThat(EventParseUtils.getAttendees(event, EventParseUtils.DuplicateAttendeePolicy.KEEP_FIRST))
+                .extracting(EventFields.Person::cn)
+                .containsExactly("Zoe", "Alice", "Other Zoe", "Bob");
+            softly.assertThat(EventParseUtils.getResources(event, EventParseUtils.DuplicateAttendeePolicy.KEEP_FIRST))
+                .extracting(EventFields.Person::cn)
+                .containsExactly("Room");
+        });
+    }
 }

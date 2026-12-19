@@ -36,13 +36,12 @@ import java.time.format.DateTimeFormatterBuilder;
 import java.time.temporal.Temporal;
 import java.time.temporal.TemporalAmount;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Function;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -59,6 +58,7 @@ import org.slf4j.LoggerFactory;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 import com.linagora.calendar.api.CalendarUtil;
+import com.linagora.calendar.storage.AddressComparators;
 
 import net.fortuna.ical4j.model.Calendar;
 import net.fortuna.ical4j.model.Component;
@@ -154,13 +154,10 @@ public class EventParseUtils {
     }
 
     private static List<EventFields.Person> deduplicatePeopleByEmail(List<EventFields.Person> people) {
+        Set<MailAddress> emails = new TreeSet<>(AddressComparators.MAIL_ADDRESS);
         return people.stream()
-            .collect(Collectors.collectingAndThen(
-                Collectors.toMap(EventFields.Person::email,
-                    Function.identity(),
-                    (first, ignored) -> first,
-                    LinkedHashMap::new),
-                map -> List.copyOf(map.values())));
+            .filter(person -> emails.add(person.email()))
+            .toList();
     }
 
     public static List<EventFields.Person> getResources(VEvent vEvent) {
