@@ -38,6 +38,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 import com.linagora.calendar.dav.CalDavClient;
+import com.linagora.calendar.dav.CalDavClient.NewCalendar;
+import com.linagora.calendar.dav.DavResponseException;
 import com.linagora.calendar.dav.SabreDavExtension;
 import com.linagora.calendar.storage.CalendarURL;
 import com.linagora.calendar.storage.OpenPaaSId;
@@ -57,6 +59,7 @@ class CalendarEventArchivalServiceTest {
     static SabreDavExtension sabreDavExtension = SabreDavExtension.shared();
 
     private CalDavClient calDavClient;
+    private OpenPaaSUserDAO openPaaSUserDAO;
     private CalendarEventArchivalService testee;
     private OpenPaaSUser user;
 
@@ -68,7 +71,7 @@ class CalendarEventArchivalServiceTest {
         user = sabreDavExtension.newTestUser();
         MongoDatabase mongoDB = sabreDavExtension.dockerSabreDavSetup().getMongoDB();
         MongoDBOpenPaaSDomainDAO domainDAO = new MongoDBOpenPaaSDomainDAO(mongoDB);
-        OpenPaaSUserDAO openPaaSUserDAO = new MongoDBOpenPaaSUserDAO(mongoDB, domainDAO);
+        openPaaSUserDAO = new MongoDBOpenPaaSUserDAO(mongoDB, domainDAO);
 
         testee = new CalendarEventArchivalService(calDavClient, openPaaSUserDAO);
     }
@@ -560,6 +563,46 @@ class CalendarEventArchivalServiceTest {
 
             softly.assertThat(listEvents(userB.username(), calendarB))
                 .doesNotContain("UID:event-b");
+        });
+    }
+
+    @Test
+    void shouldKeepTheEventsOfAUserWhoseArchivalCalendarIsRefusedAndArchiveTheOtherUsers() throws SSLException {
+        OpenPaaSUser refusedUser = sabreDavExtension.newTestUser();
+        OpenPaaSUser otherUser = sabreDavExtension.newTestUser();
+        createEvent(refusedUser, CalendarURL.from(refusedUser.id()), simpleEventIcs("event-refused", "20240101T100000Z"));
+        createEvent(otherUser, CalendarURL.from(otherUser.id()), simpleEventIcs("event-other", "20240102T100000Z"));
+
+        CalDavClient refusingClient = new CalDavClient(sabreDavExtension.dockerSabreDavSetup().davConfiguration(),
+            TestFixture.TECHNICAL_TOKEN_SERVICE_TESTING) {
+            @Override
+            public Mono<Void> createNewCalendar(Username username, OpenPaaSId userId, NewCalendar newCalendar) {
+                if (username.equals(refusedUser.username())) {
+                    return Mono.error(new DavResponseException(403, "create new calendar", "Too many calendars"));
+                }
+                return super.createNewCalendar(username, userId, newCalendar);
+            }
+        };
+        EventArchivalCriteria criteria = EventArchivalCriteria.builder()
+            .masterDtStartBefore(Instant.parse("2024-12-31T00:00:00Z"))
+            .build();
+        CalendarEventArchivalService.Context context = new CalendarEventArchivalService.Context();
+
+        Task.Result result = new CalendarEventArchivalService(refusingClient, openPaaSUserDAO)
+            .archive(criteria, context, DEFAULT_EVENTS_PER_SECOND).block();
+
+        assertSoftly(softly -> {
+            softly.assertThat(result).isEqualTo(Task.Result.PARTIAL);
+            softly.assertThat(context.totalSuccess().get()).isEqualTo(1);
+
+            softly.assertThat(findArchivalCalendar(refusedUser)).isNull();
+            softly.assertThat(listEvents(refusedUser.username(), CalendarURL.from(refusedUser.id())))
+                .contains("UID:event-refused");
+
+            softly.assertThat(listEvents(otherUser.username(), findArchivalCalendar(otherUser)))
+                .contains("UID:event-other");
+            softly.assertThat(listEvents(otherUser.username(), CalendarURL.from(otherUser.id())))
+                .doesNotContain("UID:event-other");
         });
     }
 
