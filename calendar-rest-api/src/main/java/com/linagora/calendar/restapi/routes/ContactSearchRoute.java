@@ -93,7 +93,14 @@ public class ContactSearchRoute extends CalendarRoute {
         private record Body(String query, List<AddressBookRef> addressBooks) {
         }
 
-        static Mono<SearchRequest> parse(HttpServerRequest request) {
+        private SearchRequest checkAddressBookCount(ContactSearchConfiguration configuration) {
+            if (!configuration.accepts(addressBooks.size())) {
+                throw new IllegalArgumentException("Must not request more than " + configuration.maxAddressBooks() + " address books");
+            }
+            return this;
+        }
+
+        static Mono<SearchRequest> parse(HttpServerRequest request, ContactSearchConfiguration configuration) {
             return Mono.defer(() -> {
                 QueryStringDecoder parameters = new QueryStringDecoder(request.uri());
                 int limit = parameter(parameters, LIMIT_PARAM, DEFAULT_LIMIT, 1);
@@ -103,7 +110,8 @@ public class ContactSearchRoute extends CalendarRoute {
                     .switchIfEmpty(Mono.error(new IllegalArgumentException("Request body must be an object")))
                     .flatMap(payload -> Mono.fromCallable(() -> OBJECT_MAPPER.readValue(payload, Body.class))
                         .onErrorMap(JsonProcessingException.class, error -> new IllegalArgumentException("Invalid request body", error)))
-                    .map(body -> new SearchRequest(body.query(), body.addressBooks(), limit, offset));
+                    .map(body -> new SearchRequest(body.query(), body.addressBooks(), limit, offset))
+                    .map(searchRequest -> searchRequest.checkAddressBookCount(configuration));
             });
         }
 
@@ -184,11 +192,14 @@ public class ContactSearchRoute extends CalendarRoute {
     }
 
     private final CardDavClient cardDavClient;
+    private final ContactSearchConfiguration configuration;
 
     @Inject
-    public ContactSearchRoute(Authenticator authenticator, MetricFactory metricFactory, CardDavClient cardDavClient) {
+    public ContactSearchRoute(Authenticator authenticator, MetricFactory metricFactory, CardDavClient cardDavClient,
+                              ContactSearchConfiguration configuration) {
         super(authenticator, metricFactory);
         this.cardDavClient = cardDavClient;
+        this.configuration = configuration;
     }
 
     @Override
@@ -213,7 +224,7 @@ public class ContactSearchRoute extends CalendarRoute {
 
     @Override
     Mono<Void> handleRequest(HttpServerRequest request, HttpServerResponse response, MailboxSession session) {
-        return SearchRequest.parse(request)
+        return SearchRequest.parse(request, configuration)
             .flatMap(searchRequest -> search(session.getUser(), searchRequest))
             .flatMap(searchResponse -> response.status(200).header("Content-Type", "application/json")
                 .sendByteArray(Mono.fromCallable(searchResponse::serialize)).then())

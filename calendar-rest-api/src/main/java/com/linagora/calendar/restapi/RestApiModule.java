@@ -89,6 +89,7 @@ import com.linagora.calendar.restapi.routes.CalendarSearchRoute;
 import com.linagora.calendar.restapi.routes.CalendarTicketRoutes;
 import com.linagora.calendar.restapi.routes.CheckTechnicalUserTokenRoute;
 import com.linagora.calendar.restapi.routes.ConfigurationRoute;
+import com.linagora.calendar.restapi.routes.ContactSearchConfiguration;
 import com.linagora.calendar.restapi.routes.ContactSearchRoute;
 import com.linagora.calendar.restapi.routes.DavDiscoveryRoute;
 import com.linagora.calendar.restapi.routes.DomainRoute;
@@ -277,6 +278,16 @@ public class RestApiModule extends AbstractModule {
             return EventTokenConfiguration.parse(propertiesProvider.getConfiguration("configuration"));
         } catch (FileNotFoundException e) {
             return EventTokenConfiguration.DEFAULT;
+        }
+    }
+
+    @Provides
+    @Singleton
+    ContactSearchConfiguration provideContactSearchConfiguration(PropertiesProvider propertiesProvider) throws ConfigurationException {
+        try {
+            return ContactSearchConfiguration.parse(propertiesProvider.getConfiguration("configuration"));
+        } catch (FileNotFoundException e) {
+            return ContactSearchConfiguration.DEFAULT;
         }
     }
 

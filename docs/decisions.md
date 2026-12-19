@@ -604,3 +604,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent, to be confirmed by chibenwa
 - Why: every VTIMEZONE of the file was copied to each of its events, while RFC 5545 only requires the ones an event refers to, once each.
 - Scope: calendar-api `CalendarUtil`, calendar-dav `EventToImport`, `ImportedCalendar`. The calendars emitted by the notifications are unchanged.
+
+## 2026-12-19, [Functional] A contact search requests at most 256 address books
+
+- Decision: `POST /contacts/api/contacts/search` answers 400 when `addressBooks` holds more than `contact.search.max.address.books` distinct entries (default 256, `-1` for no limit). A repeated address book is searched, and counted, once.
+- Decided by: chibenwa, 2026-12-19 session; `-1` to disable the limit chosen by agent, to be confirmed by chibenwa
+- Why: each address book requested is a DAV request, and nothing bounded their count.
+- Scope: calendar-rest-api `ContactSearchRoute`, `ContactSearchConfiguration`. twake-contacts-frontend requests every address book of the user in a single search.

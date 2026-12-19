@@ -34,6 +34,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
@@ -898,6 +899,56 @@ class ContactSearchRouteTest {
               }
             }
             """.replace("{parameter}", parameter));
+    }
+
+    @Test
+    void shouldAcceptAsManyAddressBooksAsTheLimit() {
+        given()
+            .body(requestWithAddressBooks(addressBookRefs(256)))
+            .post(ROUTE)
+        .then()
+            .statusCode(SC_OK);
+    }
+
+    @Test
+    void shouldCountARepeatedAddressBookOnce() {
+        given()
+            .body(requestWithAddressBooks(Stream.concat(addressBookRefs(256), addressBookRefs(1))))
+            .post(ROUTE)
+        .then()
+            .statusCode(SC_OK);
+    }
+
+    @Test
+    void shouldRejectMoreAddressBooksThanTheLimit() {
+        String response = given()
+            .body(requestWithAddressBooks(addressBookRefs(257)))
+            .post(ROUTE)
+        .then()
+            .statusCode(SC_BAD_REQUEST)
+            .extract()
+            .body()
+            .asString();
+
+        assertThatJson(response).isEqualTo("""
+            {
+              "error": {
+                "code": 400,
+                "type": "BadRequest",
+                "message": "Bad request",
+                "details": "Must not request more than 256 address books"
+              }
+            }
+            """);
+    }
+
+    private Stream<String> addressBookRefs(int count) {
+        return IntStream.range(0, count)
+            .mapToObj(i -> "{\"userId\": \"%s\", \"addressBookId\": \"book-%d\"}".formatted(requester.id().value(), i));
+    }
+
+    private String requestWithAddressBooks(Stream<String> addressBookRefs) {
+        return "{\"query\": \"alice\", \"addressBooks\": [%s]}".formatted(addressBookRefs.collect(Collectors.joining(",")));
     }
 
     @Test
