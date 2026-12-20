@@ -902,24 +902,6 @@ class ContactSearchRouteTest {
     }
 
     @Test
-    void shouldAcceptAsManyAddressBooksAsTheLimit() {
-        given()
-            .body(requestWithAddressBooks(addressBookRefs(256)))
-            .post(ROUTE)
-        .then()
-            .statusCode(SC_OK);
-    }
-
-    @Test
-    void shouldCountARepeatedAddressBookOnce() {
-        given()
-            .body(requestWithAddressBooks(Stream.concat(addressBookRefs(256), addressBookRefs(1))))
-            .post(ROUTE)
-        .then()
-            .statusCode(SC_OK);
-    }
-
-    @Test
     void shouldRejectMoreAddressBooksThanTheLimit() {
         String response = given()
             .body(requestWithAddressBooks(addressBookRefs(257)))

@@ -84,6 +84,24 @@ class ContactSearchLimitTest {
     }
 
     @Test
+    void shouldAcceptAsManyAddressBooksAsTheLimit() {
+        start(new ContactSearchConfiguration(3));
+
+        assertThat(search("a", "b", "c")).isEqualTo(200);
+
+        verify(cardDavClient, times(3)).searchContacts(any(), any(), any(), anyInt());
+    }
+
+    @Test
+    void shouldCountARepeatedAddressBookOnce() {
+        start(new ContactSearchConfiguration(3));
+
+        assertThat(search("a", "b", "c", "a", "c")).isEqualTo(200);
+
+        verify(cardDavClient, times(3)).searchContacts(any(), any(), any(), anyInt());
+    }
+
+    @Test
     void shouldNotCallDavBeyondTheLimit() {
         start(new ContactSearchConfiguration(2));
 
