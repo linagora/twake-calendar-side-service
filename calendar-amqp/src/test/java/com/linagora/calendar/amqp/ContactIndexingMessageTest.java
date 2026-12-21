@@ -235,6 +235,19 @@ class ContactIndexingMessageTest {
             .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void shouldNotIncludeCardDataInJsonParseErrors() {
+        String secret = "secret@example.com";
+        String malformed = "{\"path\":\"" + PATH + "\",\"carddata\":\"" + secret + "\" \"broken";
+
+        assertThatThrownBy(() -> deserialize(malformed))
+            .isInstanceOfSatisfying(IllegalArgumentException.class, error -> {
+                for (Throwable current = error; current != null; current = current.getCause()) {
+                    assertThat(current).hasMessageNotContaining(secret);
+                }
+            });
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
         "",

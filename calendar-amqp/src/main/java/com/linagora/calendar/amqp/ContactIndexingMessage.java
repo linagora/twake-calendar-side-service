@@ -25,6 +25,7 @@ import java.util.Optional;
 
 import org.apache.commons.lang3.StringUtils;
 
+import com.fasterxml.jackson.core.JsonParser;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.Preconditions;
@@ -42,9 +43,18 @@ public record ContactIndexingMessage(AddressBookURL addressBookURL,
                                      Optional<String> sourcePath,
                                      Optional<Long> syncToken,
                                      Optional<String> etag) {
-    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
+    private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper()
+        .configure(JsonParser.Feature.INCLUDE_SOURCE_IN_LOCATION, false);
 
-    public static ContactIndexingMessage deserialize(byte[] json) throws IOException {
+    public static ContactIndexingMessage deserialize(byte[] json) {
+        try {
+            return deserializeJson(json);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Invalid contact indexing message");
+        }
+    }
+
+    private static ContactIndexingMessage deserializeJson(byte[] json) throws IOException {
         JsonNode root = OBJECT_MAPPER.readTree(json);
         Preconditions.checkArgument(root != null && root.isObject(), "Contact message must be a JSON object");
         List<String> segments = contactPathSegments(textField(root, "path")
