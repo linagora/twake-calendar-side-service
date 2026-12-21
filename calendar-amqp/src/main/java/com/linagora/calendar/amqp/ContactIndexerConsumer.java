@@ -175,6 +175,9 @@ public class ContactIndexerConsumer implements Closeable, Startable {
     }
 
     private Mono<Void> apply(ContactIndexingMessage message, ContactCollection collection, Action action) {
+        if (action == Action.DELETE) {
+            return applyDelete(message, collection);
+        }
         return Mono.fromCallable(() -> parseDocuments(message, collection, action))
             .timeout(PARSE_TIMEOUT)
             .subscribeOn(parseScheduler)
@@ -205,8 +208,20 @@ public class ContactIndexerConsumer implements Closeable, Startable {
         return switch (action) {
             case CREATE -> contactAutocompleteService.index(limitIdentifiers(parsed.current()), Optional.empty(), message.syncToken());
             case UPDATE -> contactAutocompleteService.index(limitIdentifiers(parsed.current()), parsed.previous(), message.syncToken());
-            case DELETE -> contactAutocompleteService.delete(parsed.current());
+            case DELETE -> throw new IllegalStateException("DELETE must use applyDelete");
         };
+    }
+
+    private Mono<Void> applyDelete(ContactIndexingMessage message, ContactCollection collection) {
+        return Mono.fromCallable(() -> VCardContactAutocompleteDocumentFactory.from(message, collection, message.requireCardData()))
+            .timeout(PARSE_TIMEOUT)
+            .subscribeOn(parseScheduler)
+            .publishOn(Schedulers.parallel())
+            .onErrorResume(error -> {
+                LOGGER.warn("Could not parse deleted contact {}; using the indexed snapshot", message.contactPath());
+                return contactAutocompleteService.get(collection, message.contactId());
+            })
+            .flatMap(contactAutocompleteService::delete);
     }
 
     private record ParsedDocuments(ContactAutocompleteDocument current,

@@ -220,6 +220,31 @@ class ContactIndexerConsumerTest {
         verifyNoMoreInteractions(service);
     }
 
+    @Test
+    void deleteShouldUseIndexedSnapshotWhenCurrentCardCannotBeParsed() throws Exception {
+        ContactAutocompleteDocument indexed = currentDocument();
+        when(service.get(collection, CONTACT_ID)).thenReturn(Mono.just(indexed));
+        when(service.delete(indexed)).thenReturn(Mono.empty());
+        ContactIndexingMessage message = message(Optional.of(MALFORMED_CARD), Optional.empty(), Optional.of(42L));
+
+        testee.handle(message, ContactIndexerConsumer.Queue.DELETE).block();
+
+        verify(service).get(collection, CONTACT_ID);
+        verify(service).delete(indexed);
+        verifyNoMoreInteractions(service);
+    }
+
+    @Test
+    void deleteShouldSucceedWhenNoIndexedSnapshotExistsAndCurrentCardCannotBeParsed() {
+        when(service.get(collection, CONTACT_ID)).thenReturn(Mono.empty());
+        ContactIndexingMessage message = message(Optional.of(MALFORMED_CARD), Optional.empty(), Optional.of(42L));
+
+        assertThat(testee.handle(message, ContactIndexerConsumer.Queue.DELETE).block()).isNull();
+
+        verify(service).get(collection, CONTACT_ID);
+        verifyNoMoreInteractions(service);
+    }
+
     @ParameterizedTest
     @MethodSource("syncTokens")
     void deleteShouldForwardParsedCurrentCardRegardlessOfToken(Optional<Long> syncToken) throws Exception {
