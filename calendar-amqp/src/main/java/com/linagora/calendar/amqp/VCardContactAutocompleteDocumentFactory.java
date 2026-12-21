@@ -75,6 +75,7 @@ public final class VCardContactAutocompleteDocumentFactory {
     private static final String COMPONENT_END_PREFIX = "END:";
     private static final String LABEL_PROPERTY = "LABEL";
     private static final String ADDRESS_PROPERTY = "ADR";
+    private static final String AGENT_PROPERTY = "AGENT";
     private static final String MAILTO_PREFIX = "mailto:";
     private static final String TEL_PREFIX = "tel:";
     private static final String MATRIX_SERVICE = "matrix";
@@ -138,6 +139,7 @@ public final class VCardContactAutocompleteDocumentFactory {
             switch (propertyName(line)) {
                 case LABEL_PROPERTY -> labels++;
                 case ADDRESS_PROPERTY -> addresses++;
+                case AGENT_PROPERTY -> throw new IllegalArgumentException("Contact vCard with an AGENT property: not parsed");
                 default -> { }
             }
         }

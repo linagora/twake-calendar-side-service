@@ -654,6 +654,17 @@ class VCardContactAutocompleteDocumentFactoryTest {
         assertThat(document.emails()).containsExactly(new MailAddress("jane@example.com"));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+        "AGENT:BEGIN:VCARD\\nVERSION:3.0\\nFN:Nested\\nEND:VCARD",
+        "item1.AGENT:BEGIN:VCARD\\nVERSION:3.0\\nFN:Nested\\nEND:VCARD"
+    })
+    void shouldRejectAgentPropertiesBeforeParsing(String property) {
+        assertThatThrownBy(() -> from(card(property)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Contact vCard with an AGENT property: not parsed");
+    }
+
     @Test
     void shouldIgnoreEmptyBirthdayWarningAndPreserveProjectedProperties() throws Exception {
         ContactAutocompleteDocument document = from(card("""
