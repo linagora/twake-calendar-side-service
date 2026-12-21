@@ -214,8 +214,9 @@ class AmqpPublishApiTest {
     }
 
     @Test
-    void unknownExchangeShouldNotPreventLaterPublishes() throws Exception {
-        // Given messages were posted to an exchange that does not exist
+    void aChannelClosedByRabbitMQShouldNotBreakLaterRequests() throws Exception {
+        // Given requests published to 'unknown:exchange', allowed by the configuration but not declared on RabbitMQ,
+        // which closes their channel after the answer; several of them, to close several channels of the pool
         for (int i = 0; i < 5; i++) {
             given()
                 .body("""
@@ -234,7 +235,7 @@ class AmqpPublishApiTest {
                 """)
         .when()
             .post()
-        // Then it is published
+        // Then it is published, the closed channels not being reused
         .then()
             .statusCode(HttpStatus.SC_ACCEPTED);
 
