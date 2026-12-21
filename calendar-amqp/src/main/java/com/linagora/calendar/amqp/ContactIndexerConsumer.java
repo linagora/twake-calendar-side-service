@@ -23,6 +23,7 @@ import static org.apache.james.backends.rabbitmq.Constants.EMPTY_ROUTING_KEY;
 import static org.apache.james.util.ReactorUtils.DEFAULT_CONCURRENCY;
 
 import java.io.Closeable;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
@@ -51,6 +52,8 @@ import com.linagora.tmail.rabbitmq.QueueDeclaration;
 import com.rabbitmq.client.BuiltinExchangeType;
 
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
 import reactor.rabbitmq.AcknowledgableDelivery;
 
 /**
@@ -62,6 +65,9 @@ import reactor.rabbitmq.AcknowledgableDelivery;
 public class ContactIndexerConsumer implements Closeable, Startable {
     private static final Logger LOGGER = LoggerFactory.getLogger(ContactIndexerConsumer.class);
     private static final String METRIC_NAME = "contact.autocomplete.indexing";
+    private static final Duration PARSE_TIMEOUT = Duration.ofSeconds(5);
+    private static final int PARSE_THREADS = 4;
+    private static final int PARSE_QUEUED_TASKS = 10_000;
 
     public enum Queue {
         CREATE("sabre:contact:created", Action.CREATE,
@@ -106,6 +112,8 @@ public class ContactIndexerConsumer implements Closeable, Startable {
     private final ContactCollectionResolver collectionResolver;
     private final MetricFactory metricFactory;
     private final int maxIndexedIdentifiers;
+    private final Scheduler parseScheduler = Schedulers.newBoundedElastic(PARSE_THREADS, PARSE_QUEUED_TASKS,
+        "tcalendar-contact-parse");
     private final List<ManagedRabbitMQConsumer> consumers;
 
     public ContactIndexerConsumer(ReactorRabbitMQChannelPool channelPool,
@@ -146,6 +154,7 @@ public class ContactIndexerConsumer implements Closeable, Startable {
     @PreDestroy
     public void close() {
         consumers.forEach(ManagedRabbitMQConsumer::close);
+        parseScheduler.dispose();
     }
 
     private Mono<Void> consume(AcknowledgableDelivery delivery, Queue queue) {
@@ -166,15 +175,31 @@ public class ContactIndexerConsumer implements Closeable, Startable {
     }
 
     private Mono<Void> apply(ContactIndexingMessage message, ContactCollection collection, Action action) {
+        return Mono.fromCallable(() -> parseDocuments(message, collection, action))
+            .timeout(PARSE_TIMEOUT)
+            .subscribeOn(parseScheduler)
+            .publishOn(Schedulers.parallel())
+            .flatMap(parsed -> applyParsed(message, parsed, action));
+    }
+
+    private ParsedDocuments parseDocuments(ContactIndexingMessage message, ContactCollection collection, Action action) {
         ContactAutocompleteDocument current = VCardContactAutocompleteDocumentFactory.from(message, collection, message.requireCardData());
+        Optional<ContactAutocompleteDocument> previous = action == Action.UPDATE
+            ? Optional.of(VCardContactAutocompleteDocumentFactory.from(message, collection, message.requireOldCardData()))
+            : Optional.empty();
+        return new ParsedDocuments(current, previous);
+    }
+
+    private Mono<Void> applyParsed(ContactIndexingMessage message, ParsedDocuments parsed, Action action) {
         return switch (action) {
-            case CREATE -> contactAutocompleteService.index(limitIdentifiers(current), Optional.empty(), message.syncToken());
-            case UPDATE -> {
-                ContactAutocompleteDocument previous = VCardContactAutocompleteDocumentFactory.from(message, collection, message.requireOldCardData());
-                yield contactAutocompleteService.index(limitIdentifiers(current), Optional.of(previous), message.syncToken());
-            }
-            case DELETE -> contactAutocompleteService.delete(current);
+            case CREATE -> contactAutocompleteService.index(limitIdentifiers(parsed.current()), Optional.empty(), message.syncToken());
+            case UPDATE -> contactAutocompleteService.index(limitIdentifiers(parsed.current()), parsed.previous(), message.syncToken());
+            case DELETE -> contactAutocompleteService.delete(parsed.current());
         };
+    }
+
+    private record ParsedDocuments(ContactAutocompleteDocument current,
+                                   Optional<ContactAutocompleteDocument> previous) {
     }
 
     private ContactAutocompleteDocument limitIdentifiers(ContactAutocompleteDocument current) {
