@@ -118,6 +118,19 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
             .POST(HttpRequest.BodyPublishers.noBody()).build());
     }
 
+    @Override
+    protected void assertIndexedEmailValues(String... expectedEmails) {
+        super.assertIndexedEmailValues(expectedEmails);
+        // Check raw documents as well: merging contacts or deduplicating suggestions can hide stale identifiers.
+        try {
+            assertThat(indexedIdentifierSources())
+                .extracting(source -> source.path(ContactFields.IDENTIFIER_VALUE).asText())
+                .containsExactlyInAnyOrder(expectedEmails);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
     private void disableAutomaticRefresh() {
         sendRequest(HttpRequest.newBuilder(openSearchUri("/" + CONFIGURATION.indexName().getValue() + "/_settings"))
             .header("Content-Type", "application/json")

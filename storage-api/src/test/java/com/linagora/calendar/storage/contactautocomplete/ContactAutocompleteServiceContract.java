@@ -32,6 +32,7 @@ import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.github.fge.lambdas.Throwing;
@@ -259,6 +260,31 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
                 tuple("new@other.test", "After"));
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "Alice@other.test, alice@other.test, alice@other.test",
+        "alice@other.test, Alice@other.test, Alice@other.test",
+        "élodie@other.test, e\u0301lodie@other.test, élodie@other.test",
+        "e\u0301lodie@other.test, élodie@other.test, élodie@other.test"
+    })
+    public void indexShouldReplaceEquivalentEmailSpellings(String previousEmail, String currentEmail, String expectedEmail) {
+        ContactAutocompleteDocument previous = document(PERSONAL, "alice.vcf", "Alice", previousEmail);
+        ContactAutocompleteDocument current = document(PERSONAL, "alice.vcf", "Alice", currentEmail);
+        service().index(previous, Optional.empty(), Optional.of(41L)).block();
+
+        service().index(current, Optional.of(previous), Optional.of(42L)).block();
+        refresh();
+
+        assertThat(service().get(PERSONAL, current.contactId()).block()).isEqualTo(current);
+        assertIndexedEmailValues(expectedEmail);
+
+        service().delete(service().list(PERSONAL).single().block()).block();
+        refresh();
+
+        assertThat(service().get(PERSONAL, current.contactId()).blockOptional()).isEmpty();
+        assertIndexedEmailValues();
+    }
+
     @Test
     public void indexShouldNotAffectOtherContactsSharingEmail() {
         // Given two vCards with the same email and display name in one collection.
@@ -286,6 +312,23 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
         assertThat(service().autocomplete(query).collectList().block())
             .extracting(suggestion -> suggestion.email().asString())
             .containsExactly("bob@other.test");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Alice@other.test", "Élodie@other.test", "E\u0301lodie@other.test"})
+    public void deleteShouldRemoveContactsReturnedByList(String email) {
+        ContactAutocompleteDocument contact = document(PERSONAL, "alice.vcf", "Alice", email);
+        index(contact);
+        ContactAutocompleteDocument listed = service().list(PERSONAL).single().block();
+        assertThat(listed.emails()).extracting(MailAddress::asString)
+            .containsExactlyElementsOf(contact.emails().stream().map(MailAddress::asString).toList());
+
+        service().delete(listed).block();
+        refresh();
+
+        assertThat(service().get(PERSONAL, contact.contactId()).blockOptional()).isEmpty();
+        assertThat(service().list(PERSONAL).collectList().block()).isEmpty();
+        assertIndexedEmailValues();
     }
 
     @Test
@@ -873,6 +916,14 @@ public abstract class ContactAutocompleteServiceContract implements EmailAddress
     }
 
     protected void refresh() {
+    }
+
+    protected void assertIndexedEmailValues(String... expectedEmails) {
+        assertThat(service().list(PERSONAL)
+            .flatMapIterable(ContactAutocompleteDocument::emails)
+            .map(MailAddress::asString)
+            .collectList().block())
+            .containsExactlyInAnyOrder(expectedEmails);
     }
 
     protected void index(ContactAutocompleteDocument current) {
