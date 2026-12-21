@@ -115,14 +115,15 @@ class ContactIndexerConsumerTest {
     }
 
     @Test
-    void updateShouldFailWhenOldCardIsMissing() {
+    void updateShouldIndexCurrentWhenOldCardIsMissing() throws Exception {
+        ContactAutocompleteDocument current = currentDocument();
+        when(service.index(current, Optional.empty(), Optional.empty())).thenReturn(Mono.empty());
         ContactIndexingMessage message = message(Optional.of(CURRENT_CARD), Optional.empty(), Optional.empty());
 
-        assertThatThrownBy(() -> testee.handle(message, ContactIndexerConsumer.Queue.UPDATE).block())
-            .isInstanceOf(IllegalArgumentException.class)
-            .hasMessage("Missing 'oldcarddata' for " + message.contactPath());
+        assertThat(testee.handle(message, ContactIndexerConsumer.Queue.UPDATE).block()).isNull();
 
-        verifyNoInteractions(service);
+        verify(service).index(current, Optional.empty(), Optional.empty());
+        verifyNoMoreInteractions(service);
     }
 
     @ParameterizedTest
@@ -138,14 +139,15 @@ class ContactIndexerConsumerTest {
     }
 
     @Test
-    void updateShouldFailWhenOldCardHasMalformedProjectedProperty() {
+    void updateShouldIndexCurrentWhenOldCardHasMalformedProjectedProperty() throws Exception {
+        ContactAutocompleteDocument current = currentDocument();
+        when(service.index(current, Optional.empty(), Optional.of(1L))).thenReturn(Mono.empty());
         ContactIndexingMessage message = message(Optional.of(CURRENT_CARD), Optional.of(MALFORMED_CARD), Optional.of(1L));
 
-        assertThatThrownBy(() -> testee.handle(message, ContactIndexerConsumer.Queue.UPDATE).block())
-            .isInstanceOf(IllegalArgumentException.class)
-            .hasMessage("Malformed contact vCard");
+        assertThat(testee.handle(message, ContactIndexerConsumer.Queue.UPDATE).block()).isNull();
 
-        verifyNoInteractions(service);
+        verify(service).index(current, Optional.empty(), Optional.of(1L));
+        verifyNoMoreInteractions(service);
     }
 
     @ParameterizedTest

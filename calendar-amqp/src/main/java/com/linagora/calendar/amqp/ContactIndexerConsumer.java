@@ -185,9 +185,20 @@ public class ContactIndexerConsumer implements Closeable, Startable {
     private ParsedDocuments parseDocuments(ContactIndexingMessage message, ContactCollection collection, Action action) {
         ContactAutocompleteDocument current = VCardContactAutocompleteDocumentFactory.from(message, collection, message.requireCardData());
         Optional<ContactAutocompleteDocument> previous = action == Action.UPDATE
-            ? Optional.of(VCardContactAutocompleteDocumentFactory.from(message, collection, message.requireOldCardData()))
+            ? parsePrevious(message, collection)
             : Optional.empty();
         return new ParsedDocuments(current, previous);
+    }
+
+    private Optional<ContactAutocompleteDocument> parsePrevious(ContactIndexingMessage message, ContactCollection collection) {
+        return message.oldCardData().flatMap(cardData -> {
+            try {
+                return Optional.of(VCardContactAutocompleteDocumentFactory.from(message, collection, cardData));
+            } catch (RuntimeException e) {
+                LOGGER.warn("Ignoring unreadable previous card data for contact {}", message.contactPath());
+                return Optional.empty();
+            }
+        });
     }
 
     private Mono<Void> applyParsed(ContactIndexingMessage message, ParsedDocuments parsed, Action action) {
