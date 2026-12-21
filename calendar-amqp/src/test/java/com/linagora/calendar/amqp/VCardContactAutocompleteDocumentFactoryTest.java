@@ -607,6 +607,47 @@ class VCardContactAutocompleteDocumentFactoryTest {
     }
 
     @Test
+    void shouldAcceptLabelAndAddressPairsAtTheLimit() throws Exception {
+        ContactAutocompleteDocument document = from(card("EMAIL:jane@example.com\n" + "ADR:;;street\n".repeat(100) + "LABEL:street\n".repeat(100)));
+
+        assertThat(document.emails()).containsExactly(new MailAddress("jane@example.com"));
+    }
+
+    @Test
+    void shouldRejectTooManyLabelAndAddressPairsBeforeParsing() {
+        String properties = "ADR:;;street\n".repeat(101) + "LABEL:street\n".repeat(100);
+
+        assertThatThrownBy(() -> from(card(properties)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Contact vCard has 100 LABEL and 101 ADR properties: too costly to parse");
+    }
+
+    @Test
+    void shouldCountGroupedLabelAndAddressProperties() {
+        String properties = "item1.ADR:;;street\n".repeat(101) + "item2.LABEL:street\n".repeat(100);
+
+        assertThatThrownBy(() -> from(card(properties)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Contact vCard has 100 LABEL and 101 ADR properties: too costly to parse");
+    }
+
+    @Test
+    void shouldCountFoldedLabelAndAddressPropertyNames() {
+        String properties = "AD\n R:;;street\n".repeat(101) + "LAB\n EL:street\n".repeat(100);
+
+        assertThatThrownBy(() -> from(card(properties)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Contact vCard has 100 LABEL and 101 ADR properties: too costly to parse");
+    }
+
+    @Test
+    void shouldProjectARegularGroupedLabelAndAddressCard() throws Exception {
+        ContactAutocompleteDocument document = from(card("EMAIL:jane@example.com\nitem1.ADR:;;street\nitem1.LABEL:street"));
+
+        assertThat(document.emails()).containsExactly(new MailAddress("jane@example.com"));
+    }
+
+    @Test
     void shouldIgnoreEmptyBirthdayWarningAndPreserveProjectedProperties() throws Exception {
         ContactAutocompleteDocument document = from(card("""
             FN:Jane Doe
