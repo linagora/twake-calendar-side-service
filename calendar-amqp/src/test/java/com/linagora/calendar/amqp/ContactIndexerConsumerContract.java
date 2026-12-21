@@ -30,6 +30,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.apache.james.backends.rabbitmq.QueueArguments;
 import org.apache.james.backends.rabbitmq.RabbitMQConfiguration;
@@ -170,6 +171,53 @@ abstract class ContactIndexerConsumerContract {
         AWAIT.untilAsserted(() -> assertThat(contactsOf(book)).containsExactly(document(book, "file", "Updated", "first@external.example", "second@external.example")));
         deleteContact(book, "file");
         AWAIT.untilAsserted(() -> assertThat(contactsOf(book)).isEmpty());
+    }
+
+    @Test
+    void shouldLimitIdentifiersAcrossCreateUpdateAndDelete() {
+        AddressBookURL book = addressBook("contacts");
+        String[] emails = IntStream.range(0, 51).mapToObj(index -> "person" + index + "@external.example").toArray(String[]::new);
+        String many = withIdentifiers(vCard("contact-uid", "Many", emails), "+331", "@many:matrix.example");
+        ContactAutocompleteDocument limited = document(book, "limited", "Many", Arrays.copyOf(emails, 50));
+        upsertContact(book, "limited", many);
+        AWAIT.untilAsserted(() -> assertThat(contactsOf(book)).containsExactly(limited));
+
+        String few = vCard("contact-uid", "Few", "few@external.example");
+        upsertContact(book, "limited", few);
+        AWAIT.untilAsserted(() -> assertThat(contactsOf(book))
+            .containsExactly(document(book, "limited", "Few", "few@external.example")));
+
+        upsertContact(book, "limited", many);
+        AWAIT.untilAsserted(() -> assertThat(contactsOf(book)).containsExactly(limited));
+        deleteContact(book, "limited");
+        AWAIT.untilAsserted(() -> assertThat(contactsOf(book)).isEmpty());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void shouldCleanAllLegacyIdentifiersOnUpdateOrDelete(boolean delete) throws Exception {
+        AddressBookURL book = addressBook("contacts");
+        String[] emails = IntStream.range(0, 51).mapToObj(index -> "person" + index + "@external.example").toArray(String[]::new);
+        String original = withIdentifiers(vCard("contact-uid", "Original", emails), "+331", "@old:matrix.example");
+        upsertContact(book, "legacy", original);
+        AWAIT.untilAsserted(() -> assertThat(contactsOf(book))
+            .containsExactly(document(book, "legacy", "Original", Arrays.copyOf(emails, 50))));
+
+        // Seed rows written before the cap existed; creating through the capped consumer cannot exercise cleanup.
+        ContactAutocompleteDocument legacy = new ContactAutocompleteDocument(collection(book), new ContactId("legacy.vcf"),
+            Optional.of("Original"), document(book, "legacy", "Original", emails).emails(), Set.of("+331"), Set.of("@old:matrix.example"));
+        service.reindex(legacy).block();
+        AWAIT.untilAsserted(() -> assertThat(contactsOf(book)).containsExactly(legacy));
+
+        if (delete) {
+            deleteContact(book, "legacy");
+            AWAIT.untilAsserted(() -> assertThat(contactsOf(book)).isEmpty());
+        } else {
+            // These tail identifiers are still in the current card, but are outside its indexed prefix.
+            upsertContact(book, "legacy", original.replace("FN:Original", "FN:Updated"));
+            AWAIT.untilAsserted(() -> assertThat(contactsOf(book))
+                .containsExactly(document(book, "legacy", "Updated", Arrays.copyOf(emails, 50))));
+        }
     }
 
     @Test

@@ -8,10 +8,13 @@
 package com.linagora.calendar.amqp;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import org.apache.james.backends.rabbitmq.QueueArguments;
 import org.apache.james.backends.rabbitmq.ReactorRabbitMQChannelPool;
@@ -20,8 +23,11 @@ import org.apache.james.core.MailAddress;
 import org.apache.james.metrics.tests.RecordingMetricFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.parallel.ResourceLock;
+import org.junit.jupiter.api.parallel.Resources;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.slf4j.LoggerFactory;
 
 import com.linagora.calendar.storage.AddressBookURL;
 import com.linagora.calendar.storage.MemoryOpenPaaSDomainDAO;
@@ -33,11 +39,18 @@ import com.linagora.calendar.storage.contactautocomplete.ContactCollection.Addre
 import com.linagora.calendar.storage.contactautocomplete.ContactId;
 import com.linagora.calendar.storage.contactautocomplete.MemoryContactAutocompleteService;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+
+@ResourceLock(Resources.SYSTEM_PROPERTIES)
 class ContactVCardProjectionConsumerTest {
     private static final ContactId CONTACT_ID = new ContactId("contact.vcf");
 
     private MemoryContactAutocompleteService service;
     private ContactIndexerConsumer consumer;
+    private ContactCollectionResolver resolver;
     private AddressBookURL book;
     private AddressBookContactCollection collection;
 
@@ -48,7 +61,7 @@ class ContactVCardProjectionConsumerTest {
         book = new AddressBookURL(domainId, "dab");
         collection = new AddressBookContactCollection(domainId, book);
         service = new MemoryContactAutocompleteService();
-        ContactCollectionResolver resolver = new ContactCollectionResolver(
+        resolver = new ContactCollectionResolver(
             new MemoryOpenPaaSUserDAO(), domains, new MemoryTeamAddressBookRepository());
         consumer = new ContactIndexerConsumer(mock(ReactorRabbitMQChannelPool.class), service, resolver,
             QueueArguments.Builder::new, new RecordingMetricFactory());
@@ -131,6 +144,156 @@ class ContactVCardProjectionConsumerTest {
 
         apply(ContactIndexerConsumer.Queue.DELETE, updated, Optional.empty(), 3L);
         assertThat(service.get(collection, CONTACT_ID).block()).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {49, 50, 51})
+    void shouldIndexAtMostTheFirst50EmailsByDefault(int identifierCount) {
+        apply(ContactIndexerConsumer.Queue.CREATE, cardWithEmails(identifierCount), Optional.empty(), 1L);
+
+        assertThat(service.get(collection, CONTACT_ID).block().emails())
+            .extracting(MailAddress::asString)
+            .containsExactlyElementsOf(IntStream.range(0, Math.min(identifierCount, 50))
+                .mapToObj(index -> "person" + index + "@example.com").toList());
+    }
+
+    @Test
+    void shouldShareTheConfiguredBudgetAcrossEmailsPhonesAndMatrixIds() throws Exception {
+        useIdentifierLimit(5);
+        String current = card("Many", "first@example.com", "N:Family;Given;;;\r\nEMAIL:second@example.com\r\n"
+            + "TEL:+331\r\nTEL:+332\r\nIMPP:matrix:u/first:example.com\r\nIMPP:matrix:u/second:example.com");
+
+        apply(ContactIndexerConsumer.Queue.CREATE, current, Optional.empty(), 1L);
+
+        assertThat(service.get(collection, CONTACT_ID).block())
+            .isEqualTo(new ContactAutocompleteDocument(collection, CONTACT_ID, Optional.of("Many"),
+                Optional.of("Given"), Optional.of("Family"),
+                Set.of(new MailAddress("first@example.com"), new MailAddress("second@example.com")),
+                Set.of("+331", "+332"), Set.of("@first:example.com")));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"TEL:+331\r\nTEL:+332", "IMPP:matrix:u/first:example.com\r\nIMPP:matrix:u/second:example.com"})
+    void shouldLimitPhoneOrMatrixOnlyContacts(String properties) {
+        useIdentifierLimit(1);
+        String current = "BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Many\r\n" + properties + "\r\nEND:VCARD\r\n";
+
+        apply(ContactIndexerConsumer.Queue.CREATE, current, Optional.empty(), 1L);
+
+        ContactAutocompleteDocument stored = service.get(collection, CONTACT_ID).block();
+        assertThat(stored.phones().size() + stored.matrixIds().size()).isEqualTo(1);
+        assertThat(stored.phones()).isSubsetOf(Set.of("+331"));
+        assertThat(stored.matrixIds()).isSubsetOf(Set.of("@first:example.com"));
+    }
+
+    @Test
+    void shouldCountOnlyValidDeduplicatedIdentifiersAgainstTheLimit() throws Exception {
+        useIdentifierLimit(2);
+        String current = card("Many", "first@example.com", "EMAIL:FIRST@example.com\r\nEMAIL:not-an-email\r\n"
+            + "EMAIL:second@example.com\r\nEMAIL:third@example.com");
+
+        apply(ContactIndexerConsumer.Queue.CREATE, current, Optional.empty(), 1L);
+
+        assertThat(service.get(collection, CONTACT_ID).block().emails())
+            .containsExactly(new MailAddress("first@example.com"), new MailAddress("second@example.com"));
+    }
+
+    @Test
+    void shouldCleanLegacyIdentifiersWhenUpdatingAboveBelowAndAboveALoweredLimit() {
+        String many = cardWithEmails(6);
+        useIdentifierLimit(6);
+        apply(ContactIndexerConsumer.Queue.CREATE, many, Optional.empty(), 1L);
+        assertThat(service.get(collection, CONTACT_ID).block().emails()).hasSize(6);
+        useIdentifierLimit(3);
+
+        // The last three identifiers still exist in current, but must now be removed from storage.
+        apply(ContactIndexerConsumer.Queue.UPDATE, many, Optional.of(many), 2L);
+        assertThat(service.get(collection, CONTACT_ID).block().emails())
+            .extracting(MailAddress::asString)
+            .containsExactly("person0@example.com", "person1@example.com", "person2@example.com");
+
+        String few = cardWithEmails(2);
+        apply(ContactIndexerConsumer.Queue.UPDATE, few, Optional.of(many), 3L);
+        assertThat(service.get(collection, CONTACT_ID).block().emails())
+            .extracting(MailAddress::asString)
+            .containsExactly("person0@example.com", "person1@example.com");
+
+        apply(ContactIndexerConsumer.Queue.UPDATE, many, Optional.of(few), 4L);
+        assertThat(service.get(collection, CONTACT_ID).block().emails())
+            .extracting(MailAddress::asString)
+            .containsExactly("person0@example.com", "person1@example.com", "person2@example.com");
+    }
+
+    @Test
+    void shouldDeleteAllIdentifierTypesIndexedBeforeTheLimitWasLowered() {
+        String current = card("Many", "first@example.com", "EMAIL:second@example.com\r\nTEL:+331\r\nTEL:+332\r\n"
+            + "IMPP:matrix:u/first:example.com\r\nIMPP:matrix:u/second:example.com");
+        apply(ContactIndexerConsumer.Queue.CREATE, current, Optional.empty(), 1L);
+        ContactAutocompleteDocument stored = service.get(collection, CONTACT_ID).block();
+        assertThat(stored.emails()).hasSize(2);
+        assertThat(stored.phones()).hasSize(2);
+        assertThat(stored.matrixIds()).hasSize(2);
+        useIdentifierLimit(1);
+
+        apply(ContactIndexerConsumer.Queue.DELETE, current, Optional.empty(), 2L);
+
+        assertThat(service.get(collection, CONTACT_ID).block()).isNull();
+    }
+
+    @Test
+    void shouldWarnOncePerTruncatedCurrentCardButNotForPreviousOrDeletedCards() {
+        useIdentifierLimit(2);
+        Logger logger = (Logger) LoggerFactory.getLogger(ContactIndexerConsumer.class);
+        Level previousLevel = logger.getLevel();
+        ListAppender<ILoggingEvent> appender = new ListAppender<>();
+        appender.start();
+        logger.addAppender(appender);
+        logger.setLevel(Level.WARN);
+        try {
+            String many = cardWithEmails(6);
+            String few = cardWithEmails(1);
+            apply(ContactIndexerConsumer.Queue.CREATE, many, Optional.empty(), 1L);
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN).hasSize(1);
+
+            apply(ContactIndexerConsumer.Queue.UPDATE, few, Optional.of(many), 2L);
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN).hasSize(1);
+
+            apply(ContactIndexerConsumer.Queue.UPDATE, many, Optional.of(few), 3L);
+            apply(ContactIndexerConsumer.Queue.DELETE, many, Optional.empty(), 4L);
+            assertThat(appender.list).filteredOn(event -> event.getLevel() == Level.WARN).hasSize(2);
+        } finally {
+            logger.detachAppender(appender);
+            logger.setLevel(previousLevel);
+            appender.stop();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, -1})
+    void shouldRejectNonpositiveIdentifierLimits(int limit) {
+        assertThatThrownBy(() -> useIdentifierLimit(limit))
+            .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private void useIdentifierLimit(int limit) {
+        String property = "tcalendar.contact.autocomplete.max.indexed.identifiers";
+        String previous = System.setProperty(property, Integer.toString(limit));
+        try {
+            consumer = new ContactIndexerConsumer(mock(ReactorRabbitMQChannelPool.class), service, resolver,
+                QueueArguments.Builder::new, new RecordingMetricFactory());
+        } finally {
+            if (previous == null) {
+                System.clearProperty(property);
+            } else {
+                System.setProperty(property, previous);
+            }
+        }
+    }
+
+    private static String cardWithEmails(int count) {
+        return card("Many", "person0@example.com", IntStream.range(1, count)
+            .mapToObj(index -> "EMAIL:person" + index + "@example.com")
+            .collect(Collectors.joining("\r\n")));
     }
 
     private void apply(ContactIndexerConsumer.Queue queue, String current, Optional<String> previous, long token) {

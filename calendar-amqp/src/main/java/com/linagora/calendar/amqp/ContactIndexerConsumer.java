@@ -26,6 +26,7 @@ import java.io.Closeable;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import jakarta.annotation.PreDestroy;
@@ -33,12 +34,15 @@ import jakarta.inject.Named;
 
 import org.apache.james.backends.rabbitmq.QueueArguments;
 import org.apache.james.backends.rabbitmq.ReactorRabbitMQChannelPool;
+import org.apache.james.core.MailAddress;
 import org.apache.james.lifecycle.api.Startable;
 import org.apache.james.metrics.api.MetricFactory;
 import org.apache.james.util.ReactorUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.google.common.base.Preconditions;
+import com.google.common.collect.ImmutableSet;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocument;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteService;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection;
@@ -101,6 +105,7 @@ public class ContactIndexerConsumer implements Closeable, Startable {
     private final ContactAutocompleteService contactAutocompleteService;
     private final ContactCollectionResolver collectionResolver;
     private final MetricFactory metricFactory;
+    private final int maxIndexedIdentifiers;
     private final List<ManagedRabbitMQConsumer> consumers;
 
     public ContactIndexerConsumer(ReactorRabbitMQChannelPool channelPool,
@@ -108,6 +113,8 @@ public class ContactIndexerConsumer implements Closeable, Startable {
                                   ContactCollectionResolver collectionResolver,
                                   @Named(INJECT_KEY_DAV) Supplier<QueueArguments.Builder> queueArgumentSupplier,
                                   MetricFactory metricFactory) {
+        this.maxIndexedIdentifiers = Integer.parseInt(System.getProperty("tcalendar.contact.autocomplete.max.indexed.identifiers", "50"));
+        Preconditions.checkArgument(maxIndexedIdentifiers > 0, "Contact autocomplete identifier limit must be positive");
         this.contactAutocompleteService = contactAutocompleteService;
         this.collectionResolver = collectionResolver;
         this.metricFactory = metricFactory;
@@ -161,12 +168,28 @@ public class ContactIndexerConsumer implements Closeable, Startable {
     private Mono<Void> apply(ContactIndexingMessage message, ContactCollection collection, Action action) {
         ContactAutocompleteDocument current = VCardContactAutocompleteDocumentFactory.from(message, collection, message.requireCardData());
         return switch (action) {
-            case CREATE -> contactAutocompleteService.index(current, Optional.empty(), message.syncToken());
+            case CREATE -> contactAutocompleteService.index(limitIdentifiers(current), Optional.empty(), message.syncToken());
             case UPDATE -> {
                 ContactAutocompleteDocument previous = VCardContactAutocompleteDocumentFactory.from(message, collection, message.requireOldCardData());
-                yield contactAutocompleteService.index(current, Optional.of(previous), message.syncToken());
+                yield contactAutocompleteService.index(limitIdentifiers(current), Optional.of(previous), message.syncToken());
             }
             case DELETE -> contactAutocompleteService.delete(current);
         };
+    }
+
+    private ContactAutocompleteDocument limitIdentifiers(ContactAutocompleteDocument current) {
+        int count = current.emails().size() + current.phones().size() + current.matrixIds().size();
+        if (count <= maxIndexedIdentifiers) {
+            return current;
+        }
+        LOGGER.warn("Contact {} in collection {} has {} identifiers; indexing only the first {}",
+            current.contactId().value(), current.collection().collectionId(), count, maxIndexedIdentifiers);
+        // Preserve the existing identifier order: emails, phones, then Matrix IDs.
+        Set<MailAddress> emails = current.emails().stream().limit(maxIndexedIdentifiers).collect(ImmutableSet.toImmutableSet());
+        Set<String> phones = current.phones().stream().limit(maxIndexedIdentifiers - emails.size()).collect(ImmutableSet.toImmutableSet());
+        Set<String> matrixIds = current.matrixIds().stream().limit(maxIndexedIdentifiers - emails.size() - phones.size())
+            .collect(ImmutableSet.toImmutableSet());
+        return new ContactAutocompleteDocument(current.collection(), current.contactId(), current.displayName(),
+            current.firstname(), current.surname(), emails, phones, matrixIds);
     }
 }
