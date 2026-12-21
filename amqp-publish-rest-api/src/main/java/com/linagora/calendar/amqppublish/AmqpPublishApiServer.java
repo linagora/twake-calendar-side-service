@@ -50,11 +50,14 @@ import io.netty.handler.codec.http.HttpMethod;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
+import reactor.core.scheduler.Schedulers;
 import reactor.netty.DisposableServer;
 import reactor.netty.http.server.HttpServer;
 import reactor.netty.http.server.HttpServerRequest;
 import reactor.netty.http.server.HttpServerResponse;
 import reactor.rabbitmq.OutboundMessage;
+import reactor.rabbitmq.RabbitFluxException;
+import reactor.rabbitmq.SendOptions;
 import reactor.rabbitmq.Sender;
 
 /**
@@ -74,6 +77,13 @@ public class AmqpPublishApiServer implements Startable {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(AmqpPublishApiServer.class);
     private static final int MAX_LINE_BYTES = 10 * 1024 * 1024;
+    // Messages read ahead of the publish: bounds the memory of a request whose lines are up to MAX_LINE_BYTES each
+    private static final int PUBLISH_PREFETCH = 32;
+    // A failed publish fails the request at once: the default handler retries for 10 seconds, sleeping in between
+    private static final SendOptions FAIL_FAST = new SendOptions()
+        .exceptionHandler((context, e) -> {
+            throw new RabbitFluxException("Could not publish to '" + context.getMessage().getExchange() + "'", e);
+        });
 
     private final AmqpPublishApiConfiguration configuration;
     private final AmqpPublishApiAuthenticator authenticator;
@@ -147,10 +157,12 @@ public class AmqpPublishApiServer implements Startable {
             })
             .doOnComplete(bodyReceived::tryEmitEmpty)
             .doOnError(bodyReceived::tryEmitError)
-            .doOnCancel(() -> bodyReceived.tryEmitError(new IllegalStateException("Publishing stopped before the end of the body")));
+            .doOnCancel(() -> bodyReceived.tryEmitError(new IllegalStateException("Publishing stopped before the end of the body")))
+            // basicPublish blocks, for instance while the broker blocks publishers: keep it off the event loop
+            .publishOn(Schedulers.boundedElastic(), PUBLISH_PREFETCH);
 
         // Each line is published as soon as it is read, on one channel; the answer does not wait for the publish
-        sender.send(messages)
+        sender.send(messages, FAIL_FAST)
             .subscribe(null, e -> {
                 if (!bodyFailed.get()) {
                     LOGGER.error("Could not publish the messages of a request", e);

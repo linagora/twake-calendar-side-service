@@ -64,8 +64,9 @@ Other fields are ignored, as are blank lines. A line is limited to 10 MiB; the b
 
 Each line is published as soon as it is received, without waiting for the rest of the body, in the order of the body
 and on one channel. The answer comes once the whole body is received, without waiting for the publish: `202 Accepted`.
-The publish is best effort: a failure, such as an exchange that does not exist, is logged by the side service and not
-reported to the caller, and the lines that follow it in the same call may be lost.
+The publish is best effort and not retried: a failure, such as an exchange that does not exist or a lost
+connection to RabbitMQ, is logged by the side service, and the lines that follow it in the same call are not published.
+The call answers `500 Internal Server Error` when the failure comes before the end of the body, `202` otherwise.
 
 Errors:
 
@@ -76,6 +77,8 @@ Errors:
 - `401 Unauthorized` for a missing or invalid Bearer token.
 - `404 Not Found` for any other route.
 - `413 Payload Too Large` for a line above 10 MiB. The lines before it are published.
+- `500 Internal Server Error` when publishing fails before the end of the body. The lines before the failure are
+  published.
 
 ## Allowed exchanges
 
