@@ -32,6 +32,7 @@ import org.opensearch.client.opensearch._types.mapping.TypeMapping;
 import org.opensearch.client.opensearch.indices.IndexSettings;
 import org.opensearch.client.opensearch.indices.IndexSettingsAnalysis;
 
+import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableMap;
 import com.linagora.tmail.james.jmap.ContactMappingFactory;
 import com.linagora.tmail.james.jmap.OpenSearchContactConfiguration;
@@ -55,6 +56,8 @@ public class ContactAutocompleteIndexMappingFactory {
     }
 
     static final String LOWERCASE_NORMALIZER = "contact_autocomplete_lowercase";
+    static final String NAME_KEYWORD_IGNORE_ABOVE_PROPERTY = "opensearch.contact.autocomplete.name.ignore.above";
+    static final int DEFAULT_NAME_KEYWORD_IGNORE_ABOVE = 8191;
 
     private final OpenSearchContactConfiguration contactConfiguration;
     private final ContactMappingFactory tmailMappingFactory;
@@ -79,10 +82,15 @@ public class ContactAutocompleteIndexMappingFactory {
     }
 
     public TypeMapping createTypeMapping() {
+        int nameKeywordIgnoreAbove = Integer.parseInt(System.getProperty(NAME_KEYWORD_IGNORE_ABOVE_PROPERTY,
+            Integer.toString(DEFAULT_NAME_KEYWORD_IGNORE_ABOVE)));
+        Preconditions.checkArgument(nameKeywordIgnoreAbove > 0, "%s must be greater than zero", NAME_KEYWORD_IGNORE_ABOVE_PROPERTY);
         Property keyword = new Property(new KeywordProperty.Builder().build());
-        Property lowerCasedKeyword = new Property(new KeywordProperty.Builder().normalizer(LOWERCASE_NORMALIZER).build());
+        Property lowerCasedKeyword = new Property(new KeywordProperty.Builder().normalizer(LOWERCASE_NORMALIZER)
+            .ignoreAbove(nameKeywordIgnoreAbove).build());
         var tmailProperties = tmailMappingFactory.userContactMappingContent().properties();
         Property name = new Property(new KeywordProperty.Builder().normalizer(LOWERCASE_NORMALIZER)
+            .ignoreAbove(nameKeywordIgnoreAbove)
             .fields("autocomplete", tmailProperties.get(ContactMappingFactory.FIRSTNAME))
             .build());
         Property identifierValue = new Property(new KeywordProperty.Builder().normalizer(LOWERCASE_NORMALIZER)

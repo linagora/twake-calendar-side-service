@@ -422,6 +422,30 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
         assertThat(indexedIdentifierSources()).hasSize(1);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"a", "界", "😀"})
+    void indexShouldKeepNamesExceedingKeywordLimitInSourceButNotInKeywordIndex(String character) throws Exception {
+        String oversizedName = "Alice " + character.repeat(32767);
+        ContactAutocompleteDocument contact = new ContactAutocompleteDocument(PERSONAL, new ContactId("alice.vcf"),
+            Optional.of(oversizedName), Optional.of(oversizedName), Optional.of(oversizedName),
+            emails("hidden@other.test"), Set.of(), Set.of());
+
+        index(contact);
+
+        assertThat(service.get(PERSONAL, contact.contactId()).block()).isEqualTo(contact);
+        for (String field : List.of(ContactFields.DISPLAY_NAME, ContactFields.FIRSTNAME, ContactFields.SURNAME)) {
+            SearchRequest request = new SearchRequest.Builder()
+                .index(CONFIGURATION.readAliasName().getValue())
+                .query(QueryBuilders.exists().field(field).build().toQuery())
+                .size(0)
+                .build();
+            assertThat(client.search(request).block().hits().total().value()).as(field).isZero();
+        }
+        assertThat(service.autocomplete(new ContactAutocompleteQuery("alice", Set.of(PERSONAL), 10)).collectList().block())
+            .extracting(suggestion -> suggestion.displayName().orElseThrow())
+            .containsExactly(oversizedName);
+    }
+
     @Test
     void indexShouldStoreOneDocumentPerIdentifier() throws Exception {
         ContactAutocompleteDocument contact = new ContactAutocompleteDocument(PERSONAL, new ContactId("carol.vcf"), Optional.of("C. Smith"),

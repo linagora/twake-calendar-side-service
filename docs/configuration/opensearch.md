@@ -46,3 +46,7 @@ Optional settings for the separate collection-aware contact index:
 routing. Collection filters still apply.
 
 Uses the shared shard, replica and TMail n-gram settings listed above.
+
+JVM option `-Dopensearch.contact.autocomplete.name.ignore.above=8191` limits name keyword length (positive integer).
+Longer names stay in `_source` but skip keyword indexing. Higher values risk Lucene's term limit.
+Existing indexes need a mapping update or rebuild.
