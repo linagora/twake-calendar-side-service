@@ -202,6 +202,13 @@ class VCardContactAutocompleteDocumentFactoryTest {
     }
 
     @Test
+    void shouldDeduplicateEmailsByCaseInsensitiveStringAndKeepFirstSpelling() throws Exception {
+        ContactAutocompleteDocument document = from(card("EMAIL:Jane@Example.com\nEMAIL:jane@example.com\nFN:Jane"));
+
+        assertThat(document.emails()).containsExactly(new MailAddress("Jane@Example.com"));
+    }
+
+    @Test
     void shouldKeepContactWhenEveryEmailIsBlankOrInvalid() throws Exception {
         ContactAutocompleteDocument document = from(card("FN:Jane\nEMAIL:not-an-email\nEMAIL: \t \nEMAIL:mailto:"));
 

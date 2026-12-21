@@ -19,7 +19,7 @@
 package com.linagora.calendar.amqp;
 
 import java.net.URI;
-import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
@@ -172,10 +172,12 @@ public final class VCardContactAutocompleteDocumentFactory {
     }
 
     private static Set<MailAddress> emails(VCard card, ContactIndexingMessage message) {
+        Set<String> alreadySeen = new HashSet<>();
         return card.getEmails().stream()
             .map(Email::getValue)
             .flatMap(value -> nonBlank(value).stream())
             .map(value -> Strings.CI.removeStart(value, MAILTO_PREFIX))
+            .filter(value -> alreadySeen.add(value.toLowerCase(Locale.ROOT)))
             .flatMap(value -> asMailAddress(value, message).stream())
             .collect(ImmutableSet.toImmutableSet());
     }
