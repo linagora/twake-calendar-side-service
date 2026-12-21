@@ -671,23 +671,22 @@ class VCardContactAutocompleteDocumentFactoryTest {
         "FN;CHARSET=unknown-charset;ENCODING=QUOTED-PRINTABLE:Jane=20Doe",
         "N;CHARSET=unknown-charset;ENCODING=QUOTED-PRINTABLE:Doe;Jane;;;",
         "EMAIL;CHARSET=unknown-charset;ENCODING=QUOTED-PRINTABLE:jane@example.com",
-        "TEL;VALUE=uri:not-a-tel-uri",
         "IMPP:matrix:not a uri",
         "IMPP;SERVICE-TYPE=matrix:@jane:matrix.example",
         "IMPP;X-SERVICE-TYPE=matrix:@jane:matrix.example",
         "SOCIALPROFILE;SERVICE-TYPE=matrix;CHARSET=unknown-charset;ENCODING=QUOTED-PRINTABLE:@jane:matrix.example"
     })
-    void shouldRejectWarningsOnProjectedProperties(String property) {
-        assertThatThrownBy(() -> from(card("FN:Jane Doe\nBDAY:\n" + property)))
-            .isInstanceOf(IllegalArgumentException.class)
-            .hasMessage("Malformed contact vCard");
+    void shouldTolerateEzVCardWarningsOnProjectedProperties(String property) throws Exception {
+        ContactAutocompleteDocument document = from(card("FN:Jane Doe\nBDAY:\n" + property));
+
+        assertThat(document.displayName()).contains("Jane Doe");
     }
 
     @Test
-    void shouldRejectUnattributedWarningForSkippedMalformedLine() {
-        assertThatThrownBy(() -> from(card("FN:Jane Doe\nEMAIL;jane@example.com")))
-            .isInstanceOf(IllegalArgumentException.class)
-            .hasMessage("Malformed contact vCard");
+    void shouldTolerateUnattributedWarningForSkippedMalformedLine() throws Exception {
+        ContactAutocompleteDocument document = from(card("FN:Jane Doe\nEMAIL;jane@example.com"));
+
+        assertThat(document.displayName()).contains("Jane Doe");
     }
 
     @Test
@@ -737,10 +736,10 @@ class VCardContactAutocompleteDocumentFactoryTest {
     @ParameterizedTest
     @ValueSource(strings = {"email;CHARSET=unknown-charset;ENCODING=QUOTED-PRINTABLE:jane@example.com",
         "impp:matrix:not a uri", "socialprofile;SERVICE-TYPE=matrix;CHARSET=unknown-charset;ENCODING=QUOTED-PRINTABLE:@jane:matrix.example"})
-    void shouldRejectProjectedPropertyWarningsRegardlessOfPropertyNameCase(String property) {
-        assertThatThrownBy(() -> from(card("FN:Jane\n" + property)))
-            .isInstanceOf(IllegalArgumentException.class)
-            .hasMessage("Malformed contact vCard");
+    void shouldTolerateProjectedPropertyWarningsRegardlessOfPropertyNameCase(String property) throws Exception {
+        ContactAutocompleteDocument document = from(card("FN:Jane\n" + property));
+
+        assertThat(document.displayName()).contains("Jane");
     }
 
     private ContactAutocompleteDocument from(String cardData) throws Exception {

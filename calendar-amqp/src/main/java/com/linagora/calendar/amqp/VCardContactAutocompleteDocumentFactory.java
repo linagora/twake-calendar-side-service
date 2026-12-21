@@ -46,7 +46,6 @@ import ezvcard.Ezvcard;
 import ezvcard.VCard;
 import ezvcard.VCardDataType;
 import ezvcard.io.ParseContext;
-import ezvcard.io.ParseWarning;
 import ezvcard.io.scribe.TelephoneScribe;
 import ezvcard.parameter.VCardParameters;
 import ezvcard.property.Email;
@@ -84,7 +83,6 @@ public final class VCardContactAutocompleteDocumentFactory {
     private static final String SOCIAL_PROFILE_PROPERTY = "SOCIALPROFILE";
     private static final String SERVICE_TYPE_PARAMETER = "SERVICE-TYPE";
     private static final String LEGACY_SERVICE_TYPE_PARAMETER = "X-SERVICE-TYPE";
-    private static final Set<String> PROJECTED_PROPERTIES = Set.of("FN", "N", "EMAIL", "TEL", "IMPP", SOCIAL_PROFILE_PROPERTY);
 
     public static ContactAutocompleteDocument from(ContactIndexingMessage message, ContactCollection collection, String cardData) {
         VCard card = parse(cardData);
@@ -123,14 +121,10 @@ public final class VCardContactAutocompleteDocumentFactory {
             "Contact vCard of %s characters exceeds %s", cardData.length(), MAX_CARD_DATA_LENGTH);
         checkLabelAddressPairs(cardData);
         Preconditions.checkArgument(hasSingleCardEnvelope(cardData), "Expected exactly one complete vCard");
-        List<List<ParseWarning>> warnings = new ArrayList<>();
         List<VCard> cards = Ezvcard.parse(cardData)
             .register(new TelephoneUriScribe())
-            .warnings(warnings)
             .all();
-        Preconditions.checkArgument(cards.size() == 1 && warnings.stream().flatMap(List::stream)
-                .noneMatch(VCardContactAutocompleteDocumentFactory::affectsProjection),
-            "Malformed contact vCard");
+        Preconditions.checkArgument(cards.size() == 1, "Malformed contact vCard");
         VCard card = cards.getFirst();
         Preconditions.checkArgument(!card.getProperties().isEmpty(), "Contact vCard must not be empty");
         return card;
@@ -175,13 +169,6 @@ public final class VCardContactAutocompleteDocumentFactory {
     private static boolean isComponentBoundary(String line) {
         return Strings.CI.startsWith(line, COMPONENT_BEGIN_PREFIX)
             || Strings.CI.startsWith(line, COMPONENT_END_PREFIX);
-    }
-
-    private static boolean affectsProjection(ParseWarning warning) {
-        // ez-vcard attributes property parsing/decoding warnings to the property. Unattributed
-        // warnings include skipped malformed lines (code 27), which could hide an identifier.
-        return warning.getPropertyName() == null
-            || PROJECTED_PROPERTIES.stream().anyMatch(name -> name.equalsIgnoreCase(warning.getPropertyName()));
     }
 
     private static Set<MailAddress> emails(VCard card, ContactIndexingMessage message) {
