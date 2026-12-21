@@ -63,6 +63,8 @@ import ezvcard.property.VCardProperty;
  */
 public final class VCardContactAutocompleteDocumentFactory {
     private static final Logger LOGGER = LoggerFactory.getLogger(VCardContactAutocompleteDocumentFactory.class);
+    // Match tmail's card-length guard: UTF-16 code units (String.length()), not UTF-8 bytes.
+    private static final int MAX_CARD_DATA_LENGTH = 1024 * 1024;
     private static final String VCARD_BEGIN = "BEGIN:VCARD";
     private static final String VCARD_END = "END:VCARD";
     private static final String COMPONENT_BEGIN_PREFIX = "BEGIN:";
@@ -110,6 +112,8 @@ public final class VCardContactAutocompleteDocumentFactory {
 
     private static VCard parse(String cardData) {
         Preconditions.checkArgument(StringUtils.isNotBlank(cardData), "Contact vCard must not be blank");
+        Preconditions.checkArgument(cardData.length() <= MAX_CARD_DATA_LENGTH,
+            "Contact vCard of %s characters exceeds %s", cardData.length(), MAX_CARD_DATA_LENGTH);
         Preconditions.checkArgument(hasSingleCardEnvelope(cardData), "Expected exactly one complete vCard");
         List<List<ParseWarning>> warnings = new ArrayList<>();
         List<VCard> cards = Ezvcard.parse(cardData)

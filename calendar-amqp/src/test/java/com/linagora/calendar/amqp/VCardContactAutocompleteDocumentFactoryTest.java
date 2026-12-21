@@ -574,6 +574,38 @@ class VCardContactAutocompleteDocumentFactoryTest {
         assertThatThrownBy(() -> from(cardData)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {1_048_575, 1_048_576})
+    void shouldAcceptCardsWithinTheLengthLimitCountingCharactersRatherThanUtf8Bytes(int length) throws Exception {
+        ContactAutocompleteDocument document = from(cardOfLength(length));
+
+        assertThat(document.emails()).containsExactly(new MailAddress("jane@example.com"));
+    }
+
+    @Test
+    void shouldRejectCardExceedingTheLengthLimit() {
+        assertThatThrownBy(() -> from(cardOfLength(1_048_577)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Contact vCard of 1048577 characters exceeds 1048576");
+    }
+
+    @Test
+    void shouldCheckCardLengthBeforeItsEnvelope() {
+        assertThatThrownBy(() -> from("x".repeat(1_048_577)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Contact vCard of 1048577 characters exceeds 1048576");
+    }
+
+    @Test
+    void shouldApplyTheLengthLimitToTheSuppliedPreviousCard() throws Exception {
+        ContactIndexingMessage message = message(card("FN:Current\nEMAIL:current@example.com"));
+        String previous = cardOfLength(1_048_577);
+
+        assertThatThrownBy(() -> VCardContactAutocompleteDocumentFactory.from(message, COLLECTION, previous))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Contact vCard of 1048577 characters exceeds 1048576");
+    }
+
     @Test
     void shouldIgnoreEmptyBirthdayWarningAndPreserveProjectedProperties() throws Exception {
         ContactAutocompleteDocument document = from(card("""
@@ -677,6 +709,12 @@ class VCardContactAutocompleteDocumentFactoryTest {
     private ContactIndexingMessage message(String cardData) throws Exception {
         return ContactIndexingMessage.deserialize(OBJECT_MAPPER.writeValueAsBytes(Map.of(
             "path", "/addressbooks/owner/book/resource-file.vcf", "carddata", cardData)));
+    }
+
+    private String cardOfLength(int length) {
+        String prefix = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Jane\r\nEMAIL:jane@example.com\r\nNOTE:";
+        String suffix = "\r\nEND:VCARD\r\n";
+        return prefix + "é".repeat(length - prefix.length() - suffix.length()) + suffix;
     }
 
     private String card(String properties) {
