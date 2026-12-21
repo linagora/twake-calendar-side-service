@@ -65,6 +65,7 @@ import com.google.inject.multibindings.OptionalBinder;
 import com.google.inject.name.Names;
 import com.google.inject.util.Modules;
 import com.linagora.calendar.amqp.CalendarAmqpModule;
+import com.linagora.calendar.amqppublish.AmqpPublishApiModule;
 import com.linagora.calendar.app.modules.AlarmEventModule;
 import com.linagora.calendar.app.modules.CommonContactsModule;
 import com.linagora.calendar.app.modules.DeleteUserDataRoutesModule;
@@ -176,6 +177,7 @@ public class TwakeCalendarMain {
                 new FileUploadConfigurationModule(),
                 new RestApiModule(),
                 new CommonContactsApiModule(),
+                new AmqpPublishApiModule(),
                 new TaskManagerModule(),
                 new DavModule(),
                 new CalendarAmqpModule(),

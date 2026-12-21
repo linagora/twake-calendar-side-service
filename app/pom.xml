@@ -108,6 +108,10 @@
         </dependency>
         <dependency>
             <groupId>${project.groupId}</groupId>
+            <artifactId>amqp-publish-rest-api</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>${project.groupId}</groupId>
             <artifactId>calendar-scheduling</artifactId>
         </dependency>
         <dependency>
