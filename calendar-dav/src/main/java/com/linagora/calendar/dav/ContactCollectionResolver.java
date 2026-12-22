@@ -16,7 +16,9 @@
  *  more details.                                                   *
  ********************************************************************/
 
-package com.linagora.calendar.amqp;
+package com.linagora.calendar.dav;
+
+import jakarta.inject.Inject;
 
 import com.google.common.base.Preconditions;
 import com.linagora.calendar.storage.AddressBookURL;
@@ -36,6 +38,7 @@ public class ContactCollectionResolver {
     private final OpenPaaSDomainDAO domainDAO;
     private final TeamAddressBookRepository teamAddressBookRepository;
 
+    @Inject
     public ContactCollectionResolver(OpenPaaSUserDAO userDAO, OpenPaaSDomainDAO domainDAO,
                                      TeamAddressBookRepository teamAddressBookRepository) {
         this.userDAO = userDAO;

@@ -44,6 +44,7 @@ import org.slf4j.LoggerFactory;
 
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableSet;
+import com.linagora.calendar.dav.ContactCollectionResolver;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocument;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteService;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection;

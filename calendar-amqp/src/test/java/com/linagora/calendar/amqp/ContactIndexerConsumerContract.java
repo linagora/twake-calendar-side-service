@@ -56,6 +56,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import com.github.fge.lambdas.Throwing;
 import com.google.common.net.UrlEscapers;
 import com.linagora.calendar.dav.CardDavClient;
+import com.linagora.calendar.dav.ContactCollectionResolver;
 import com.linagora.calendar.dav.DockerSabreDavSetup;
 import com.linagora.calendar.dav.SabreDavExtension;
 import com.linagora.calendar.dav.TeamAddressBookService;
