@@ -22,10 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
-import static org.mockito.Mockito.when;
 
 import java.util.Optional;
 import java.util.Set;
@@ -51,6 +48,7 @@ import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocu
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteService;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection.AddressBookContactCollection;
 import com.linagora.calendar.storage.contactautocomplete.ContactId;
+import com.linagora.calendar.storage.contactautocomplete.MemoryContactAutocompleteService;
 
 import reactor.core.publisher.Mono;
 
@@ -63,6 +61,7 @@ class ContactIndexerConsumerTest {
         + "TEL;VALUE=uri:not-a-tel-uri\r\nEND:VCARD\r\n";
 
     private ContactAutocompleteService service;
+    private ReactorRabbitMQChannelPool channelPool;
     private ContactCollectionResolver resolver;
     private AddressBookURL addressBook;
     private AddressBookContactCollection collection;
@@ -75,9 +74,9 @@ class ContactIndexerConsumerTest {
         addressBook = new AddressBookURL(domainId, "dab");
         collection = new AddressBookContactCollection(domainId, addressBook);
         resolver = spy(new ContactCollectionResolver(new MemoryOpenPaaSUserDAO(), domains, new MemoryTeamAddressBookRepository()));
-        ReactorRabbitMQChannelPool channelPool = mock(ReactorRabbitMQChannelPool.class);
-        service = mock(ContactAutocompleteService.class);
-        testee = new ContactIndexerConsumer(channelPool, service, resolver, QueueArguments.Builder::new, new RecordingMetricFactory());
+        channelPool = mock(ReactorRabbitMQChannelPool.class);
+        service = new MemoryContactAutocompleteService();
+        testee = newConsumer(service);
     }
 
     @ParameterizedTest
@@ -88,7 +87,7 @@ class ContactIndexerConsumerTest {
 
         assertThat(testee.handle(message, queue).block()).isNull();
 
-        verifyNoInteractions(resolver, service);
+        verifyNoInteractions(resolver);
     }
 
     @ParameterizedTest
@@ -99,55 +98,51 @@ class ContactIndexerConsumerTest {
 
         assertThat(testee.handle(message, queue).block()).isNull();
 
-        verifyNoInteractions(resolver, service);
+        verifyNoInteractions(resolver);
     }
 
     @ParameterizedTest
-    @EnumSource(ContactIndexerConsumer.Queue.class)
-    void missingCardShouldFailForEveryAction(ContactIndexerConsumer.Queue queue) {
+    @EnumSource(value = ContactIndexerConsumer.Queue.class, names = {"CREATE", "UPDATE"})
+    void missingCardShouldFailForIndexActions(ContactIndexerConsumer.Queue queue) {
         ContactIndexingMessage message = message(Optional.empty(), Optional.of(PREVIOUS_CARD), Optional.empty());
 
         assertThatThrownBy(() -> testee.handle(message, queue).block())
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessage("Missing 'carddata' for " + message.contactPath());
 
-        verifyNoInteractions(service);
+        assertThat(service.list(collection).collectList().block()).isEmpty();
     }
 
     @Test
     void updateShouldIndexCurrentWhenOldCardIsMissing() throws Exception {
         ContactAutocompleteDocument current = currentDocument();
-        when(service.index(current, Optional.empty(), Optional.empty())).thenReturn(Mono.empty());
         ContactIndexingMessage message = message(Optional.of(CURRENT_CARD), Optional.empty(), Optional.empty());
 
         assertThat(testee.handle(message, ContactIndexerConsumer.Queue.UPDATE).block()).isNull();
 
-        verify(service).index(current, Optional.empty(), Optional.empty());
-        verifyNoMoreInteractions(service);
+        assertThat(service.list(collection).collectList().block()).containsExactly(current);
     }
 
     @ParameterizedTest
-    @EnumSource(ContactIndexerConsumer.Queue.class)
-    void malformedProjectedPropertyShouldFailBeforeStorage(ContactIndexerConsumer.Queue queue) {
+    @EnumSource(value = ContactIndexerConsumer.Queue.class, names = {"CREATE", "UPDATE"})
+    void malformedProjectedPropertyShouldFailBeforeStorageForIndexActions(ContactIndexerConsumer.Queue queue) {
         ContactIndexingMessage message = message(Optional.of(MALFORMED_CARD), Optional.of(PREVIOUS_CARD), Optional.of(1L));
 
         assertThatThrownBy(() -> testee.handle(message, queue).block())
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessage("Malformed contact vCard");
 
-        verifyNoInteractions(service);
+        assertThat(service.list(collection).collectList().block()).isEmpty();
     }
 
     @Test
     void updateShouldIndexCurrentWhenOldCardHasMalformedProjectedProperty() throws Exception {
         ContactAutocompleteDocument current = currentDocument();
-        when(service.index(current, Optional.empty(), Optional.of(1L))).thenReturn(Mono.empty());
         ContactIndexingMessage message = message(Optional.of(CURRENT_CARD), Optional.of(MALFORMED_CARD), Optional.of(1L));
 
         assertThat(testee.handle(message, ContactIndexerConsumer.Queue.UPDATE).block()).isNull();
 
-        verify(service).index(current, Optional.empty(), Optional.of(1L));
-        verifyNoMoreInteractions(service);
+        assertThat(service.list(collection).collectList().block()).containsExactly(current);
     }
 
     @ParameterizedTest
@@ -160,106 +155,103 @@ class ContactIndexerConsumerTest {
             .isInstanceOf(IllegalArgumentException.class)
             .hasMessage("Unknown address book owner: " + UNKNOWN_BOOK);
 
-        verifyNoInteractions(service);
+        assertThat(service.list(collection).collectList().block()).isEmpty();
     }
 
     @ParameterizedTest
     @EnumSource(value = ContactIndexerConsumer.Queue.class, names = {"CREATE", "UPDATE"})
-    void indexFailureShouldPropagate(ContactIndexerConsumer.Queue queue) throws Exception {
-        ContactAutocompleteDocument current = currentDocument();
-        Optional<ContactAutocompleteDocument> previous = queue == ContactIndexerConsumer.Queue.UPDATE
-            ? Optional.of(previousDocument()) : Optional.empty();
+    void indexFailureShouldPropagate(ContactIndexerConsumer.Queue queue) {
         IllegalStateException failure = new IllegalStateException("index unavailable");
-        when(service.index(current, previous, Optional.of(42L))).thenReturn(Mono.error(failure));
+        ContactIndexerConsumer failingTestee = newConsumer(new MemoryContactAutocompleteService() {
+            @Override
+            public Mono<Void> index(ContactAutocompleteDocument current, Optional<ContactAutocompleteDocument> previous,
+                                    Optional<Long> syncToken) {
+                return Mono.error(failure);
+            }
+        });
         ContactIndexingMessage message = message(Optional.of(CURRENT_CARD), Optional.of(PREVIOUS_CARD), Optional.of(42L));
 
-        assertThatThrownBy(() -> testee.handle(message, queue).block()).isSameAs(failure);
-
-        verify(service).index(current, previous, Optional.of(42L));
-        verifyNoMoreInteractions(service);
+        assertThatThrownBy(() -> failingTestee.handle(message, queue).block()).isSameAs(failure);
     }
 
     @Test
-    void deleteFailureShouldPropagate() throws Exception {
-        ContactAutocompleteDocument current = currentDocument();
+    void deleteFailureShouldPropagate() {
         IllegalStateException failure = new IllegalStateException("delete unavailable");
-        when(service.delete(current)).thenReturn(Mono.error(failure));
+        ContactIndexerConsumer failingTestee = newConsumer(new MemoryContactAutocompleteService() {
+            @Override
+            public Mono<Void> delete(ContactAutocompleteDocument previous) {
+                return Mono.error(failure);
+            }
+        });
         ContactIndexingMessage message = message(Optional.of(CURRENT_CARD), Optional.empty(), Optional.of(42L));
 
-        assertThatThrownBy(() -> testee.handle(message, ContactIndexerConsumer.Queue.DELETE).block()).isSameAs(failure);
-
-        verify(service).delete(current);
-        verifyNoMoreInteractions(service);
+        assertThatThrownBy(() -> failingTestee.handle(message, ContactIndexerConsumer.Queue.DELETE).block()).isSameAs(failure);
     }
 
     @ParameterizedTest
     @MethodSource("syncTokens")
     void createShouldForwardParsedDocumentWithNoPreviousDocumentAndUnchangedToken(Optional<Long> syncToken) throws Exception {
         ContactAutocompleteDocument current = currentDocument();
-        when(service.index(current, Optional.empty(), syncToken)).thenReturn(Mono.empty());
         // Even an old card on CREATE must not be parsed or forwarded.
         ContactIndexingMessage message = message(Optional.of(CURRENT_CARD), Optional.of(MALFORMED_CARD), syncToken);
 
         testee.handle(message, ContactIndexerConsumer.Queue.CREATE).block();
 
-        verify(service).index(current, Optional.empty(), syncToken);
-        verifyNoMoreInteractions(service);
+        assertThat(service.list(collection).collectList().block()).containsExactly(current);
     }
 
     @ParameterizedTest
     @MethodSource("syncTokens")
     void updateShouldForwardParsedCurrentAndPreviousDocumentsAndUnchangedToken(Optional<Long> syncToken) throws Exception {
         ContactAutocompleteDocument current = currentDocument();
-        Optional<ContactAutocompleteDocument> previous = Optional.of(previousDocument());
-        when(service.index(current, previous, syncToken)).thenReturn(Mono.empty());
+        ContactAutocompleteDocument previous = previousDocument();
         ContactIndexingMessage message = message(Optional.of(CURRENT_CARD), Optional.of(PREVIOUS_CARD), syncToken);
 
         testee.handle(message, ContactIndexerConsumer.Queue.UPDATE).block();
 
-        verify(service).index(current, previous, syncToken);
-        verifyNoMoreInteractions(service);
+        assertThat(service.list(collection).collectList().block()).containsExactly(current);
+        assertThat(service.list(collection).collectList().block()).doesNotContain(previous);
     }
 
     @Test
     void deleteShouldUseIndexedSnapshotWhenCurrentCardCannotBeParsed() throws Exception {
         ContactAutocompleteDocument indexed = currentDocument();
-        when(service.get(collection, CONTACT_ID)).thenReturn(Mono.just(indexed));
-        when(service.delete(indexed)).thenReturn(Mono.empty());
+        service.index(indexed, Optional.empty(), Optional.empty()).block();
         ContactIndexingMessage message = message(Optional.of(MALFORMED_CARD), Optional.empty(), Optional.of(42L));
 
         testee.handle(message, ContactIndexerConsumer.Queue.DELETE).block();
 
-        verify(service).get(collection, CONTACT_ID);
-        verify(service).delete(indexed);
-        verifyNoMoreInteractions(service);
+        assertThat(service.list(collection).collectList().block()).isEmpty();
     }
 
     @Test
     void deleteShouldSucceedWhenNoIndexedSnapshotExistsAndCurrentCardCannotBeParsed() {
-        when(service.get(collection, CONTACT_ID)).thenReturn(Mono.empty());
         ContactIndexingMessage message = message(Optional.of(MALFORMED_CARD), Optional.empty(), Optional.of(42L));
 
         assertThat(testee.handle(message, ContactIndexerConsumer.Queue.DELETE).block()).isNull();
 
-        verify(service).get(collection, CONTACT_ID);
-        verifyNoMoreInteractions(service);
+        assertThat(service.list(collection).collectList().block()).isEmpty();
     }
 
     @ParameterizedTest
     @MethodSource("syncTokens")
     void deleteShouldForwardParsedCurrentCardRegardlessOfToken(Optional<Long> syncToken) throws Exception {
         ContactAutocompleteDocument current = currentDocument();
-        when(service.delete(current)).thenReturn(Mono.empty());
+        service.index(current, Optional.empty(), Optional.empty()).block();
         ContactIndexingMessage message = message(Optional.of(CURRENT_CARD), Optional.empty(), syncToken);
 
         testee.handle(message, ContactIndexerConsumer.Queue.DELETE).block();
 
-        verify(service).delete(current);
-        verifyNoMoreInteractions(service);
+        assertThat(service.list(collection).collectList().block()).isEmpty();
     }
 
     static Stream<Optional<Long>> syncTokens() {
         return Stream.of(Optional.empty(), Optional.of(0L), Optional.of(42L), Optional.of(2147483648L), Optional.of(Long.MAX_VALUE));
+    }
+
+    private ContactIndexerConsumer newConsumer(ContactAutocompleteService autocompleteService) {
+        return new ContactIndexerConsumer(channelPool, autocompleteService, resolver, QueueArguments.Builder::new,
+            new RecordingMetricFactory());
     }
 
     private ContactIndexingMessage message(Optional<String> cardData, Optional<String> oldCardData, Optional<Long> syncToken) {

@@ -32,6 +32,8 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+
 import org.apache.james.backends.rabbitmq.QueueArguments;
 import org.apache.james.backends.rabbitmq.RabbitMQConfiguration;
 import org.apache.james.backends.rabbitmq.RabbitMQConnectionFactory;
@@ -285,13 +287,17 @@ abstract class ContactIndexerConsumerContract {
     @Test
     void updateShouldWorkWithoutPreviouslyIndexedContact() throws Exception {
         AddressBookURL book = addressBook("contacts");
-        consumer.close();
-        upsertContact(book, "new", vCard("contact-uid", "Old", "old@external.example"));
-        awaitPublished(ContactIndexerConsumer.Queue.CREATE, message -> message.addressBookURL().equals(book));
-        channel.queuePurge(ContactIndexerConsumer.Queue.CREATE.queueName());
-        consumer.restart();
+        String previous = vCard("contact-uid", "Old", "old@external.example");
+        String current = vCard("contact-uid", "New", "new@external.example");
+        byte[] updateEvent = new ObjectMapper().writeValueAsBytes(Map.of(
+            "path", book.vcardUri("new").toString(),
+            "carddata", current,
+            "oldcarddata", previous,
+            "syncToken", 2L));
 
-        upsertContact(book, "new", vCard("contact-uid", "New", "new@external.example"));
+        // Publish only the UPDATE event: the contact was never indexed from a CREATE event.
+        channel.basicPublish(ContactIndexerConsumer.Queue.UPDATE.exchangeName(), EMPTY_ROUTING_KEY, null, updateEvent);
+
         AWAIT.untilAsserted(() -> assertThat(contactsOf(book)).containsExactly(document(book, "new", "New", "new@external.example")));
     }
 
