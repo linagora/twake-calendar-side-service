@@ -62,6 +62,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import com.linagora.calendar.amqp.AddressBookListNotificationConsumer.AddressBookListChangesMessage;
 import com.linagora.calendar.amqp.AddressBookListNotificationConsumer.AddressBookListExchange;
 import com.linagora.calendar.dav.CardDavClient;
+import com.linagora.calendar.dav.ContactCollectionResolver;
 import com.linagora.calendar.dav.CardDavClient.AddressBookPropertiesUpdate;
 import com.linagora.calendar.dav.CardDavClient.AddressBookSharee;
 import com.linagora.calendar.dav.CardDavClient.MirrorAddressBooks;
@@ -82,7 +83,9 @@ import com.linagora.calendar.storage.UsernameRegistrationKey;
 import com.linagora.calendar.storage.mongodb.MongoDBOpenPaaSDomainDAO;
 import com.linagora.calendar.storage.mongodb.MongoDBOpenPaaSUserDAO;
 import com.linagora.calendar.storage.mongodb.MongoDBResourceDAO;
+import com.linagora.calendar.storage.contactautocomplete.MemoryContactAutocompleteService;
 import com.linagora.calendar.storage.model.ResourceId;
+import com.linagora.calendar.storage.mongodb.MongoDBTeamAddressBookRepository;
 import com.mongodb.reactivestreams.client.MongoDatabase;
 import com.rabbitmq.client.Channel;
 
@@ -144,7 +147,9 @@ class AddressBookListNotificationConsumerTest {
         domainDAO = new MongoDBOpenPaaSDomainDAO(mongoDB);
         userDAO = new MongoDBOpenPaaSUserDAO(mongoDB, domainDAO);
         resourceDAO = new MongoDBResourceDAO(mongoDB, Clock.systemUTC());
-        handler = new AddressBookListNotificationHandler(eventBus, userDAO, domainDAO, resourceDAO, cardDavClient);
+        handler = new AddressBookListNotificationHandler(eventBus, userDAO, domainDAO, resourceDAO, cardDavClient,
+            new ContactCollectionResolver(userDAO, domainDAO, new MongoDBTeamAddressBookRepository(mongoDB)),
+            new MemoryContactAutocompleteService());
 
         // Isolate deliveries and dead letters left by the previous test before starting the consumer.
         sabreDavExtension.deleteRabbitMQQueues(AddressBookListNotificationConsumer.QUEUE_NAME,
