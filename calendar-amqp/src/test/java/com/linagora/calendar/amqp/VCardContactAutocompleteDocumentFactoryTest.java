@@ -290,11 +290,12 @@ class VCardContactAutocompleteDocumentFactoryTest {
     }
 
     @Test
-    void shouldStillRejectTelephoneDecodingWarnings() {
-        assertThatThrownBy(() -> from(card("FN:Jane\n"
-            + "TEL;VALUE=uri;CHARSET=unknown-charset;ENCODING=QUOTED-PRINTABLE:sip:jane@example.com")))
-            .isInstanceOf(IllegalArgumentException.class)
-            .hasMessage("Malformed contact vCard");
+    void shouldTolerateTelephoneDecodingWarnings() throws Exception {
+        ContactAutocompleteDocument document = from(card("FN:Jane\n"
+            + "TEL;VALUE=uri;CHARSET=unknown-charset;ENCODING=QUOTED-PRINTABLE:sip:jane@example.com"));
+
+        assertThat(document.displayName()).contains("Jane");
+        assertThat(document.phones()).containsExactly("sip:jane@example.com");
     }
 
     @Test
