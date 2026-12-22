@@ -25,8 +25,12 @@ import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 
 import jakarta.mail.internet.AddressException;
 
@@ -2542,5 +2546,23 @@ public class EventFieldConverterTest {
                         ["dtstart", {}, "date-time", "garbage"]], []]""");
 
         assertThat(live.start()).isEqualTo(Instant.parse("2025-04-02T10:00:00Z"));
+    }
+
+    @Test
+    void indexingShouldKeepEachDistinctEvent() {
+        List<String> summaries = IntStream.range(0, 64)
+            .mapToObj(i -> IntStream.range(0, 6).mapToObj(bit -> (i >> bit & 1) == 0 ? "Aa" : "BB").collect(Collectors.joining()))
+            .toList();
+        String vevents = Stream.concat(summaries.stream(), summaries.stream())
+            .map("""
+                ["vevent", [["uid", {}, "text", "event-1"], ["dtstart", {}, "date-time", "2025-04-02T10:00:00Z"],
+                            ["summary", {}, "text", "%s"]], []]"""::formatted)
+            .collect(Collectors.joining(","));
+        String json = """
+            {"eventPath": "/calendars/base/calendar/event.ics", "event": ["vcalendar", [], [%s]]}""".formatted(vevents);
+
+        assertThat(EventFieldConverter.from(CalendarEventMessage.CreatedOrUpdated.deserialize(json.getBytes(StandardCharsets.UTF_8))).events())
+            .extracting(EventFields::summary)
+            .containsExactlyInAnyOrderElementsOf(summaries);
     }
 }

@@ -1589,4 +1589,83 @@ class EventParseUtilsTest {
             });
         }
     }
+
+    @Test
+    void keepFirstShouldKeepTheFirstEntryOfEachAddressInOrder() {
+        VEvent event = EventParseUtils.getFirstEvent(CalendarUtil.parseIcs("""
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART:20350926T090000Z
+            ATTENDEE;CN=Zoe;PARTSTAT=ACCEPTED:mailto:zoe@example.com
+            ATTENDEE;CN=Alice:mailto:alice@example.com
+            ATTENDEE;CN=Zoe again;PARTSTAT=DECLINED:mailto:ZOE@example.com
+            ATTENDEE;CN=Other Zoe:mailto:zoe@example.org
+            ATTENDEE;CN=Room;CUTYPE=RESOURCE:mailto:room@example.com
+            ATTENDEE;CN=Same room;CUTYPE=RESOURCE:mailto:room@EXAMPLE.com
+            ATTENDEE;CN=Bob:mailto:bob@example.com
+            ATTENDEE;CN=Alice again:mailto:alice@example.com
+            END:VEVENT
+            END:VCALENDAR
+            """));
+
+        assertSoftly(softly -> {
+            softly.assertThat(EventParseUtils.getAttendees(event, EventParseUtils.DuplicateAttendeePolicy.KEEP_FIRST))
+                .extracting(EventFields.Person::cn)
+                .containsExactly("Zoe", "Alice", "Other Zoe", "Bob");
+            softly.assertThat(EventParseUtils.getResources(event, EventParseUtils.DuplicateAttendeePolicy.KEEP_FIRST))
+                .extracting(EventFields.Person::cn)
+                .containsExactly("Room");
+        });
+    }
+
+    @Test
+    void createInstanceVEventShouldOnlyReplaceTheRecurrenceAndTheDatesOfTheMaster() {
+        VEvent master = EventParseUtils.getFirstEvent(CalendarUtil.parseIcs("""
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTAMP:20350901T090000Z
+            DTSTART:20350926T090000Z
+            DURATION:PT1H
+            SUMMARY:Daily
+            RRULE:FREQ=DAILY;COUNT=5
+            RDATE:20351010T090000Z
+            EXDATE:20350927T090000Z
+            ATTENDEE;CN=Bob:mailto:bob@example.com
+            X-CUSTOM:value
+            BEGIN:VALARM
+            ACTION:DISPLAY
+            TRIGGER:-PT10M
+            END:VALARM
+            END:VEVENT
+            END:VCALENDAR
+            """));
+        String masterBefore = master.toString();
+
+        VEvent instance = EventParseUtils.createInstanceVEvent(master, Instant.parse("2035-09-28T09:00:00Z"));
+
+        assertSoftly(softly -> {
+            softly.assertThat(instance.toString()).isEqualToNormalizingNewlines("""
+                BEGIN:VEVENT
+                UID:event-1
+                DTSTAMP:20350901T090000Z
+                SUMMARY:Daily
+                ATTENDEE;CN=Bob:mailto:bob@example.com
+                X-CUSTOM:value
+                RECURRENCE-ID:20350928T090000Z
+                DTSTART:20350928T090000Z
+                DTEND:20350928T100000Z
+                BEGIN:VALARM
+                ACTION:DISPLAY
+                TRIGGER:-PT10M
+                END:VALARM
+                END:VEVENT
+                """);
+            softly.assertThat(master.toString()).isEqualTo(masterBefore);
+            softly.assertThat(instance.getAlarms().getFirst()).isNotSameAs(master.getAlarms().getFirst());
+        });
+    }
 }

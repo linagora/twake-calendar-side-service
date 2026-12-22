@@ -46,6 +46,16 @@ class CalendarEventSnapshotTest {
     }
 
     @Test
+    void attendeesShouldBeKeyedByTheirNormalizedAddress() {
+        CalendarEventSnapshot snapshot = new CalendarEventSnapshot("uid-1", SNAPSHOT.teamCalendarId(), SNAPSHOT.title(), SNAPSHOT.start(),
+            SNAPSHOT.end(), false, SNAPSHOT.location(), SNAPSHOT.videoconference(), SNAPSHOT.organizer(),
+            Map.of("Alice@space.tld", "ACCEPTED", "BOB@SPACE.tld", "DECLINED"));
+
+        assertThat(snapshot.attendees()).isEqualTo(Map.of("alice@space.tld", "ACCEPTED", "bob@space.tld", "DECLINED"));
+        assertThat(snapshot.attendees()).isUnmodifiable();
+    }
+
+    @Test
     void rescheduledShouldBeFalseWhenOnlyTheTitleChanges() {
         CalendarEventSnapshot renamed = new CalendarEventSnapshot("uid-1", SNAPSHOT.teamCalendarId(), "Retro", SNAPSHOT.start(),
             SNAPSHOT.end(), false, SNAPSHOT.location(), SNAPSHOT.videoconference(), SNAPSHOT.organizer(), SNAPSHOT.attendees());

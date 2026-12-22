@@ -77,6 +77,24 @@ Format:
 }
 ```
 
+#### Limits
+A message can hold at most 512 entries by default, `register` and `unregister` together, and a connection can be
+registered to at most as many calendars and address books (`websocket.max.subscriptions` in the
+[configuration](../configuration/configuration.md)). Beyond, nothing is registered nor unregistered and the server answers:
+```json
+{
+  "error": "register and unregister cannot contain more than 512 entries"
+}
+```
+or
+```json
+{
+  "error": "A connection cannot be registered to more than 512 calendars and address books"
+}
+```
+
+The messages of a connection are handled one after the other, in order.
+
 #### Enable/Disable Display Notification
 The client can enable or disable display alarm notifications. When enabled, the client will receive alarm notifications for events with `ACTION=DISPLAY` alarms.
 

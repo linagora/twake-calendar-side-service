@@ -85,10 +85,12 @@ import com.linagora.calendar.restapi.routes.BookingLinkReservationRoute;
 import com.linagora.calendar.restapi.routes.BookingLinkResetPublicIdRoute;
 import com.linagora.calendar.restapi.routes.BookingLinkSlotsRoute;
 import com.linagora.calendar.restapi.routes.BookingLinkSlotsService;
+import com.linagora.calendar.restapi.routes.CalendarSearchConfiguration;
 import com.linagora.calendar.restapi.routes.CalendarSearchRoute;
 import com.linagora.calendar.restapi.routes.CalendarTicketRoutes;
 import com.linagora.calendar.restapi.routes.CheckTechnicalUserTokenRoute;
 import com.linagora.calendar.restapi.routes.ConfigurationRoute;
+import com.linagora.calendar.restapi.routes.ContactSearchConfiguration;
 import com.linagora.calendar.restapi.routes.ContactSearchRoute;
 import com.linagora.calendar.restapi.routes.DavDiscoveryRoute;
 import com.linagora.calendar.restapi.routes.DomainRoute;
@@ -128,6 +130,7 @@ import com.linagora.calendar.restapi.routes.UserConfigurationPatchRoute;
 import com.linagora.calendar.restapi.routes.UserConfigurationsRoute;
 import com.linagora.calendar.restapi.routes.UserProfileRoute;
 import com.linagora.calendar.restapi.routes.UserRoute;
+import com.linagora.calendar.restapi.routes.UserSettingsConfiguration;
 import com.linagora.calendar.restapi.routes.UsersRoute;
 import com.linagora.calendar.restapi.routes.VisioMeetLinkGenerator;
 import com.linagora.calendar.restapi.routes.WebsocketRoute;
@@ -277,6 +280,36 @@ public class RestApiModule extends AbstractModule {
             return EventTokenConfiguration.parse(propertiesProvider.getConfiguration("configuration"));
         } catch (FileNotFoundException e) {
             return EventTokenConfiguration.DEFAULT;
+        }
+    }
+
+    @Provides
+    @Singleton
+    CalendarSearchConfiguration provideCalendarSearchConfiguration(PropertiesProvider propertiesProvider) throws ConfigurationException {
+        try {
+            return CalendarSearchConfiguration.parse(propertiesProvider.getConfiguration("configuration"));
+        } catch (FileNotFoundException e) {
+            return CalendarSearchConfiguration.DEFAULT;
+        }
+    }
+
+    @Provides
+    @Singleton
+    ContactSearchConfiguration provideContactSearchConfiguration(PropertiesProvider propertiesProvider) throws ConfigurationException {
+        try {
+            return ContactSearchConfiguration.parse(propertiesProvider.getConfiguration("configuration"));
+        } catch (FileNotFoundException e) {
+            return ContactSearchConfiguration.DEFAULT;
+        }
+    }
+
+    @Provides
+    @Singleton
+    UserSettingsConfiguration provideUserSettingsConfiguration(PropertiesProvider propertiesProvider) throws ConfigurationException {
+        try {
+            return UserSettingsConfiguration.parse(propertiesProvider.getConfiguration("configuration"));
+        } catch (FileNotFoundException e) {
+            return UserSettingsConfiguration.DEFAULT;
         }
     }
 

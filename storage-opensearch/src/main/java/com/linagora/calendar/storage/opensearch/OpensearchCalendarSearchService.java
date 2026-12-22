@@ -105,7 +105,6 @@ public class OpensearchCalendarSearchService implements CalendarSearchService {
     private static final String DELIMITER = ":";
     private static final boolean INDEX_CHECK_SEQUENCE = true;
     private static final CharMatcher QUERY_STRING_CONTROL_CHAR = CharMatcher.anyOf("\"~|*");
-    private static final int MAX_SOURCE_CALENDARS_PER_SEARCH = 256;
     // Retry optimistic concurrency conflicts when concurrent messages update the same event document.
     private static final int MAX_RETRY_ON_CONFLICT = 3;
     // OpenSearch default index.refresh_interval: waiting that long lets a retry see a fresher snapshot.
@@ -320,10 +319,7 @@ public class OpensearchCalendarSearchService implements CalendarSearchService {
     static List<CalendarURL> validateSourceSearchCalendars(EventSearchQuery query) {
         Preconditions.checkArgument(query.calendars().isPresent(), "calendars must be provided for source-based search");
 
-        List<CalendarURL> calendars = query.calendars().get();
-        Preconditions.checkArgument(calendars.size() <= MAX_SOURCE_CALENDARS_PER_SEARCH,
-            "source-based search supports at most %s calendars", MAX_SOURCE_CALENDARS_PER_SEARCH);
-        return calendars;
+        return query.calendars().get();
     }
 
     private Query calendarURLQuery(CalendarURL calendarURL) {

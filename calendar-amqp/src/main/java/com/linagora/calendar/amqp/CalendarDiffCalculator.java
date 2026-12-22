@@ -48,11 +48,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.collect.ImmutableList;
 import com.linagora.calendar.storage.event.EventFields.Person;
 import com.linagora.calendar.storage.event.EventParseUtils;
+import com.linagora.calendar.storage.event.RecurringSeries;
 
 import net.fortuna.ical4j.model.Calendar;
 import net.fortuna.ical4j.model.Component;
 import net.fortuna.ical4j.model.Parameter;
 import net.fortuna.ical4j.model.Property;
+import net.fortuna.ical4j.model.PropertyList;
 import net.fortuna.ical4j.model.component.VEvent;
 import net.fortuna.ical4j.model.parameter.PartStat;
 import net.fortuna.ical4j.model.property.RecurrenceId;
@@ -66,6 +68,11 @@ public class CalendarDiffCalculator {
     private static final int TIMEZONE_TYPE_DEFAULT = 3;
     private static final DateTimeFormatter CHANGE_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.000000");
     private static final List<String> STRING_PROPS = List.of(Property.SUMMARY, Property.LOCATION, Property.DESCRIPTION);
+    /**
+     * What ical4j computes the occurrences of a series from, besides {@link #STRING_PROPS} and the UID for the logs.
+     */
+    private static final List<String> OCCURRENCE_PROPS = List.of(Property.UID, Property.DTSTART, Property.DTEND, Property.DUE, Property.DURATION,
+        Property.RRULE, Property.RDATE, Property.EXRULE, Property.EXDATE);
 
     sealed interface PropertyChange permits StringPropertyChange, DateTimePropertyChange {
         String propertyName();
@@ -138,6 +145,48 @@ public class CalendarDiffCalculator {
         }
     }
 
+    private record OrganizerAnswer(Person organizer, Optional<PartStat> partStat) {
+        static Optional<OrganizerAnswer> of(VEvent event) {
+            return EventParseUtils.getOrganizer(event)
+                .map(organizer -> new OrganizerAnswer(organizer, organizerPartStat(event, organizer)));
+        }
+    }
+
+    private record PreviousEvent(VEvent vevent, boolean recipientAttends, Optional<OrganizerAnswer> organizerAnswer) {
+        static PreviousEvent of(String recipient, VEvent event) {
+            return new PreviousEvent(event, attends(recipient, event), OrganizerAnswer.of(event));
+        }
+    }
+
+    /**
+     * The master the occurrences without a previous override are compared to. They have its attendees and its organizer:
+     * these are read once, and only the compared properties are kept, as they are copied to each occurrence.
+     */
+    private record PreviousMaster(PreviousEvent event, RecurringSeries series) {
+        static PreviousMaster of(String recipient, VEvent masterEvent) {
+            VEvent comparedMaster = withComparedProperties(masterEvent);
+            return new PreviousMaster(
+                new PreviousEvent(comparedMaster, attends(recipient, masterEvent), OrganizerAnswer.of(masterEvent)),
+                RecurringSeries.of(comparedMaster));
+        }
+
+        private static VEvent withComparedProperties(VEvent masterEvent) {
+            return new VEvent(new PropertyList(masterEvent.getProperties().stream()
+                .filter(property -> Stream.concat(OCCURRENCE_PROPS.stream(), STRING_PROPS.stream())
+                    .anyMatch(name -> Strings.CI.equals(name, property.getName())))
+                .toList()));
+        }
+
+        /**
+         * The given occurrence as this master had it, or this master when it can not be computed.
+         */
+        PreviousEvent occurrence(VEvent currentOccurrence) {
+            return toPreviousOccurrenceFromMaster(series, currentOccurrence)
+                .map(occurrence -> new PreviousEvent(occurrence, event.recipientAttends(), event.organizerAnswer()))
+                .orElse(event);
+        }
+    }
+
     public static List<EventDiff> calculate(String recipientEmail, Calendar newCalendar, Calendar oldCalendar) {
         String recipient = StringUtils.lowerCase(recipientEmail);
         if (!EventParseUtils.isRecurringEvent(newCalendar) && !EventParseUtils.isRecurringEvent(oldCalendar)) {
@@ -158,7 +207,7 @@ public class CalendarDiffCalculator {
         }
 
         Optional<List<PropertyChange>> changes = computePropertyChanges(previousEvent, currentEvent);
-        boolean organizerAcceptedTransition = organizerAcceptedTransition(previousEvent, currentEvent);
+        boolean organizerAcceptedTransition = organizerAcceptedTransition(OrganizerAnswer.of(previousEvent), currentEvent);
         boolean organizerDeclinedBookingTransition = organizerDeclinedBookingTransition(previousEvent, currentEvent);
         boolean attendeePartStatChanged = attendeePartStatChanged(recipient, previousEvent, currentEvent);
         boolean hasNoRelevantChanges = recipientWasAttending && recipientIsAttendingNow && changes.isEmpty() && !organizerAcceptedTransition && !organizerDeclinedBookingTransition && !attendeePartStatChanged;
@@ -171,12 +220,13 @@ public class CalendarDiffCalculator {
 
     private static List<EventDiff> calculateRecurringEventDiff(String recipient, Calendar newCalendar, Calendar oldCalendar) {
         Map<String, VEvent> previousEventsByRecurrenceId = indexByRecurrenceId(oldCalendar);
-        VEvent previousMasterEvent = previousEventsByRecurrenceId.get(MASTER_RECURRENCE_ID);
+        Optional<PreviousMaster> previousMaster = Optional.ofNullable(previousEventsByRecurrenceId.get(MASTER_RECURRENCE_ID))
+            .map(masterEvent -> PreviousMaster.of(recipient, masterEvent));
         Map<String, VEvent> currentEventsByRecurrenceId = indexByRecurrenceId(newCalendar);
 
         return Stream.concat(currentEventsByRecurrenceId.entrySet().stream(),
                 revertedOccurrences(previousEventsByRecurrenceId, currentEventsByRecurrenceId))
-            .flatMap(entry -> computeDiffForEvent(recipient, previousEventsByRecurrenceId, previousMasterEvent, entry).stream())
+            .flatMap(entry -> computeDiffForEvent(recipient, previousEventsByRecurrenceId, previousMaster, entry).stream())
             .toList();
     }
 
@@ -191,9 +241,11 @@ public class CalendarDiffCalculator {
             return Stream.empty();
         }
 
+        ZoneId previousFloatingZone = EventParseUtils.floatingZone(previousMasterEvent);
+        RecurringSeries currentSeries = RecurringSeries.of(currentMasterEvent);
         return previousEventsByRecurrenceId.entrySet().stream()
             .filter(entry -> !currentEventsByRecurrenceId.containsKey(entry.getKey()))
-            .flatMap(entry -> revertedOccurrence(previousMasterEvent, currentMasterEvent, entry.getValue()).stream()
+            .flatMap(entry -> revertedOccurrence(previousFloatingZone, currentSeries, entry.getValue()).stream()
                 .map(occurrence -> Map.entry(entry.getKey(), occurrence)));
     }
 
@@ -202,14 +254,13 @@ public class CalendarDiffCalculator {
      *
      * <p>A floating RECURRENCE-ID reads in the zone of the series it was written for, which may no longer be the current one.
      */
-    private static Optional<VEvent> revertedOccurrence(VEvent previousMasterEvent, VEvent currentMasterEvent, VEvent previousOverride) {
+    private static Optional<VEvent> revertedOccurrence(ZoneId previousFloatingZone, RecurringSeries currentSeries, VEvent previousOverride) {
         try {
             Temporal recurrenceDate = previousOverride.getRecurrenceId().getDate();
             if (recurrenceDate instanceof LocalDateTime floating) {
-                return Optional.of(EventParseUtils.createInstanceVEvent(currentMasterEvent,
-                    floating.atZone(EventParseUtils.floatingZone(previousMasterEvent)).toInstant()));
+                return Optional.of(currentSeries.createInstance(floating.atZone(previousFloatingZone).toInstant()));
             }
-            return Optional.of(occurrenceFromMaster(currentMasterEvent, previousOverride));
+            return Optional.of(occurrenceFromMaster(currentSeries, previousOverride));
         } catch (DateTimeException | IllegalArgumentException exception) {
             return Optional.empty();
         }
@@ -217,25 +268,25 @@ public class CalendarDiffCalculator {
 
     private static Optional<EventDiff> computeDiffForEvent(String recipient,
                                                            Map<String, VEvent> previousEventsByRecurrenceId,
-                                                           VEvent previousMasterEvent,
+                                                           Optional<PreviousMaster> previousMaster,
                                                            Map.Entry<String, VEvent> currentEventEntry) {
-        VEvent previousOccurrence = previousEventsByRecurrenceId.get(currentEventEntry.getKey());
         VEvent currentOccurrence = currentEventEntry.getValue();
-        VEvent previousEventForRecipient = Optional.ofNullable(previousOccurrence)
-            .orElseGet(() -> toPreviousOccurrenceFromMaster(previousMasterEvent, currentOccurrence)
-                .orElse(previousMasterEvent));
-        boolean hasPreviousOccurrence = previousOccurrence != null;
+        Optional<PreviousEvent> previousOccurrence = Optional.ofNullable(previousEventsByRecurrenceId.get(currentEventEntry.getKey()))
+            .map(event -> PreviousEvent.of(recipient, event));
+        Optional<PreviousEvent> previousEventForRecipient = previousOccurrence
+            .or(() -> previousMaster.map(master -> master.occurrence(currentOccurrence)));
+        VEvent previousEvent = previousEventForRecipient.map(PreviousEvent::vevent).orElse(null);
 
-        boolean recipientWasAttending = attends(recipient, previousEventForRecipient);
+        boolean recipientWasAttending = previousEventForRecipient.map(PreviousEvent::recipientAttends).orElse(false);
         boolean recipientIsAttendingNow = attends(recipient, currentOccurrence);
         if (!recipientIsAttendingNow && !recipientWasAttending) {
             return Optional.empty();
         }
 
-        Optional<List<PropertyChange>> changes = computePropertyChanges(previousEventForRecipient, currentOccurrence);
-        boolean organizerAcceptedTransition = organizerAcceptedTransition(previousEventForRecipient, currentOccurrence);
-        boolean recurrenceRuleChanged = recurrenceRuleChanged(previousEventForRecipient, currentOccurrence);
-        boolean hasNoRelevantChanges = hasPreviousOccurrence && changes.isEmpty() && !organizerAcceptedTransition && !recurrenceRuleChanged;
+        Optional<List<PropertyChange>> changes = computePropertyChanges(previousEvent, currentOccurrence);
+        boolean organizerAcceptedTransition = organizerAcceptedTransition(previousEventForRecipient.flatMap(PreviousEvent::organizerAnswer), currentOccurrence);
+        boolean recurrenceRuleChanged = recurrenceRuleChanged(previousEvent, currentOccurrence);
+        boolean hasNoRelevantChanges = previousOccurrence.isPresent() && changes.isEmpty() && !organizerAcceptedTransition && !recurrenceRuleChanged;
         if (hasNoRelevantChanges) {
             return Optional.empty();
         }
@@ -267,39 +318,35 @@ public class CalendarDiffCalculator {
         return !attendeePartStat.apply(previousEvent).equals(attendeePartStat.apply(currentEvent));
     }
 
-    private static Optional<VEvent> toPreviousOccurrenceFromMaster(VEvent previousMasterEvent, VEvent currentOccurrence) {
-        if (previousMasterEvent == null || currentOccurrence.getRecurrenceId() == null) {
+    private static Optional<VEvent> toPreviousOccurrenceFromMaster(RecurringSeries previousSeries, VEvent currentOccurrence) {
+        if (currentOccurrence.getRecurrenceId() == null) {
             return Optional.empty();
         }
 
         try {
-            return Optional.of(occurrenceFromMaster(previousMasterEvent, currentOccurrence));
+            return Optional.of(occurrenceFromMaster(previousSeries, currentOccurrence));
         } catch (IllegalArgumentException exception) {
             LOGGER.warn("Failed to resolve recurring override", exception);
             return Optional.empty();
         }
     }
 
-    private static VEvent occurrenceFromMaster(VEvent masterEvent, VEvent occurrence) {
+    private static VEvent occurrenceFromMaster(RecurringSeries series, VEvent occurrence) {
         try {
-            return EventParseUtils.createInstanceVEvent(masterEvent, occurrence.getRecurrenceId().getDate());
+            return series.createInstance(occurrence.getRecurrenceId().getDate());
         } catch (DateTimeException exception) {
             throw new IllegalArgumentException("Unparsable RECURRENCE-ID", exception);
         }
     }
 
-    private static boolean organizerAcceptedTransition(VEvent previousEvent, VEvent currentEvent) {
-        if (previousEvent == null) {
-            return false;
-        }
-
-        return EventParseUtils.getOrganizer(previousEvent)
-            .map(organizer -> {
-                boolean wasDeclinedOrNeedAction = organizerPartStat(previousEvent, organizer)
+    private static boolean organizerAcceptedTransition(Optional<OrganizerAnswer> previousAnswer, VEvent currentEvent) {
+        return previousAnswer
+            .map(answer -> {
+                boolean wasDeclinedOrNeedAction = answer.partStat()
                     .filter(stat -> stat.equals(PartStat.NEEDS_ACTION) || stat.equals(PartStat.DECLINED))
                     .isPresent();
 
-                boolean isNowAccepted = organizerPartStat(currentEvent, organizer)
+                boolean isNowAccepted = organizerPartStat(currentEvent, answer.organizer())
                     .filter(stat -> stat.equals(PartStat.ACCEPTED) || stat.equals(PartStat.TENTATIVE))
                     .isPresent();
 

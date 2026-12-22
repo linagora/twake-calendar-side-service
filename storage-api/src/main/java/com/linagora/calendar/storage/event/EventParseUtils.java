@@ -23,7 +23,6 @@ import java.net.URI;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.time.DateTimeException;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -34,18 +33,15 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeFormatterBuilder;
 import java.time.temporal.Temporal;
-import java.time.temporal.TemporalAmount;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Function;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import jakarta.mail.internet.AddressException;
 
@@ -58,7 +54,7 @@ import org.slf4j.LoggerFactory;
 
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
-import com.linagora.calendar.api.CalendarUtil;
+import com.linagora.calendar.storage.AddressComparators;
 
 import net.fortuna.ical4j.model.Calendar;
 import net.fortuna.ical4j.model.Component;
@@ -67,17 +63,12 @@ import net.fortuna.ical4j.model.Parameter;
 import net.fortuna.ical4j.model.Period;
 import net.fortuna.ical4j.model.Property;
 import net.fortuna.ical4j.model.PropertyList;
-import net.fortuna.ical4j.model.TemporalAmountAdapter;
 import net.fortuna.ical4j.model.component.CalendarComponent;
 import net.fortuna.ical4j.model.component.VEvent;
 import net.fortuna.ical4j.model.parameter.PartStat;
-import net.fortuna.ical4j.model.property.DateListProperty;
 import net.fortuna.ical4j.model.property.Description;
-import net.fortuna.ical4j.model.property.DtEnd;
 import net.fortuna.ical4j.model.property.DtStart;
-import net.fortuna.ical4j.model.property.ExRule;
 import net.fortuna.ical4j.model.property.Location;
-import net.fortuna.ical4j.model.property.RRule;
 import net.fortuna.ical4j.model.property.RecurrenceId;
 import net.fortuna.ical4j.model.property.Sequence;
 import net.fortuna.ical4j.model.property.Summary;
@@ -107,7 +98,6 @@ public class EventParseUtils {
         EVENT_FOOTER_SEPARATOR,
         LEGACY_EVENT_FOOTER_SEPARATOR);
 
-    private static final java.time.Period ONE_DAY = java.time.Period.ofDays(1);
     private static final boolean GET_RESOURCE = true;
     private static final boolean GET_ATTENDEE = false;
 
@@ -154,13 +144,10 @@ public class EventParseUtils {
     }
 
     private static List<EventFields.Person> deduplicatePeopleByEmail(List<EventFields.Person> people) {
+        Set<MailAddress> emails = new TreeSet<>(AddressComparators.MAIL_ADDRESS);
         return people.stream()
-            .collect(Collectors.collectingAndThen(
-                Collectors.toMap(EventFields.Person::email,
-                    Function.identity(),
-                    (first, ignored) -> first,
-                    LinkedHashMap::new),
-                map -> List.copyOf(map.values())));
+            .filter(person -> emails.add(person.email()))
+            .toList();
     }
 
     public static List<EventFields.Person> getResources(VEvent vEvent) {
@@ -497,26 +484,18 @@ public class EventParseUtils {
         }
     }
 
+    /**
+     * To compute several instances of the same master, use a single {@link RecurringSeries}.
+     */
     public static VEvent createInstanceVEvent(VEvent master, Temporal recurrenceDate) {
-        VEvent instance = CalendarUtil.copy(master);
-        Period actualPeriod = calculateRecurrenceSet(master, recurrenceDate);
-
-        removeProperties(instance, Property.RRULE, Property.RDATE, Property.EXRULE, Property.EXDATE, Property.DTSTART, Property.DTEND, Property.DURATION);
-
-        Optional<ZoneId> masterZoneId = getZoneIdFromStartDate(master);
-        addProperties(instance,
-            createInstanceRecurrenceId(master, recurrenceDate),
-            new DtStart<>(normalizeTemporal(actualPeriod.getStart(), masterZoneId)),
-            new DtEnd<>(normalizeTemporal(actualPeriod.getEnd(), masterZoneId)));
-
-        return instance;
+        return RecurringSeries.of(master).createInstance(recurrenceDate);
     }
 
     public static RecurrenceId<Temporal> createInstanceRecurrenceId(VEvent master, Temporal recurrenceDate) {
         return new RecurrenceId<>(normalizeTemporal(recurrenceDate, getZoneIdFromStartDate(master)));
     }
 
-    private static Temporal normalizeTemporal(Temporal temporal, Optional<ZoneId> masterZoneId) {
+    static Temporal normalizeTemporal(Temporal temporal, Optional<ZoneId> masterZoneId) {
         return switch (temporal) {
             case LocalDate lcd -> lcd;
             case ZonedDateTime zdt -> masterZoneId
@@ -555,160 +534,7 @@ public class EventParseUtils {
     }
 
     public static Period calculateRecurrenceSet(VEvent master, Temporal recurrenceDate) {
-        try {
-            ZoneId floatingZone = floatingZone(master);
-            Period period = switch (recurrenceDate) {
-                // Contains the recurrence date itself so that zero-length occurrences (DTEND = DTSTART) are found
-                case LocalDate localDate -> new Period(localDate, localDate.plusDays(1));
-                default -> datetimePeriod(master, toInstant(recurrenceDate, floatingZone));
-            };
-
-            checkRulesCanBeExpanded(master, recurrenceDate, floatingZone);
-            Set<Period<Temporal>> occurrences = withoutUnreadableDateLists(master).calculateRecurrenceSet(withSpanLookBack(master, period));
-            // The lookup period spans several days: pick the occurrence starting at the recurrence date (e.g. hourly series).
-            // A recurrence date that is not an occurrence is rejected rather than substituted by another nearby occurrence.
-            return occurrences.stream()
-                .filter(occurrence -> startsAt(occurrence, recurrenceDate, floatingZone))
-                .findFirst()
-                .orElseThrow();
-        } catch (Exception exception) {
-            // Serializing the master would parse its leniently parsed values again
-            throw new IllegalArgumentException("Cannot calculateRecurrenceSet for recurrenceDate: " + recurrenceDate
-                + " of event with UID " + describeUid(master), exception);
-        }
-    }
-
-    /**
-     * ical4j walks the lookup period, which spans at most a day before and two days after the recurrence date, widened by
-     * the span of the event (DURATION, or DTEND minus DTSTART): it starts at the start of the period minus the span, to
-     * find the occurrences overlapping the period. See {@link RecurSkipGuard} for the bounds of that walk.
-     */
-    private static void checkRulesCanBeExpanded(VEvent master, Temporal recurrenceDate, ZoneId floatingZone) {
-        Instant target = RecurSkipGuard.instant(recurrenceDate instanceof LocalDate ? recurrenceDate : toInstant(recurrenceDate, floatingZone));
-        Instant walkStart = minusAbsolute(target.atZone(ZoneOffset.UTC).minusDays(1), span(master));
-        Instant walkEnd = target.plus(Duration.ofDays(2));
-        master.getProperty(Property.DTSTART)
-            .flatMap(EventParseUtils::parseTime)
-            .ifPresent(start -> Stream.concat(
-                    master.getProperties(Property.RRULE).stream().filter(RRule.class::isInstance).map(rule -> ((RRule<?>) rule).getRecur()),
-                    master.getProperties(Property.EXRULE).stream().filter(ExRule.class::isInstance).map(rule -> ((ExRule<?>) rule).getRecur()))
-                .filter(recur -> !RecurSkipGuard.canExpand(recur, start, walkStart, walkEnd))
-                .findAny()
-                .ifPresent(recur -> {
-                    throw new IllegalArgumentException("Cannot expand " + recur + " from " + start + " over " + walkStart + " - " + walkEnd);
-                }));
-    }
-
-    /**
-     * A span too large to be subtracted throws a {@link DateTimeException}: the occurrence is not looked up.
-     */
-    private static Instant minusAbsolute(ZonedDateTime dateTime, TemporalAmount span) {
-        return switch (span) {
-            case Duration duration -> dateTime.minus(duration.abs()).toInstant();
-            case java.time.Period datePeriod -> dateTime.minus(datePeriod.isNegative() ? datePeriod.negated() : datePeriod).toInstant();
-            default -> dateTime.toInstant();
-        };
-    }
-
-    /**
-     * ical4j starts its expansion at the start of the period minus the span of the event, to find the occurrences
-     * overlapping the period. The span of an event ending before it starts moves that start past the occurrence.
-     * ical4j keeps an occurrence ending strictly after the start of the period: an extra day keeps the occurrence starting
-     * on the first day of the period, whose end is the start of the period moved back by the span.
-     */
-    @SuppressWarnings({"rawtypes", "unchecked"})
-    private static Period withSpanLookBack(VEvent master, Period period) {
-        TemporalAmount span = span(master);
-        boolean negative = switch (span) {
-            case Duration duration -> duration.isNegative();
-            case java.time.Period datePeriod -> datePeriod.isNegative();
-            default -> false;
-        };
-        if (!negative) {
-            return period;
-        }
-        return new Period(period.getStart().plus(span).minus(ONE_DAY), period.getEnd());
-    }
-
-    @SuppressWarnings("unchecked")
-    private static TemporalAmount span(VEvent master) {
-        Optional<net.fortuna.ical4j.model.property.Duration> duration = master.getProperty(Property.DURATION);
-        if (duration.isPresent()) {
-            return duration.get().getDuration();
-        }
-        Optional<DtEnd<Temporal>> end = master.getProperty(Property.DTEND);
-        return end.flatMap(dtEnd -> spanUntil(master, dtEnd))
-            .orElse(Duration.ZERO);
-    }
-
-    /**
-     * Empty for an end that cannot be read or compared to the start: it tells nothing of a negative span.
-     */
-    private static Optional<TemporalAmount> spanUntil(VEvent master, DtEnd<Temporal> dtEnd) {
-        try {
-            return Optional.ofNullable(dtEnd.getDate())
-                .map(end -> TemporalAmountAdapter.between(master.getDateTimeStart().getDate(), end).getDuration());
-        } catch (DateTimeException exception) {
-            return Optional.empty();
-        }
-    }
-
-    /**
-     * ical4j parses date lists lazily: an unreadable EXDATE or RDATE value fails the whole recurrence set computation.
-     * Such properties are ignored, as done when indexing EXDATEs.
-     */
-    private static VEvent withoutUnreadableDateLists(VEvent master) {
-        List<Property> readableProperties = master.getProperties().stream()
-            .filter(EventParseUtils::isReadable)
-            .toList();
-        if (readableProperties.size() == master.getProperties().size()) {
-            return master;
-        }
-        return new VEvent(new PropertyList(readableProperties));
-    }
-
-    private static boolean isReadable(Property property) {
-        if (property instanceof DateListProperty<?> dateList) {
-            try {
-                dateList.getDates();
-            } catch (DateTimeException e) {
-                LOGGER.info("Ignoring unreadable {} property when computing occurrences: {}", property.getName(), e.getMessage());
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static boolean startsAt(Period<Temporal> occurrence, Temporal recurrenceDate, ZoneId floatingZone) {
-        if (recurrenceDate instanceof LocalDate) {
-            return recurrenceDate.equals(occurrence.getStart());
-        }
-        return temporalToZonedDateTime(occurrence.getStart(), floatingZone)
-            .map(ZonedDateTime::toInstant)
-            .equals(temporalToZonedDateTime(recurrenceDate, floatingZone).map(ZonedDateTime::toInstant));
-    }
-
-    private static Instant toInstant(Temporal recurrenceDate, ZoneId floatingZone) {
-        return temporalToZonedDateTime(recurrenceDate, floatingZone)
-            .map(ZonedDateTime::toInstant)
-            .orElseThrow(() -> new IllegalArgumentException("Unsupported recurrence date type: " + recurrenceDate));
-    }
-
-    private static Period datetimePeriod(VEvent master, Instant recurrenceDate) {
-        // When DTSTART is a floating LocalDateTime (e.g. TZID=UTC stripped by relaxed parsing),
-        // ical4j's TemporalComparator cannot compare LocalDateTime with ZonedDateTime.
-        // Use a LocalDateTime period so all temporals stay the same type.
-        if (master.getDateTimeStart().getDate() instanceof LocalDateTime) {
-            LocalDateTime ldt = recurrenceDate.atZone(ZoneOffset.UTC)
-                .toLocalDate()
-                .atStartOfDay();
-            return new Period(ldt, ldt.plusDays(1));
-        }
-        // Widened by a day on each side: floating occurrences, read in the master's zone, may lie on another UTC day
-        ZonedDateTime startOfDay = recurrenceDate.atZone(ZoneOffset.UTC)
-            .toLocalDate()
-            .atStartOfDay(ZoneOffset.UTC);
-        return new Period(startOfDay.minusDays(1), startOfDay.plusDays(2));
+        return RecurringSeries.of(master).occurrenceAt(recurrenceDate);
     }
 
     public static void addProperties(VEvent vEvent, Property... properties) {

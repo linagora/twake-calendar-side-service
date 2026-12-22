@@ -142,8 +142,8 @@ public class ImportProcessor {
                         LOGGER.error("Error importing event with UID {}: {}", event.uid(), error.getMessage());
                         return Mono.just(ImportResult.failed(failedItemFromEvent(event)));
                     }), DEFAULT_CONCURRENCY)
-                .reduce(ImportResult::reduce)
-                .defaultIfEmpty(new ImportResult(0, ImmutableList.of()));
+                .collectList()
+                .map(ImportResult::merge);
         }
 
         static ImportResult.FailedItem failedItemFromEvent(EventToImport event) {
@@ -236,8 +236,8 @@ public class ImportProcessor {
                         LOGGER.error("Error importing contact with UID {}: {}", contact.resourceName(), error.getMessage());
                         return Mono.just(ImportResult.failed(failedItemFromVCard(contact.vcard())));
                     }), DEFAULT_CONCURRENCY)
-                .reduce(ImportResult::reduce)
-                .defaultIfEmpty(new ImportResult(0, ImmutableList.of()));
+                .collectList()
+                .map(ImportResult::merge);
         }
 
         private ImportResult.FailedItem failedItemFromVCard(VCard vcard) {
@@ -313,12 +313,11 @@ public class ImportProcessor {
             return new ImportResult(0, ImmutableList.of(failedItem));
         }
 
-        public ImportResult reduce(ImportResult other) {
-            return new ImportResult(this.succeedCount + other.succeedCount,
-                ImmutableList.<FailedItem>builder()
-                    .addAll(this.failed)
-                    .addAll(other.failed)
-                    .build());
+        public static ImportResult merge(List<ImportResult> results) {
+            return new ImportResult(results.stream().mapToInt(ImportResult::succeedCount).sum(),
+                results.stream()
+                    .flatMap(result -> result.failed().stream())
+                    .collect(ImmutableList.toImmutableList()));
         }
     }
 

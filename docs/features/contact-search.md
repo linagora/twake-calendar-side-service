@@ -29,7 +29,7 @@ Request body:
 | Field | Required | Description |
 |-------|----------|-------------|
 | `query` | No | Case-insensitive literal substring matched against vCard content. Missing, null or empty values match all contacts. |
-| `addressBooks` | No | Address books to search. Missing, null or empty values return an empty result. |
+| `addressBooks` | No | Address books to search. Missing, null or empty values return an empty result. A repeated address book is searched once. At most 256 distinct ones by default (`contact.search.max.address.books` in the [configuration](../configuration/configuration.md)). |
 | `addressBooks[].userId` | Yes | ID of the user or domain owning the address book. |
 | `addressBooks[].addressBookId` | Yes | Address book URI segment, such as `contacts`, `collected`, `domain-members` or a delegated mirror ID. |
 

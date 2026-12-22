@@ -49,7 +49,6 @@ import reactor.core.publisher.Mono;
 
 public class MemoryCalendarSearchService implements CalendarSearchService {
     private static final String DELIMITER = ":";
-    private static final int MAX_SOURCE_CALENDARS_PER_SEARCH = 256;
 
     public static Module MODULE = new AbstractModule() {
         @Override
@@ -122,10 +121,7 @@ public class MemoryCalendarSearchService implements CalendarSearchService {
     static List<CalendarURL> validateSourceSearchCalendars(EventSearchQuery query) {
         Preconditions.checkArgument(query.calendars().isPresent(), "calendars must be provided for source-based search");
 
-        List<CalendarURL> calendars = query.calendars().get();
-        Preconditions.checkArgument(calendars.size() <= MAX_SOURCE_CALENDARS_PER_SEARCH,
-            "source-based search supports at most %s calendars", MAX_SOURCE_CALENDARS_PER_SEARCH);
-        return calendars;
+        return query.calendars().get();
     }
 
     private boolean matchesQuery(EventFields event, EventSearchQuery query) {

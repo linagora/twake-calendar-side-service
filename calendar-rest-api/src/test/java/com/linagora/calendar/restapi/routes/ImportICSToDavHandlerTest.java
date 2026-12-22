@@ -29,11 +29,14 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.stream.Collectors;
 
 import org.apache.james.core.Username;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import com.google.common.collect.ImmutableList;
 import com.linagora.calendar.dav.CalDavClient;
 import com.linagora.calendar.dav.DavClientException;
 import com.linagora.calendar.saas.drive.api.AttachmentStorageException;
@@ -169,6 +172,41 @@ class ImportICSToDavHandlerTest {
         assertThat(result.succeedCount()).isZero();
         assertThat(result.failed()).hasSize(1);
         verifyNoInteractions(attachmentStore, calDavClient);
+    }
+
+    @Test
+    void shouldReportEachFailureAndCountTheOtherEvents() {
+        CalDavClient calDavClient = mock(CalDavClient.class);
+        when(calDavClient.importCalendar(any(CalendarURL.class), any(), any(Username.class), any()))
+            .thenAnswer(invocation -> invocation.<String>getArgument(1).startsWith("rejected")
+                ? Mono.error(new DavClientException("rejected"))
+                : Mono.empty());
+
+        ImportProcessor.ImportResult result = new ImportProcessor.ImportICSToDavHandler(calDavClient, ImportIcsRewriter.UNCHANGED)
+            .handle(command(events("rejected-1", "imported-1", "rejected-2", "imported-2", "rejected-3")), BOB).block();
+
+        assertThat(result.succeedCount()).isEqualTo(2);
+        assertThat(result.failed()).extracting(item -> item.keyValues().get("uid"))
+            .containsExactlyInAnyOrder("rejected-1", "rejected-2", "rejected-3");
+    }
+
+    @Test
+    void calendarWithoutEventShouldReportNothing() {
+        assertThat(testee.handle(command(events()), BOB).block())
+            .isEqualTo(new ImportProcessor.ImportResult(0, ImmutableList.of()));
+    }
+
+    private static String events(String... uids) {
+        return Arrays.stream(uids)
+            .map("""
+                BEGIN:VEVENT
+                UID:%s
+                DTSTAMP:20250101T100000Z
+                DTSTART:20250102T120000Z
+                END:VEVENT
+                """::formatted)
+            .collect(Collectors.joining("", "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//Test//EN\n", "END:VCALENDAR\n"))
+            .replace("\n", "\r\n");
     }
 
     private ImportProcessor.ImportCommand command(String ics) {

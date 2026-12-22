@@ -107,7 +107,7 @@ public class JCalTimeZones {
 
     private JCalTimeZones(List<Map.Entry<String, JsonNode>> vtimezones) {
         this.vtimezones = vtimezones;
-        this.definedTzids = vtimezones.stream().map(Map.Entry::getKey).collect(Collectors.toUnmodifiableSet());
+        this.definedTzids = vtimezones.stream().map(Map.Entry::getKey).collect(Collectors.toSet());
     }
 
     /**

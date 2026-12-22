@@ -22,6 +22,7 @@ import static org.apache.http.HttpStatus.SC_FORBIDDEN;
 import static org.apache.http.HttpStatus.SC_NOT_FOUND;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -92,7 +93,14 @@ public class ContactSearchRoute extends CalendarRoute {
         private record Body(String query, List<AddressBookRef> addressBooks) {
         }
 
-        static Mono<SearchRequest> parse(HttpServerRequest request) {
+        private SearchRequest checkAddressBookCount(ContactSearchConfiguration configuration) {
+            if (!configuration.accepts(addressBooks.size())) {
+                throw new IllegalArgumentException("Must not request more than " + configuration.maxAddressBooks() + " address books");
+            }
+            return this;
+        }
+
+        static Mono<SearchRequest> parse(HttpServerRequest request, ContactSearchConfiguration configuration) {
             return Mono.defer(() -> {
                 QueryStringDecoder parameters = new QueryStringDecoder(request.uri());
                 int limit = parameter(parameters, LIMIT_PARAM, DEFAULT_LIMIT, 1);
@@ -102,7 +110,8 @@ public class ContactSearchRoute extends CalendarRoute {
                     .switchIfEmpty(Mono.error(new IllegalArgumentException("Request body must be an object")))
                     .flatMap(payload -> Mono.fromCallable(() -> OBJECT_MAPPER.readValue(payload, Body.class))
                         .onErrorMap(JsonProcessingException.class, error -> new IllegalArgumentException("Invalid request body", error)))
-                    .map(body -> new SearchRequest(body.query(), body.addressBooks(), limit, offset));
+                    .map(body -> new SearchRequest(body.query(), body.addressBooks(), limit, offset))
+                    .map(searchRequest -> searchRequest.checkAddressBookCount(configuration));
             });
         }
 
@@ -139,8 +148,17 @@ public class ContactSearchRoute extends CalendarRoute {
                 .toList();
         }
 
-        public record AddressBookRef(String userId, String addressBookId) {
+        public record AddressBookRef(String userId, String addressBookId) implements Comparable<AddressBookRef> {
+            // Consistent with equals
+            private static final Comparator<AddressBookRef> ORDER = Comparator
+                .comparing(AddressBookRef::userId, Comparator.nullsFirst(Comparator.naturalOrder()))
+                .thenComparing(AddressBookRef::addressBookId, Comparator.nullsFirst(Comparator.naturalOrder()));
             private static final Pattern VALID_PATH_SEGMENT = Pattern.compile("[a-zA-Z0-9._~-]+");
+
+            @Override
+            public int compareTo(AddressBookRef other) {
+                return ORDER.compare(this, other);
+            }
 
             AddressBookURL toURL() {
                 validateSegment(userId);
@@ -174,11 +192,14 @@ public class ContactSearchRoute extends CalendarRoute {
     }
 
     private final CardDavClient cardDavClient;
+    private final ContactSearchConfiguration configuration;
 
     @Inject
-    public ContactSearchRoute(Authenticator authenticator, MetricFactory metricFactory, CardDavClient cardDavClient) {
+    public ContactSearchRoute(Authenticator authenticator, MetricFactory metricFactory, CardDavClient cardDavClient,
+                              ContactSearchConfiguration configuration) {
         super(authenticator, metricFactory);
         this.cardDavClient = cardDavClient;
+        this.configuration = configuration;
     }
 
     @Override
@@ -203,7 +224,7 @@ public class ContactSearchRoute extends CalendarRoute {
 
     @Override
     Mono<Void> handleRequest(HttpServerRequest request, HttpServerResponse response, MailboxSession session) {
-        return SearchRequest.parse(request)
+        return SearchRequest.parse(request, configuration)
             .flatMap(searchRequest -> search(session.getUser(), searchRequest))
             .flatMap(searchResponse -> response.status(200).header("Content-Type", "application/json")
                 .sendByteArray(Mono.fromCallable(searchResponse::serialize)).then())

@@ -22,12 +22,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.linagora.calendar.api.CalendarUtil;
+import com.linagora.calendar.storage.event.EventParseUtils;
 
 import net.fortuna.ical4j.model.Calendar;
 import net.fortuna.ical4j.model.Component;
@@ -169,5 +175,155 @@ class EventToImportTest {
             .getProperty(Property.ATTACH).orElseThrow();
 
         assertThat(attach.getParameter(Parameter.FMTTYPE).orElseThrow().getValue()).isEqualTo(fmtType);
+    }
+
+    @Test
+    void importedIcsShouldOnlyHoldTheTimeZonesTheEventRefersTo() {
+        String zones = Stream.of("Start", "End", "Excluded", "Added", "Occurrence", "Alarm", "Custom", "Property", "Unused", "Default")
+            .map(tzid -> vTimeZone(tzid, "+0100"))
+            .collect(Collectors.joining());
+        byte[] ics = calendar("X-WR-TIMEZONE:Default\n" + zones + """
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART;TZID=Start:20260601T100000
+            DTEND;TZID=End:20260601T110000
+            RRULE:FREQ=DAILY;COUNT=5
+            EXDATE;TZID=Excluded:20260602T100000
+            RDATE;TZID=Added:20260702T100000
+            X-CUSTOM;TZID=Custom:20260602T100000
+            TZID:Property
+            BEGIN:VALARM
+            ACTION:DISPLAY
+            TRIGGER:-PT10M
+            X-SNOOZED;TZID=Alarm:20260602T100000
+            END:VALARM
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:event-1
+            RECURRENCE-ID;TZID=Occurrence:20260603T100000
+            DTSTART;TZID=Start:20260603T120000
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:event-2
+            DTSTART:20260601T100000Z
+            END:VEVENT
+            BEGIN:VEVENT
+            UID:event-3
+            DTSTART;TZID=End:20260601T100000
+            DTEND;TZID=Start:20260601T110000
+            END:VEVENT
+            """);
+
+        assertThat(tzIdsOf(ics))
+            .containsEntry("event-1", List.of("Start", "End", "Excluded", "Added", "Occurrence", "Alarm", "Custom", "Property", "Default"))
+            .containsEntry("event-2", List.of("Default"))
+            .containsEntry("event-3", List.of("Start", "End", "Default"));
+    }
+
+    @Test
+    void importedIcsShouldHoldASingleDefinitionOfATimeZone() {
+        byte[] ics = calendar(vTimeZone("Custom", "+0300") + vTimeZone("Custom", "+0500") + """
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART;TZID=Custom:20260601T100000
+            END:VEVENT
+            """);
+
+        String importedIcs = new String(EventToImport.parse(ics).getFirst().ics(), StandardCharsets.UTF_8);
+
+        assertThat(importedIcs).containsOnlyOnce("BEGIN:VTIMEZONE").contains("TZOFFSETTO:+0300");
+        assertThat(startOf(importedIcs)).isEqualTo(startOf(new String(ics, StandardCharsets.UTF_8))).isEqualTo(Instant.parse("2026-06-01T07:00:00Z"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"RRULE:FREQ=DAILY", "RRULE:FREQ=YEARLY;BYMONTH=10", "RRULE:FREQ=YEARLY;BYMONTH=10;BYMONTHDAY=-31"})
+    void importedIcsShouldHoldTheDefinitionOfATimeZoneTheFileIsReadWith(String rule) {
+        String unreadable = vTimeZone("Custom", "+0300").replace("END:STANDARD", rule + "\nEND:STANDARD");
+        byte[] ics = calendar(unreadable + vTimeZone("Custom", "+0500") + """
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART;TZID=Custom:20260601T100000
+            END:VEVENT
+            """);
+
+        String importedIcs = new String(EventToImport.parse(ics).getFirst().ics(), StandardCharsets.UTF_8);
+
+        assertThat(startOf(importedIcs)).isEqualTo(startOf(new String(ics, StandardCharsets.UTF_8)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", " ", "Custom"})
+    void parseShouldSupportSeveralUnusableDefinitionsOfATimeZone(String tzid) {
+        String unusable = vTimeZone(tzid, "+0300").replace("END:STANDARD", "RRULE:FREQ=DAILY\nEND:STANDARD");
+        byte[] ics = calendar(unusable + unusable + """
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART:20260601T100000Z
+            END:VEVENT
+            """);
+
+        assertThat(startOf(new String(EventToImport.parse(ics).getFirst().ics(), StandardCharsets.UTF_8)))
+            .isEqualTo(Instant.parse("2026-06-01T10:00:00Z"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Custom\\, Zone", "custom, ZONE", "Custom, Zone"})
+    void importedIcsShouldHoldATimeZoneWhoseIdIsSpelledDifferently(String reference) {
+        byte[] ics = calendar(vTimeZone("Other", "+0100") + vTimeZone("Custom\\, Zone", "+0300") + """
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART;TZID="%s":20260601T100000
+            END:VEVENT
+            """.formatted(reference));
+
+        assertThat(tzIdsOf(ics)).isEqualTo(Map.of("event-1", List.of("Custom, Zone")));
+    }
+
+    @Test
+    void importedIcsShouldKeepTheOtherComponentsOfTheFile() {
+        byte[] ics = calendar(vTimeZone("Unused", "+0100") + vTimeZone("Todo", "+0100") + """
+            BEGIN:VEVENT
+            UID:event-1
+            DTSTART:20260601T100000Z
+            END:VEVENT
+            BEGIN:VTODO
+            UID:todo-1
+            DTSTART;TZID=Todo:20260601T100000
+            END:VTODO
+            """);
+
+        Calendar imported = CalendarUtil.parseIcs(EventToImport.parse(ics).getFirst().ics());
+
+        assertThat(imported.getComponents().stream().map(Component::getName)).containsExactly("VTIMEZONE", "VTODO", "VEVENT");
+        assertThat(imported.getComponents(Component.VTIMEZONE).stream().map(timeZone -> timeZone.getRequiredProperty(Property.TZID).getValue()))
+            .containsExactly("Todo");
+    }
+
+    private static byte[] calendar(String content) {
+        return ("BEGIN:VCALENDAR\nVERSION:2.0\n" + content + "END:VCALENDAR\n").replace("\n", "\r\n").getBytes(StandardCharsets.UTF_8);
+    }
+
+    private static String vTimeZone(String tzid, String offset) {
+        return """
+            BEGIN:VTIMEZONE
+            TZID:%s
+            BEGIN:STANDARD
+            DTSTART:19700101T000000
+            TZOFFSETFROM:%s
+            TZOFFSETTO:%s
+            END:STANDARD
+            END:VTIMEZONE
+            """.formatted(tzid, offset, offset);
+    }
+
+    private static Map<String, List<String>> tzIdsOf(byte[] ics) {
+        return EventToImport.parse(ics).stream()
+            .collect(Collectors.toMap(EventToImport::uid, event -> CalendarUtil.parseIcs(event.ics()).getComponents(Component.VTIMEZONE).stream()
+                .map(timeZone -> timeZone.getRequiredProperty(Property.TZID).getValue())
+                .toList()));
+    }
+
+    private static Instant startOf(String ics) {
+        return EventParseUtils.getStartTime(EventParseUtils.getFirstEvent(CalendarUtil.parseIcs(ics))).toInstant();
     }
 }

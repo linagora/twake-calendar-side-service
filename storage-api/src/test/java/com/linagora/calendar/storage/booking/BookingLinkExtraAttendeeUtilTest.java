@@ -22,6 +22,7 @@ import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.IntStream;
@@ -79,6 +80,15 @@ class BookingLinkExtraAttendeeUtilTest {
     void parseShouldDeduplicateParticipants() {
         assertThat(BookingLinkExtraAttendeeUtil.parse(json("""
             {"and": [{"participant": "659387b9d486dc0046aeffb1"}, {"participant": "659387b9d486dc0046aeffb1"}]}""")))
+            .isEqualTo(ExtraAttendees.of(ATTENDEE_1));
+    }
+
+    @Test
+    void parseShouldOnlyCountDistinctParticipants() {
+        String participant = "{\"participant\": \"659387b9d486dc0046aeffb1\"}";
+        String participants = String.join(",", Collections.nCopies(BookingLinkExtraAttendeeUtil.MAX_EXTRA_ATTENDEES + 1, participant));
+
+        assertThat(BookingLinkExtraAttendeeUtil.parse(json("{\"and\": [" + participants + "]}")))
             .isEqualTo(ExtraAttendees.of(ATTENDEE_1));
     }
 

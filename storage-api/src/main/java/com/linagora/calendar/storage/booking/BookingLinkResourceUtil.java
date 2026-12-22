@@ -53,9 +53,13 @@ public class BookingLinkResourceUtil {
     }
 
     public static List<ResourceId> parse(List<String> raw) {
-        List<ResourceId> resources = raw.stream()
+        List<ResourceId> givenResources = raw.stream()
             .map(BookingLinkResourceUtil::parseResourceId)
+            .toList();
+        // Stops at the first resource over the limit: the next ones need no deduplication
+        List<ResourceId> resources = givenResources.stream()
             .distinct()
+            .limit(MAX_RESOURCES + 1)
             .toList();
         Preconditions.checkArgument(resources.size() <= MAX_RESOURCES,
             "'resources' must not contain more than %s entries", MAX_RESOURCES);

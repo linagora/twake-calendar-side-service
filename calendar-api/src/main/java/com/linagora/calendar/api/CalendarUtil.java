@@ -195,6 +195,16 @@ public class CalendarUtil {
         }
 
         /**
+         * The VTIMEZONE a TZID resolves to, empty when none was registered for it.
+         */
+        public Optional<VTimeZone> registeredDefinition(String tzId) {
+            if (!registeredTzIds.contains(tzId)) {
+                return Optional.empty();
+            }
+            return Optional.of(delegate.getTimeZone(tzId).getVTimeZone());
+        }
+
+        /**
          * ical4j throws while building the zone rules of some observances (e.g. a negative BYMONTHDAY beyond -28), which
          * would fail the whole calendar: such a zone is handled like an unknown TZID instead.
          */
@@ -417,8 +427,16 @@ public class CalendarUtil {
     }
 
     public static Calendar parseIcs(byte[] icsContent) {
+        return parseIcs(icsContent, new CustomizedTimeZoneRegistry());
+    }
+
+    /**
+     * Same as {@link #parseIcs(byte[])}, the custom time zones of the calendar being registered in the given registry, which
+     * must be a new one.
+     */
+    public static Calendar parseIcs(byte[] icsContent, CustomizedTimeZoneRegistry timeZoneRegistry) {
         AtomicReference<Calendar> calendar = new AtomicReference<>();
-        ContentHandler contentHandler = new TimeZoneCheckingContentHandler(calendar::set, new CustomizedTimeZoneRegistry(),
+        ContentHandler contentHandler = new TimeZoneCheckingContentHandler(calendar::set, timeZoneRegistry,
             new ContentHandlerContext()
                 .withSuppressInvalidProperties(true)
                 .withPropertyFactorySupplier(CalendarUtil::propertyFactories)

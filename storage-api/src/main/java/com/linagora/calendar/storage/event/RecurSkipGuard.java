@@ -59,6 +59,7 @@ final class RecurSkipGuard {
      */
     @VisibleForTesting
     static final long MAX_EXPANDED_CANDIDATES = Long.getLong("tcalendar.recur.max.expanded.candidates", 1_000_000L);
+    private static final long MAX_EMPTY_PERIODS = 1_000;
     /**
      * A week-based year, plus the week it may start or end with across a calendar year.
      */
@@ -103,6 +104,17 @@ final class RecurSkipGuard {
     }
 
     /**
+     * Past the end of an expanded period, ical4j may walk up to {@link #MAX_EMPTY_PERIODS} periods without candidate to
+     * find the next occurrence of a rule: tells whether they stay below {@link #MAX_EXPANDED_CANDIDATES}. A rule whose
+     * candidates leave their period is refused: its next occurrence tells nothing of the following ones.
+     */
+    static boolean canWalkPastExpandedPeriod(Recur<?> recur) {
+        return !mapsCandidatesBeyondItsPeriod(recur)
+            && !expandsDaysToTheirMonth(recur)
+            && (!mayLeavePeriodsEmpty(recur) || candidatesPerPeriod(recur) <= MAX_EXPANDED_CANDIDATES / MAX_EMPTY_PERIODS);
+    }
+
+    /**
      * BYWEEKNO moves every candidate to its week of the year. ical4j only stops walking once a candidate passes the end
      * of the walk, so below YEARLY, where those candidates fall back before the walk, it may walk every period up to the
      * end of the next week-based year whatever end it was given: such a walk is counted up to
@@ -112,6 +124,13 @@ final class RecurSkipGuard {
     @VisibleForTesting
     static boolean mapsCandidatesBeyondItsPeriod(Recur<?> recur) {
         return !recur.getWeekNoList().isEmpty() && recur.getFrequency() != Frequency.YEARLY;
+    }
+
+    /**
+     * With a BYMONTH, ical4j expands the BYDAY of a rule below DAILY to all the matching days of the month.
+     */
+    private static boolean expandsDaysToTheirMonth(Recur<?> recur) {
+        return FINER_THAN_DAILY.contains(recur.getFrequency()) && !recur.getDayList().isEmpty() && !recur.getMonthList().isEmpty();
     }
 
     private static boolean mapsCandidatesBack(Recur<?> recur) {

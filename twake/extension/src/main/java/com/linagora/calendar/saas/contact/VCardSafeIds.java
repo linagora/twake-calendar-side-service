@@ -69,7 +69,7 @@ final class VCardSafeIds {
         return idMap.properties().stream()
             .map(Map.Entry::getKey)
             .filter(VCardSafeIds::isSafe)
-            .collect(Collectors.toUnmodifiableSet());
+            .collect(Collectors.toSet());
     }
 
     private static boolean isSafe(String id) {

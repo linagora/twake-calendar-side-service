@@ -71,11 +71,14 @@ public class ConfigurationRoute extends CalendarRoute {
     }
 
     private final ConfigurationResolver configurationResolver;
+    private final UserSettingsConfiguration configuration;
 
     @Inject
-    public ConfigurationRoute(Authenticator authenticator, MetricFactory metricFactory, ConfigurationResolver configurationResolver) {
+    public ConfigurationRoute(Authenticator authenticator, MetricFactory metricFactory, ConfigurationResolver configurationResolver,
+                              UserSettingsConfiguration configuration) {
         super(authenticator, metricFactory);
         this.configurationResolver = configurationResolver;
+        this.configuration = configuration;
     }
 
     @Override
@@ -95,6 +98,7 @@ public class ConfigurationRoute extends CalendarRoute {
                 .map(Throwing.function(node -> OBJECT_MAPPER.treeToValue(node, RequestDTO.class)))
                 .flatMap(RequestDTO::asConfigurationKeys)
                 .collect(ImmutableSet.toImmutableSet()))
+            .doOnNext(keys -> configuration.checkRequestedCount(keys.size()))
             .flatMap(keys -> configurationResolver.resolve(keys, session))
             .map(ConfigurationDocument::asJson)
             .map(Throwing.function(OBJECT_MAPPER::writeValueAsString))

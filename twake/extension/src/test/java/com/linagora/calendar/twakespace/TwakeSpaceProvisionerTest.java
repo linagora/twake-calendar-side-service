@@ -22,6 +22,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import org.apache.james.core.Username;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -57,5 +58,21 @@ class TwakeSpaceProvisionerTest {
         TwakeSpace space = TwakeSpaceProvisioner.change(type, event);
 
         assertThat(space.members().get(ALICE).role()).contains("editor");
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = SpaceEventType.class, names = {"CREATED", "MEMBER_ADDED", "MEMBER_ROLE_CHANGED"})
+    void theLastEntryOfAMemberShouldWin(SpaceEventType type) {
+        SpaceEvent event = new SpaceEvent(new OrganizationId("org"), "space.tld", new SpaceId("space-1"), "Space",
+            List.of(new SpaceEvent.Member("bob@space.tld", "admin"),
+                new SpaceEvent.Member("alice@space.tld", "viewer"),
+                new SpaceEvent.Member("ALICE@SPACE.tld", "editor")), TIMESTAMP);
+
+        TwakeSpace space = TwakeSpaceProvisioner.change(type, event);
+
+        assertThat(space.members())
+            .isEqualTo(Map.of(
+                Username.of("bob@space.tld"), TwakeSpace.Membership.role("admin", TIMESTAMP),
+                ALICE, TwakeSpace.Membership.role("editor", TIMESTAMP)));
     }
 }

@@ -122,7 +122,7 @@ public class ScheduledReconnectionHandler implements Startable {
                     .requestInterceptor(new BasicAuthRequestInterceptor(
                         credentials.getUser(), new String(credentials.getPassword())))
                     .logger(new Slf4jLogger(RabbitMQManagementAPI.class))
-                    .logLevel(feign.Logger.Level.FULL)
+                    .logLevel(feign.Logger.Level.BASIC)
                     .encoder(new JacksonEncoder())
                     .decoder(new JacksonDecoder())
                     .retryer(new Retryer.Default())

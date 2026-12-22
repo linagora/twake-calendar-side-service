@@ -22,6 +22,7 @@ import static java.time.format.DateTimeFormatter.ISO_INSTANT;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Collection;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
@@ -81,12 +82,22 @@ public class CalendarSearchRoute extends CalendarRoute {
             this.bookingLink = bookingLink;
         }
 
-        public record CalendarRef(String userId, String calendarId) {
+        public record CalendarRef(String userId, String calendarId) implements Comparable<CalendarRef> {
+            // Consistent with equals
+            private static final Comparator<CalendarRef> ORDER = Comparator
+                .comparing(CalendarRef::userId, Comparator.nullsFirst(Comparator.naturalOrder()))
+                .thenComparing(CalendarRef::calendarId, Comparator.nullsFirst(Comparator.naturalOrder()));
+
             @JsonCreator
             public CalendarRef(@JsonProperty("userId") String userId,
                                @JsonProperty("calendarId") String calendarId) {
                 this.userId = userId;
                 this.calendarId = calendarId;
+            }
+
+            @Override
+            public int compareTo(CalendarRef other) {
+                return ORDER.compare(this, other);
             }
         }
     }
@@ -245,17 +256,20 @@ public class CalendarSearchRoute extends CalendarRoute {
     private final CalendarSearchService searchService;
     private final OpenPaaSUserDAO openPaaSUserDAO;
     private final CalendarSearchSourceResolver calendarSearchSourceResolver;
+    private final CalendarSearchConfiguration configuration;
 
     @Inject
     public CalendarSearchRoute(Authenticator authenticator,
                                MetricFactory metricFactory,
                                CalendarSearchService searchService,
                                OpenPaaSUserDAO openPaaSUserDAO,
-                               CalendarSearchSourceResolver calendarSearchSourceResolver) {
+                               CalendarSearchSourceResolver calendarSearchSourceResolver,
+                               CalendarSearchConfiguration configuration) {
         super(authenticator, metricFactory);
         this.searchService = searchService;
         this.openPaaSUserDAO = openPaaSUserDAO;
         this.calendarSearchSourceResolver = calendarSearchSourceResolver;
+        this.configuration = configuration;
     }
 
     @Override
@@ -276,6 +290,7 @@ public class CalendarSearchRoute extends CalendarRoute {
             .switchIfEmpty(Mono.error(() -> new IllegalArgumentException(MISSING_BODY_MESSAGE)))
             .flatMap(searchRequest -> {
                 List<CalendarURL> requestedCalendars = extractCalendarUrls(searchRequest);
+                checkCalendarCount(requestedCalendars);
 
                 return resolveSearchSourceCalendars(session, requestedCalendars)
                     .map(searchSources -> toEventSearchQuery(searchRequest, searchSources, limit, offset))
@@ -287,6 +302,12 @@ public class CalendarSearchRoute extends CalendarRoute {
                         .sendString(Mono.just(responseBody))
                         .then());
             });
+    }
+
+    private void checkCalendarCount(List<CalendarURL> requestedCalendars) {
+        if (!configuration.accepts(requestedCalendars.size())) {
+            throw new IllegalArgumentException("Must not request more than " + configuration.maxCalendars() + " calendars");
+        }
     }
 
     private Mono<SearchRequest> parseSearchRequest(String payload) {
@@ -420,6 +441,7 @@ public class CalendarSearchRoute extends CalendarRoute {
     private List<CalendarURL> extractCalendarUrls(SearchRequest searchRequest) {
         return Optional.ofNullable(searchRequest.calendars)
             .map(calendars -> calendars.stream()
+                .distinct()
                 .map(calendarRef -> {
                     if (StringUtils.isBlank(calendarRef.userId)) {
                         throw new IllegalArgumentException("userId field is missing");

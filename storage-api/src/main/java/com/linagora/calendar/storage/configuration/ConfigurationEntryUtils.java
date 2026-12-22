@@ -18,8 +18,10 @@
 
 package com.linagora.calendar.storage.configuration;
 
+import java.util.Collections;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collector;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -46,7 +48,15 @@ public class ConfigurationEntryUtils {
                 (oldVal, newVal) -> newVal))
             .values()
             .stream()
-            .collect(Collectors.toUnmodifiableSet());
+            .collect(toEntrySet());
+    }
+
+    /**
+     * An unmodifiable view of a {@link java.util.HashSet}, which makes use of the order of the entries, unlike the sets of
+     * {@link Collectors#toUnmodifiableSet()}.
+     */
+    public static Collector<ConfigurationEntry, ?, Set<ConfigurationEntry>> toEntrySet() {
+        return Collectors.collectingAndThen(Collectors.toSet(), Collections::unmodifiableSet);
     }
 
 }

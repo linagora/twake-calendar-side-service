@@ -462,6 +462,42 @@ public class AlarmInstantFactoryTest {
     }
 
     @Test
+    void shouldFilterTheRecipientsOfEachEmailAlarm() {
+        Calendar calendar = CalendarUtil.parseIcs("""
+            BEGIN:VCALENDAR
+            VERSION:2.0
+            BEGIN:VEVENT
+            UID:several-email-alarms
+            DTSTART:20250829T100000Z
+            ATTENDEE;PARTSTAT=ACCEPTED:mailto:bob@example.com
+            ATTENDEE;PARTSTAT=ACCEPTED:mailto:Alice@example.com
+            BEGIN:VALARM
+            ACTION:EMAIL
+            ATTENDEE:mailto:alice@example.com
+            TRIGGER:-PT30M
+            END:VALARM
+            BEGIN:VALARM
+            ACTION:EMAIL
+            ATTENDEE:mailto:zoe@example.com
+            ATTENDEE:mailto:alice@example.com
+            ATTENDEE:mailto:BOB@example.com
+            ATTENDEE:mailto:bob@example.com
+            ATTENDEE:mailto:zoe@example.com
+            TRIGGER:-PT20M
+            END:VALARM
+            END:VEVENT
+            END:VCALENDAR
+            """);
+
+        assertThat(testee(Instant.parse("2025-07-28T00:00:00Z")).computeNextAlarmInstant(calendar, Username.of("bob@example.com")))
+            .get()
+            .satisfies(alarmInstant -> {
+                assertThat(alarmInstant.alarmTime()).isEqualTo(Instant.parse("2025-08-29T09:40:00Z"));
+                assertThat(alarmInstant.recipients()).isEqualTo(List.of(asMailAddress("zoe@example.com"), asMailAddress("bob@example.com")));
+            });
+    }
+
+    @Test
     void shouldNotComputeAlarmWhenEmailAlarmTargetsOnlyOtherEventAttendee() {
         String ics = """
             BEGIN:VCALENDAR
@@ -3223,6 +3259,31 @@ public class AlarmInstantFactoryTest {
 
             assertThat(nextAlarm(calendar).map(AlarmInstant::alarmTime))
                 .contains(Instant.parse("2026-10-29T09:00:00Z"));
+        }
+
+        @Test
+        void eachExcludedDateShouldBeSkippedWhateverThePropertyHoldingIt() {
+            Calendar calendar = CalendarUtil.parseIcs("""
+                BEGIN:VCALENDAR
+                VERSION:2.0
+                BEGIN:VEVENT
+                UID:long-running-series
+                DTSTART;VALUE=DATE:20000101
+                RRULE:FREQ=DAILY;COUNT=20000
+                EXDATE;VALUE=DATE:20261029,20261030
+                EXDATE;VALUE=DATE:20261030
+                EXDATE;VALUE=DATE:20261031
+                ATTENDEE;CN=Bob;PARTSTAT=ACCEPTED:mailto:bob@example.com
+                BEGIN:VALARM
+                TRIGGER:-PT15H
+                ACTION:DISPLAY
+                END:VALARM
+                END:VEVENT
+                END:VCALENDAR
+                """);
+
+            assertThat(nextAlarm(calendar).map(AlarmInstant::alarmTime))
+                .contains(Instant.parse("2026-10-31T09:00:00Z"));
         }
     }
 

@@ -598,6 +598,41 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the catch-all of `CalendarUserRoutes.updateUser` turned the ObjectId error into a `500 ServerError`, while `HEAD /registeredUsers?id=` already answered 400.
 - Scope: calendar-webadmin `CalendarUserRoutes`, `DomainRegisteredUsersRoutes`; storage-mongodb `MongoDBOpenPaaSUserDAO`.
 
+## 2026-12-19, [Tech] Imported events only hold the time zones they refer to
+
+- Decision: each calendar object split out of an imported ICS file holds the VTIMEZONEs its VEVENTs refer to (`TZID` parameter of any property, of the event, of its overrides and of their alarms, or `TZID` property), along with those the parts of the file copied to each object refer to (its properties, `X-WR-TIMEZONE` included, and its components other than VEVENT). A TZID spelled differently (case, quotes, backslashes) still finds its VTIMEZONE. They keep the order of the file. Of several VTIMEZONEs sharing a TZID, only the one the file is read with is kept, the first one when none can be used.
+- Decided by: agent, to be confirmed by chibenwa
+- Why: every VTIMEZONE of the file was copied to each of its events, while RFC 5545 only requires the ones an event refers to, once each.
+- Scope: calendar-api `CalendarUtil`, calendar-dav `EventToImport`, `ImportedCalendar`. The calendars emitted by the notifications are unchanged.
+
+## 2026-12-19, [Functional] A contact search requests at most 256 address books
+
+- Decision: `POST /contacts/api/contacts/search` answers 400 when `addressBooks` holds more than `contact.search.max.address.books` distinct entries (default 256, `-1` for no limit). A repeated address book is searched, and counted, once.
+- Decided by: chibenwa, 2026-12-19 session; `-1` to disable the limit chosen by agent, to be confirmed by chibenwa
+- Why: each address book requested is a DAV request, and nothing bounded their count.
+- Scope: calendar-rest-api `ContactSearchRoute`, `ContactSearchConfiguration`. twake-contacts-frontend requests every address book of the user in a single search.
+
+## 2026-12-19, [Functional] An event search requests at most 256 calendars, as configured
+
+- Decision: `POST /calendar/api/events/search` answers 400 when `calendars` holds more than `calendar.search.max.calendars` distinct entries (default 256, `-1` for no limit). A repeated calendar counts once. The request is refused before any DAV, MongoDB or OpenSearch call; the search services no longer hold a limit of their own.
+- Decided by: chibenwa, 2026-12-19 session
+- Why: the limit of 256 was hard-coded in the search services, and checked once the calendars were resolved.
+- Scope: calendar-rest-api `CalendarSearchRoute`, `CalendarSearchConfiguration`; storage-api `MemoryCalendarSearchService`; storage-opensearch `OpensearchCalendarSearchService`.
+
+## 2026-12-19, [Functional] A user stores at most 500 settings
+
+- Decision: `PATCH` and `PUT /api/configurations` answer 400 and store nothing when the user would end up with more than `user.settings.max.count` settings (default 500, `-1` for no limit), unless their count does not grow. `POST /api/configurations` answers 400 when it looks up more distinct keys. The settings written by the service itself (Twake Workplace settings) are not limited.
+- Decided by: chibenwa, 2026-12-19 session
+- Why: the count of stored settings was not bounded and grew with each `PATCH`, while the known settings are about ten.
+- Scope: calendar-rest-api `UserConfigurationPatchRoute`, `UserConfigurationsRoute`, `ConfigurationRoute`, `UserSettingsConfiguration`.
+
+## 2026-12-19, [Functional] A websocket connection registers to at most 512 calendars and address books
+
+- Decision: a websocket message holding more than `websocket.max.subscriptions` entries (default 512, `-1` for no limit), `register` and `unregister` together, is answered with an error and changes nothing. So is a message that would leave the connection registered to more calendars and address books. The messages of a connection are handled one after the other, and the DAV server receives a bounded count of concurrent calls for each.
+- Decided by: chibenwa, 2026-12-19 session
+- Why: each registered entry calls the DAV server. 512 is 256 calendars and 256 address books.
+- Scope: calendar-rest-api `WebsocketRoute`, `WebsocketSubscriptionConfiguration`.
+
 ## 2026-12-18, [Architecture] Sabre publishes its messages through a dedicated side service API
 
 - Decision: a new `amqp-publish-rest-api` module serves `POST /publish` on its own port (`amqp.publish.api.port`, disabled when unset), authenticated by Bearer secrets (`amqp.publish.api.secrets`, mandatory with the port), checked before routing, as the Common Contacts API (ADR-0002). The body is newline delimited JSON, one message per line: `{"exchange": ..., "routingKey": ..., "body": {...}}`, the exchange being one of the exchanges Sabre publishes to (`AmqpPublishApiConfiguration.SABRE_EXCHANGES`, replaced by `amqp.publish.api.exchanges` when set), the routing key empty by default, the body published as the bytes it has in the line, without properties. Sabre gathers the messages of a request and sends them in one call at its end; the side service publishes each line as soon as it reads it, in order, on one channel of `ReactorRabbitMQChannelPool`, off the event loop (`boundedElastic`, 32 messages read ahead at most), and answers `202` once the whole body is received, without waiting for the publish: best effort, as Sabre's direct AMQP publish, without the 10 second retry of reactor-rabbitmq's default exception handler (a failure before the end of the body answers `500`). Unreadable lines and lines naming another exchange are skipped and named in a `400`, the others being published. Sabre uses the API when `SIDE_SERVICE_PUBLISH_URL` and `SIDE_SERVICE_PUBLISH_SECRET` are set, and keeps its direct AMQP publish otherwise.

@@ -18,7 +18,17 @@
 
 package com.linagora.calendar.storage.configuration;
 
-public record EntryIdentifier(ModuleName moduleName, ConfigurationKey configurationKey) {
+import java.util.Comparator;
+
+public record EntryIdentifier(ModuleName moduleName, ConfigurationKey configurationKey) implements Comparable<EntryIdentifier> {
+    private static final Comparator<EntryIdentifier> ORDER = Comparator
+        .comparing((EntryIdentifier identifier) -> identifier.moduleName().name(), Comparator.nullsFirst(Comparator.naturalOrder()))
+        .thenComparing(identifier -> identifier.configurationKey().value(), Comparator.nullsFirst(Comparator.naturalOrder()));
 
     public static final EntryIdentifier LANGUAGE_IDENTIFIER = new EntryIdentifier(new ModuleName("core"), new ConfigurationKey("language"));
+
+    @Override
+    public int compareTo(EntryIdentifier other) {
+        return ORDER.compare(this, other);
+    }
 }

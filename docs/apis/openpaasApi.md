@@ -306,7 +306,8 @@ POST /api/configurations
 [{"name":"core","keys":["davserver"]}]
 ```
 
-Allows looking up for configuration keys.
+Allows looking up for configuration keys. At most 500 distinct ones by default (`user.settings.max.count` in the
+[configuration](../configuration/configuration.md)), beyond which the request is refused with a `400`.
 
 ```
    [
@@ -376,7 +377,9 @@ PUT /api/configurations?scope=user
 
 Allows to update configuration of a user.
 
-This sets the whole configuration object.
+This sets the whole configuration object. At most 500 settings can be stored by default (`user.settings.max.count` in the
+[configuration](../configuration/configuration.md)): beyond, the request is refused with a `400` and nothing is stored,
+unless the user already stores as many settings.
 
 Status code: 201
 
@@ -399,6 +402,9 @@ PATCH /api/configurations?scope=user
 
 Allows to update configuration of a user. This updates only the specified modules and configuration keys, leaving others 
 untouched.
+
+The limit of `PUT /api/configurations` applies to the settings stored once updated. A user already beyond it can still
+update the settings it stores, but not add any.
 
 
 ### GET /calendar/api/calendars/{calendarHomeId}/{calendarId}/secret-link

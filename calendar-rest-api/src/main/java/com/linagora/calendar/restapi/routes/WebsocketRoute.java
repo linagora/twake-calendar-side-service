@@ -21,6 +21,7 @@ package com.linagora.calendar.restapi.routes;
 import static com.linagora.calendar.dav.CardDavClient.LIMIT_PARAM;
 import static com.linagora.calendar.storage.AddressBookURL.ADDRESS_BOOK_URL_PATH_PREFIX;
 import static com.linagora.calendar.storage.CalendarURL.CALENDAR_URL_PATH_PREFIX;
+import static org.apache.james.util.ReactorUtils.DEFAULT_CONCURRENCY;
 
 import java.io.FileNotFoundException;
 import java.io.IOException;
@@ -33,7 +34,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 import jakarta.inject.Inject;
 
@@ -65,6 +65,7 @@ import com.fasterxml.jackson.databind.SerializerProvider;
 import com.fasterxml.jackson.databind.annotation.JsonSerialize;
 import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Preconditions;
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Streams;
 import com.linagora.calendar.dav.AddressBookNotFoundException;
@@ -107,11 +108,14 @@ public class WebsocketRoute extends CalendarRoute {
         String ERROR_INVALID_REQUEST = "Invalid Request";
         String ERROR_UNSUPPORTED_SUBSCRIPTION_RESOURCE_PREFIX = "Unsupported subscription resource: ";
         String ERROR_DUPLICATED_ENTRIES = "register and unregister cannot contain duplicated entries";
+        String ERROR_TOO_MANY_ENTRIES = "register and unregister cannot contain more than %d entries";
+        String ERROR_TOO_MANY_SUBSCRIPTIONS = "A connection cannot be registered to more than %d calendars and address books";
         String ERROR_UNSUPPORTED_SUBSCRIPTION_KEY_TYPE = "Unsupported subscription key type";
         String ERROR_SERIALIZE_RESPONSE = "Failed to serialize response";
     }
 
     private final Duration websocketPingInterval;
+    private final WebsocketSubscriptionConfiguration subscriptionConfiguration;
     private final EventBus eventBus;
     private final CalDavClient calDavClient;
     private final CardDavClient cardDavClient;
@@ -137,6 +141,7 @@ public class WebsocketRoute extends CalendarRoute {
                 return duration;
             })
             .orElse(WEBSOCKET_PING_INTERVAL_DEFAULT);
+        this.subscriptionConfiguration = WebsocketSubscriptionConfiguration.parse(configuration);
     }
 
     @Override
@@ -154,7 +159,10 @@ public class WebsocketRoute extends CalendarRoute {
             Flux<WebSocketFrame> inboundFlux = in.aggregateFrames()
                 .receiveFrames()
                 .filter(frame -> frame instanceof TextWebSocketFrame)
-                .flatMap(message -> handleClientMessage(((TextWebSocketFrame) message).text(), context)
+                // Read here, as a frame is released once emitted
+                .map(frame -> ((TextWebSocketFrame) frame).text())
+                // One message at a time, so that a message sees the subscriptions of the previous ones
+                .concatMap(message -> handleClientMessage(message, context)
                     .map(TextWebSocketFrame::new));
 
             Flux<WebSocketFrame> outboundFlux = outboundSink.asFlux().map(Throwing.function(WebsocketMessage::asWebSocketFrame));
@@ -185,10 +193,21 @@ public class WebsocketRoute extends CalendarRoute {
                 handleAlarmDisplayNotificationRequest(enableRequest, context);
             case ClientSubscribeRequest subscribeRequest -> {
                 subscribeRequest.validate();
+                checkSubscriptionCount(subscribeRequest, context);
                 yield handleSubscribeRequest(subscribeRequest, context)
                     .map(ClientSubscribeResult::serialize);
             }
         };
+    }
+
+    private void checkSubscriptionCount(ClientSubscribeRequest subscribeRequest, ClientContext context) {
+        if (!subscriptionConfiguration.accepts(subscribeRequest.register().size() + subscribeRequest.unregister().size())) {
+            throw new CalendarSubscribeException(ResponseMessage.ERROR_TOO_MANY_ENTRIES.formatted(subscriptionConfiguration.maxSubscriptions()));
+        }
+        if (!subscribeRequest.register().isEmpty()
+            && !subscriptionConfiguration.accepts(context.subscriptionCountAfter(subscribeRequest))) {
+            throw new CalendarSubscribeException(ResponseMessage.ERROR_TOO_MANY_SUBSCRIPTIONS.formatted(subscriptionConfiguration.maxSubscriptions()));
+        }
     }
 
     private ClientRequest deserializeClientRequest(String message) throws JsonProcessingException {
@@ -222,27 +241,29 @@ public class WebsocketRoute extends CalendarRoute {
 
     private Mono<ClientSubscribeResult> handleSubscribeRequest(ClientSubscribeRequest subscribeRequest,
                                                                ClientContext context) {
-        Mono<ClientSubscribeResult> registrationResult = Flux.fromIterable(subscribeRequest.register())
+        Mono<List<ClientSubscribeResult>> registrationResults = Flux.fromIterable(subscribeRequest.register())
             .flatMap(subscriptionKey -> registerSubscription(subscriptionKey, context)
                 .thenReturn(ClientSubscribeResult.registered(subscriptionKey))
                 .onErrorResume(error -> {
                     LOGGER.error("Error registering {}", subscriptionKey.asString(), error);
                     return Mono.just(ClientSubscribeResult.notRegistered(subscriptionKey, error));
-                }))
-            .reduce(ClientSubscribeResult::merge)
-            .defaultIfEmpty(ClientSubscribeResult.empty());
+                }), DEFAULT_CONCURRENCY)
+            .collectList();
 
-        Mono<ClientSubscribeResult> unregistrationResult = Flux.fromIterable(subscribeRequest.unregister())
+        Mono<List<ClientSubscribeResult>> unregistrationResults = Flux.fromIterable(subscribeRequest.unregister())
             .flatMap(subscriptionKey -> context.unregister(subscriptionKey)
                 .thenReturn(ClientSubscribeResult.unregistered(subscriptionKey))
                 .onErrorResume(error -> {
                     LOGGER.error("Error unRegistering {}", subscriptionKey.asString(), error);
                     return Mono.just(ClientSubscribeResult.notUnregistered(subscriptionKey, error));
-                }))
-            .reduce(ClientSubscribeResult::merge)
-            .defaultIfEmpty(ClientSubscribeResult.empty());
+                }), DEFAULT_CONCURRENCY)
+            .collectList();
 
-        return Mono.zip(registrationResult, unregistrationResult, ClientSubscribeResult::merge);
+        return Mono.zip(registrationResults, unregistrationResults,
+            (registrations, unregistrations) -> ClientSubscribeResult.merge(ImmutableList.<ClientSubscribeResult>builder()
+                .addAll(registrations)
+                .addAll(unregistrations)
+                .build()));
     }
 
     private Mono<Registration> registerSubscription(SubscriptionKey subscriptionKey,
@@ -393,6 +414,18 @@ public class WebsocketRoute extends CalendarRoute {
         static ClientContext create(Sinks.Many<WebsocketMessage> outbound,
                                    MailboxSession session) {
             return new ClientContext(outbound, new ConcurrentHashMap<>(), session);
+        }
+
+        /**
+         * Count of calendars and address books the client is registered to once the request is handled, the subscriptions
+         * made by the server and the alarms left aside.
+         */
+        int subscriptionCountAfter(ClientSubscribeRequest request) {
+            long kept = subscriptionMap.keySet().stream()
+                .filter(key -> key instanceof CalendarSubscriptionKey || key instanceof AddressBookSubscriptionKey)
+                .filter(key -> !request.register().contains(key) && !request.unregister().contains(key))
+                .count();
+            return Math.toIntExact(kept + request.register().size());
         }
 
         Mono<Void> unregister(SubscriptionKey subscriptionKey) {
@@ -554,22 +587,14 @@ public class WebsocketRoute extends CalendarRoute {
             return new ClientSubscribeResult(List.of(), List.of(), Map.of(), Map.of(subscriptionKey, message));
         }
 
-        static ClientSubscribeResult empty() {
-            return new ClientSubscribeResult(List.of(), List.of(), Map.of(), Map.of());
-        }
-
-        ClientSubscribeResult merge(ClientSubscribeResult other) {
+        static ClientSubscribeResult merge(List<ClientSubscribeResult> results) {
             return new ClientSubscribeResult(
-                Stream.concat(this.registered.stream(), other.registered.stream()).toList(),
-                Stream.concat(this.unregistered.stream(), other.unregistered.stream()).toList(),
-                ImmutableMap.<SubscriptionKey, String>builder()
-                    .putAll(this.notRegistered)
-                    .putAll(other.notRegistered)
-                    .build(),
-                ImmutableMap.<SubscriptionKey, String>builder()
-                    .putAll(this.notUnregistered)
-                    .putAll(other.notUnregistered)
-                    .build());
+                results.stream().flatMap(result -> result.registered.stream()).toList(),
+                results.stream().flatMap(result -> result.unregistered.stream()).toList(),
+                results.stream().flatMap(result -> result.notRegistered.entrySet().stream())
+                    .collect(ImmutableMap.toImmutableMap(Map.Entry::getKey, Map.Entry::getValue)),
+                results.stream().flatMap(result -> result.notUnregistered.entrySet().stream())
+                    .collect(ImmutableMap.toImmutableMap(Map.Entry::getKey, Map.Entry::getValue)));
         }
 
         public String serialize() {

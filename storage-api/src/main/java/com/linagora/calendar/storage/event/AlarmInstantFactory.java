@@ -38,6 +38,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -53,6 +54,7 @@ import org.slf4j.LoggerFactory;
 import com.github.fge.lambdas.Throwing;
 import com.google.common.base.Preconditions;
 import com.google.common.base.Suppliers;
+import com.linagora.calendar.storage.AddressComparators;
 
 import net.fortuna.ical4j.model.Calendar;
 import net.fortuna.ical4j.model.Component;
@@ -220,33 +222,38 @@ public interface AlarmInstantFactory {
         }
 
         private List<AlarmTemplate> alarmTemplates(VEvent event, MailAddress userMailAddress) {
+            Supplier<Set<MailAddress>> otherAttendees = Suppliers.memoize(() -> otherAttendees(event, userMailAddress));
+
             return event.getAlarms().stream()
                 .map(vAlarm -> extractTriggerDurationIfValid(vAlarm)
                     .map(triggerDuration -> new AlarmTemplate(triggerDuration,
                         extractAction(vAlarm).orElse(AlarmAction.DISPLAY),
                         extractRecipients(vAlarm))))
                 .flatMap(Optional::stream)
-                .map(alarmTemplate -> filterRecipientsForUser(event, alarmTemplate, userMailAddress))
+                .map(alarmTemplate -> filterRecipientsForUser(alarmTemplate, otherAttendees))
                 .flatMap(Optional::stream)
                 .toList();
         }
 
-        private Optional<AlarmTemplate> filterRecipientsForUser(VEvent event, AlarmTemplate alarmTemplate, MailAddress userMailAddress) {
+        private Optional<AlarmTemplate> filterRecipientsForUser(AlarmTemplate alarmTemplate, Supplier<Set<MailAddress>> otherAttendees) {
             if (alarmTemplate.recipients().isEmpty()) {
                 return Optional.of(alarmTemplate);
             }
 
-            Set<MailAddress> otherEventAttendeeMailAddresses = EventParseUtils.getAttendees(event).stream()
-                .map(EventFields.Person::email)
-                .filter(attendee -> !attendee.equals(userMailAddress))
-                .collect(Collectors.toSet());
-
+            Set<MailAddress> keptRecipients = new TreeSet<>(AddressComparators.MAIL_ADDRESS);
             return Optional.of(alarmTemplate.recipients().stream()
-                    .filter(Predicate.not(otherEventAttendeeMailAddresses::contains))
-                    .distinct()
+                    .filter(Predicate.not(otherAttendees.get()::contains))
+                    .filter(keptRecipients::add)
                     .toList())
                 .filter(Predicate.not(List::isEmpty))
                 .map(alarmTemplate::withRecipients);
+        }
+
+        private Set<MailAddress> otherAttendees(VEvent event, MailAddress userMailAddress) {
+            return EventParseUtils.getAttendees(event).stream()
+                .map(EventFields.Person::email)
+                .filter(attendee -> !attendee.equals(userMailAddress))
+                .collect(Collectors.toCollection(() -> new TreeSet<>(AddressComparators.MAIL_ADDRESS)));
         }
 
         private List<MailAddress> extractRecipients(VAlarm vAlarm) {
@@ -378,7 +385,7 @@ public interface AlarmInstantFactory {
             private final Recur<Temporal> recur;
             private final Supplier<Set<Temporal>> countedOccurrences;
             private final Temporal seed;
-            private final List<Temporal> excludedDates;
+            private final Set<Temporal> excludedDates;
             private final Instant now;
             private final Temporal periodEnd;
 
@@ -484,12 +491,12 @@ public interface AlarmInstantFactory {
                 };
             }
 
-            private static List<Temporal> extractExDates(VEvent master) {
+            private static Set<Temporal> extractExDates(VEvent master) {
                 return master.getProperties(Property.EXDATE).stream()
                     .map(ExDate.class::cast)
                     .flatMap(UpcomingOccurrences::readableDates)
                     .map(Default::normalizeTemporal)
-                    .toList();
+                    .collect(Collectors.toSet());
             }
 
             // ical4j parses date lists lazily: an unreadable EXDATE only fails here, it is ignored
