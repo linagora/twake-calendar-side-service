@@ -20,7 +20,9 @@ package com.linagora.calendar.storage.event;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.Temporal;
@@ -28,6 +30,7 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.linagora.calendar.api.CalendarUtil;
@@ -134,6 +137,24 @@ class RecurringSeriesTest {
         assertThat(series.occurrenceAt(LocalDate.of(2026, 4, 30)).getStart()).isEqualTo(LocalDate.of(2026, 4, 30));
         assertNotAnOccurrence(series, LocalDate.of(2026, 4, 2));
         assertNotAnOccurrence(series, LocalDate.of(2026, 5, 1));
+    }
+
+    /**
+     * Without its COUNT, ical4j would skip to the date: too far from the start for the int it counts the periods with, it
+     * would never get there.
+     */
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+        DTSTART:19900101T000000Z                          | RRULE:FREQ=SECONDLY;COUNT=2                                | 2030-01-01T00:00:00Z
+        DTSTART:19900101T000000Z                          | RRULE:FREQ=SECONDLY;INTERVAL=5;COUNT=2                     | 2030-01-01T00:00:00Z
+        DTSTART:00010101T000000Z                          | RRULE:FREQ=MINUTELY;COUNT=2                                | 2100-01-01T00:00:00Z
+        DTSTART:19900101T000000Z                          | RRULE:FREQ=YEARLY;COUNT=2\\nEXRULE:FREQ=SECONDLY;COUNT=2 | 2030-01-01T00:00:00Z
+        DTSTART:19900101T000000Z\\nDTEND:19600101T000000Z | RRULE:FREQ=SECONDLY;COUNT=2                                | 2030-01-01T00:00:00Z
+        """)
+    void shouldRefuseADateFarPastTheLastOccurrence(String dates, String rules, Instant recurrenceDate) {
+        RecurringSeries series = RecurringSeries.of(event((dates + "\n" + rules).replace("\\n", "\n")));
+
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> assertNotAnOccurrence(series, recurrenceDate));
     }
 
     @Test
