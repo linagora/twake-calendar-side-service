@@ -64,6 +64,7 @@ import com.linagora.calendar.storage.AddressBookURL;
 import com.linagora.calendar.storage.OpenPaaSDomain;
 import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocument;
+import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteIdentifierLimiter;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteQuery;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteService;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection.AddressBookContactCollection;
@@ -127,7 +128,7 @@ abstract class ContactIndexerConsumerContract {
         MongoDBTeamAddressBookRepository teams = new MongoDBTeamAddressBookRepository(setup.getMongoDB());
         teamAddressBookService = new TeamAddressBookService(domains, teams, cardDavClient);
         consumer = new ContactIndexerConsumer(channelPool, this.service, new ContactCollectionResolver(users, domains, teams),
-            QueueArguments.Builder::new, new RecordingMetricFactory());
+            new ContactAutocompleteIdentifierLimiter(), QueueArguments.Builder::new, new RecordingMetricFactory());
         consumer.init();
         for (ContactIndexerConsumer.Queue queue : ContactIndexerConsumer.Queue.values()) {
             channel.queuePurge(queue.queueName());

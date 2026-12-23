@@ -46,6 +46,7 @@ import com.linagora.calendar.storage.MemoryOpenPaaSUserDAO;
 import com.linagora.calendar.storage.MemoryTeamAddressBookRepository;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocument;
+import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteIdentifierLimiter;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteService;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection.AddressBookContactCollection;
 import com.linagora.calendar.storage.contactautocomplete.ContactId;
@@ -251,8 +252,8 @@ class ContactIndexerConsumerTest {
     }
 
     private ContactIndexerConsumer newConsumer(ContactAutocompleteService autocompleteService) {
-        return new ContactIndexerConsumer(channelPool, autocompleteService, resolver, QueueArguments.Builder::new,
-            new RecordingMetricFactory());
+        return new ContactIndexerConsumer(channelPool, autocompleteService, resolver,
+            new ContactAutocompleteIdentifierLimiter(), QueueArguments.Builder::new, new RecordingMetricFactory());
     }
 
     private ContactIndexingMessage message(Optional<String> cardData, Optional<String> oldCardData, Optional<Long> syncToken) {

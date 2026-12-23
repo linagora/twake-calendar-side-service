@@ -360,6 +360,22 @@ All endpoints return a webadmin task with the following additional information:
 `username` is added for the user endpoint, `domain` for the domain endpoint, and `scope` echoes the `scope` query
 parameter. Those fields are omitted when they do not apply.
 
+## Contact autocomplete
+
+Reindex Sabre contacts for all users and domains, one user, or one domain (including its users and team address books):
+
+```
+POST /contacts/autocomplete?task=reindex
+POST /users/{username}/contacts/autocomplete?task=reindex
+POST /domains/{domain}/contacts/autocomplete?task=reindex
+```
+
+Indexes owned user, domain and team address books; skips shared, delegated and subscribed mirrors and team mailboxes.
+
+Returns `201 Created` with `{"taskId":"..."}`. Track progress with `GET /tasks/{taskId}`.
+Task details include `processedContactCount`, `failedContactCount`, `failedAddressBookCount`, `failedUserCount` and
+`failedDomainCount`. Failures result in `PARTIAL` rather than `COMPLETED`.
+
 ## Calendar events
 
 ### Calendar event reindexing
