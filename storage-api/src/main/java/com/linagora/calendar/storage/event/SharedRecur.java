@@ -64,7 +64,8 @@ final class SharedRecur {
             return recur;
         }
         try {
-            return withoutCount(period.getEnd());
+            Recur<Temporal> rewritten = withoutCount(period.getEnd());
+            return canSkipToEndOf(period, rewritten) ? rewritten : recur;
         } catch (RuntimeException e) {
             // Let the expansion of the original rule report it
             countCanBeReplaced = false;
@@ -77,6 +78,14 @@ final class SharedRecur {
      */
     private boolean canSkipTo(Period<Temporal> period) {
         return !(period.getStart() instanceof LocalDate && FINER_THAN_DAILY.contains(recur.getFrequency()));
+    }
+
+    /**
+     * {@link RecurSkipGuard} was only asked about the rule with its COUNT, for which ical4j does not skip. The end of the
+     * period is checked rather than its start: ical4j never skips past it, whatever the span of the event.
+     */
+    private boolean canSkipToEndOf(Period<Temporal> period, Recur<Temporal> rewritten) {
+        return RecurSkipGuard.canExpand(rewritten, seed, period.getEnd(), period.getEnd());
     }
 
     private Recur<Temporal> withoutCount(Temporal end) {
