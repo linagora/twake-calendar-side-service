@@ -89,6 +89,30 @@ public class LdapUserDAOTest {
     }
 
     @Test
+    void findByMailShouldReadTelephoneNumberFromConfiguredAttributeOnly() throws Exception {
+        // Given the telephone number read from an attribute that only some users have
+        LdapRepositoryConfiguration configuration = LdapRepositoryConfiguration.from(ldapRepositoryConfiguration(ldapExtension.ldapContainer(), Optional.of(ADMIN)));
+        LdapUserDAO withDescription = new LdapUserDAO(configuration,
+            new LDAPConnectionFactory(configuration).getLdapConnectionPool(),
+            new LdapVCardPropertiesConfiguration(ImmutableMap.of(), "description"));
+        LdapUserDAO withAbsentAttribute = new LdapUserDAO(configuration,
+            new LDAPConnectionFactory(configuration).getLdapConnectionPool(),
+            new LdapVCardPropertiesConfiguration(ImmutableMap.of(), "pager"));
+
+        // When james-user, who has a telephoneNumber, is looked up
+        Username username = ldapUserDAO.getAllUsers().stream()
+            .filter(user -> user.uid().equals(Optional.of("james-user")))
+            .flatMap(user -> user.mail().stream())
+            .map(Username::fromMailAddress)
+            .findFirst()
+            .orElseThrow();
+
+        // Then the configured attribute is read, without falling back to telephoneNumber
+        assertThat(withDescription.findByMail(username).orElseThrow().telephoneNumber()).contains("abcdef");
+        assertThat(withAbsentAttribute.findByMail(username).orElseThrow().telephoneNumber()).isEmpty();
+    }
+
+    @Test
     void findByMailShouldReturnEmptyWhenNotFound() throws Exception {
         Optional<LdapUser> actual = ldapUserDAO.findByMail(Username.of("unknown@james.org"));
 
