@@ -36,6 +36,7 @@ import com.linagora.calendar.storage.OpenPaaSUserDAO;
 import reactor.core.publisher.Mono;
 
 public class DavContactDeletionTaskStep implements DeleteUserDataTaskStep {
+    public static final int PRIORITY = 2;
 
     public static class ContactDeletionException extends RuntimeException {
         public ContactDeletionException(AddressBookURL addressBookURL, List<URI> remainingContacts) {
@@ -64,7 +65,7 @@ public class DavContactDeletionTaskStep implements DeleteUserDataTaskStep {
 
     @Override
     public int priority() {
-        return 2;
+        return PRIORITY;
     }
 
     @Override
