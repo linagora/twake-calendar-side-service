@@ -653,3 +653,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (fix of a static analysis finding), to be confirmed by Benoit Tellier
 - Why: a failed download of a calendar by its secret link (calendar not found, DAV server failing) logged the URI with its valid token, which gives whoever reads the logs access to the calendar until the link is reset.
 - Scope: calendar-rest-api `LoggableUri`, `DownloadCalendarRoute`, `ResourceParticipationRoute`, `CalendarRestApiServer`, `LemonCookieAuthenticationStrategy`, `EventTokenAttendees`.
+
+## 2026-12-23, [Tech] The OIDC session id is not logged
+
+- Decision: the logs of the Redis OIDC token cache and of the back-channel logout route no longer hold the `sid`, nor do the errors on unreadable cache entries and `TokenInfo.asString()`.
+- Decided by: agent (fix of a static analysis finding), to be confirmed by Benoit Tellier
+- Why: the `sid` comes from a logout token whose signature is not verified (pending decision of 2026-11-22), so anyone reaching WebAdmin could write line breaks into the log; knowing the `sid` of a user is also enough to log them out. The cause of the failure, Redis, is still logged.
+- Scope: storage-api `TokenInfo`, calendar-redis `RedisOIDCTokenCache`, calendar-webadmin `CalendarChannelLogoutRoutes`.
