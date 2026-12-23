@@ -332,6 +332,7 @@ class TwakeCalendarGuiceServerTest  {
             .body("status", is("completed"))
             .body("additionalInformation.type", is("DeleteUserDataTask"))
             .body("additionalInformation.username", is("btellier@linagora.com"))
+            .body("additionalInformation.status.ContactAutocompleteDeletionTaskStep", is("SKIPPED"))
             .body("additionalInformation.status.DavCalendarDeletionTaskStep", is("SKIPPED"))
             .body("additionalInformation.status.DavContactDeletionTaskStep", is("SKIPPED"))
             .body("additionalInformation.status.DavDomainMemberDeletionTaskStep", is("SKIPPED"))

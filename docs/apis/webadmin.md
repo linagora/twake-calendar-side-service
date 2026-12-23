@@ -2526,10 +2526,12 @@ Returns a task ID for async tracking:
 
 ### Deletion steps
 
-The deletion task executes the following steps in priority order:
+The deletion task executes the following steps in priority order. Autocomplete cleanup uses
+`DavContactDeletionTaskStep.PRIORITY - 1` to run before DAV contact deletion; steps with equal priority have no guaranteed relative order.
 
 | Step Name | Priority | Description |
 |-----------|----------|-------------|
+| `ContactAutocompleteDeletionTaskStep` | 1 | Purges the user's address-book autocomplete collections before DAV books or ownership metadata are deleted |
 | `DavCalendarDeletionTaskStep` | 1 | Deletes user's calendars and calendar events |
 | `DavContactDeletionTaskStep` | 2 | Deletes user's contacts and address books |
 | `DavDomainMemberDeletionTaskStep` | 3 | Deletes user's cards from the domain member address book of their domain |
@@ -2549,7 +2551,7 @@ To skip certain deletion steps, use the `fromStep` parameter:
 POST /users/james@linagora.com?action=deleteData&fromStep=CalendarSearchDeletionTaskStep
 ```
 
-This will skip `DavCalendarDeletionTaskStep`, `DavContactDeletionTaskStep`, `DavDomainMemberDeletionTaskStep` and `DavSyncChangeLogDeletionTaskStep`, starting directly from `CalendarSearchDeletionTaskStep`.
+This will skip `ContactAutocompleteDeletionTaskStep`, `DavCalendarDeletionTaskStep`, `DavContactDeletionTaskStep`, `DavDomainMemberDeletionTaskStep` and `DavSyncChangeLogDeletionTaskStep`, starting directly from `CalendarSearchDeletionTaskStep`.
 
 ## Sync change logs routes
 
