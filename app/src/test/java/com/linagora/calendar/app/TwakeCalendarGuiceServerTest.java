@@ -967,6 +967,7 @@ class TwakeCalendarGuiceServerTest  {
             .get("/api/users/" + userId.value() + "/profile/avatar")
         .then()
             .statusCode(302)
+            .header("Cache-Control", "private, max-age=1800")
             .header("Location", "https://twcalendar.linagora.com/api/avatars?email=btellier@linagora.com");
     }
 
@@ -1036,6 +1037,7 @@ class TwakeCalendarGuiceServerTest  {
             .get("/api/domains/" + domainId)
         .then()
             .statusCode(200)
+            .header("Cache-Control", "private, max-age=60")
             .extract()
             .body()
             .asString();
@@ -1124,6 +1126,7 @@ class TwakeCalendarGuiceServerTest  {
             .get("/api/users/" + userId)
         .then()
             .statusCode(200)
+            .header("Cache-Control", "private, max-age=60")
             .extract()
             .body()
             .asString();
@@ -1229,6 +1232,7 @@ class TwakeCalendarGuiceServerTest  {
             .get("/api/users")
         .then()
             .statusCode(200)
+            .header("Cache-Control", "private, max-age=60")
             .extract()
             .body()
             .asString();

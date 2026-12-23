@@ -104,7 +104,7 @@ public class UsersRoute extends CalendarRoute {
             .defaultIfEmpty(EMPTY_JSON_ARRAY)
             .flatMap(bytes -> response.status(HttpResponseStatus.OK)
                 .header("Content-Type", "application/json;charset=utf-8")
-                .header("Cache-Control", "max-age=60, public")
+                .header("Cache-Control", "private, max-age=60")
                 .sendString(Mono.just(bytes))
                 .then());
     }

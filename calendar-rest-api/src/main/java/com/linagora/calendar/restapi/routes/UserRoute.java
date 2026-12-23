@@ -198,7 +198,7 @@ public class UserRoute extends CalendarRoute {
             .switchIfEmpty(Mono.error(NotFoundException::new))
             .flatMap(bytes -> response.status(200)
                 .header("Content-Type", "application/json;charset=utf-8")
-                .header("Cache-Control", "max-age=60, public")
+                .header("Cache-Control", "private, max-age=60")
                 .sendByteArray(Mono.just(bytes))
                 .then());
     }

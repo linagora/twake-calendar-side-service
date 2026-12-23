@@ -71,7 +71,7 @@ public class ProfileAvatarRoute extends CalendarRoute {
             .flatMap(user -> response
                 .status(302)
                 .header("Location", configuration.getSelfUrl() + "/api/avatars?email=" + user.username().asString())
-                .header("Cache-Control", "max-age=1800, public")
+                .header("Cache-Control", "private, max-age=1800")
                 .send());
     }
 }

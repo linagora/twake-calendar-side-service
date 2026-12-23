@@ -660,3 +660,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (fix of a static analysis finding), to be confirmed by Benoit Tellier
 - Why: the `sid` comes from a logout token whose signature is not verified (pending decision of 2026-11-22), so anyone reaching WebAdmin could write line breaks into the log; knowing the `sid` of a user is also enough to log them out. The cause of the failure, Redis, is still logged.
 - Scope: storage-api `TokenInfo`, calendar-redis `RedisOIDCTokenCache`, calendar-webadmin `CalendarChannelLogoutRoutes`.
+
+## 2026-12-23, [Tech] Authenticated user and domain lookups are only cached by the browser
+
+- Decision: `GET /api/users`, `/api/users/{userId}`, `/api/users/{userId}/profile/avatar` and `/api/domains/{domainId}` answer `Cache-Control: private`, with the same `max-age` as before (60 seconds, 30 minutes for the avatar). `public` is kept for the answers that are the same for everyone: theme, logo, resource icons and generated avatars.
+- Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
+- Why: these answers require authentication and depend on the domain of the requester, while `public` allows a shared cache to serve them to anyone.
+- Scope: calendar-rest-api `UsersRoute`, `UserRoute`, `ProfileAvatarRoute`, `DomainRoute`.
