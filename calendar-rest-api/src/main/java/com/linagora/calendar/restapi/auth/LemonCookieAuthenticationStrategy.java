@@ -48,6 +48,7 @@ import com.google.common.base.Preconditions;
 import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableMap;
 import com.linagora.calendar.restapi.ForbiddenException;
+import com.linagora.calendar.restapi.LoggableUri;
 import com.linagora.calendar.storage.SimpleSessionProvider;
 
 import io.netty.handler.codec.http.HttpHeaderNames;
@@ -190,7 +191,7 @@ public class LemonCookieAuthenticationStrategy implements AuthenticationStrategy
         if (requestOrigin.map(trustedOrigins::contains).orElse(false)) {
             return Mono.empty();
         }
-        return Mono.error(new ForbiddenException("Rejected cookie-authenticated " + request.method() + " " + request.uri()
+        return Mono.error(new ForbiddenException("Rejected cookie-authenticated " + request.method() + " " + LoggableUri.of(request)
             + " from untrusted origin " + requestOrigin.orElse("<none>")));
     }
 

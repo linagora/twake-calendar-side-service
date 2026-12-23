@@ -46,6 +46,7 @@ import com.linagora.calendar.dav.CalendarNotFoundException;
 import com.linagora.calendar.restapi.ErrorResponse;
 import com.linagora.calendar.restapi.ErrorType;
 import com.linagora.calendar.restapi.ForbiddenException;
+import com.linagora.calendar.restapi.LoggableUri;
 import com.linagora.calendar.storage.CalendarURL;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.SimpleSessionProvider;
@@ -109,19 +110,19 @@ public class DownloadCalendarRoute implements JMAPRoutes {
             .flatMap(mailboxSession -> downloadCalendar(mailboxSession, requestCalendarURL, response))
             .onErrorResume(exception -> switch (exception) {
                 case IllegalArgumentException illegalArgumentException -> {
-                    LOGGER.warn("Bad request for [{}]: {}", request.uri(), illegalArgumentException.getMessage());
+                    LOGGER.warn("Bad request for [{}]: {}", LoggableUri.of(request), illegalArgumentException.getMessage());
                     yield ErrorResponseHandler.handle(response, HttpResponseStatus.BAD_REQUEST, illegalArgumentException);
                 }
                 case ForbiddenException forbidden -> {
-                    LOGGER.warn("Forbidden for [{}]: {}", request.uri(), forbidden.getMessage());
+                    LOGGER.warn("Forbidden for [{}]: {}", LoggableUri.of(request), forbidden.getMessage());
                     yield ErrorResponseHandler.handle(response, HttpResponseStatus.FORBIDDEN, forbidden);
                 }
                 case CalendarNotFoundException notfound -> {
-                    LOGGER.warn("Not found for [{}]", request.uri());
+                    LOGGER.warn("Not found for [{}]", LoggableUri.of(request));
                     yield ErrorResponseHandler.handle(response, HttpResponseStatus.NOT_FOUND, notfound);
                 }
                 default -> {
-                    LOGGER.error("Unexpected error for [{}]", request.uri(), exception);
+                    LOGGER.error("Unexpected error for [{}]", LoggableUri.of(request), exception);
                     yield doOnError(response);
                 }
             });

@@ -40,6 +40,7 @@ import com.linagora.calendar.api.JwtVerifier;
 import com.linagora.calendar.dav.CalDavEventRepository;
 import com.linagora.calendar.dav.CalendarEventNotFoundException;
 import com.linagora.calendar.restapi.ForbiddenException;
+import com.linagora.calendar.restapi.LoggableUri;
 import com.linagora.calendar.storage.OpenPaaSDomainDAO;
 import com.linagora.calendar.storage.ResourceDAO;
 import com.linagora.calendar.storage.ResourceNotFoundException;
@@ -109,23 +110,23 @@ public class ResourceParticipationRoute extends PublicRoute {
             .then(sendRedirectResponse(response))
             .onErrorResume(Exception.class, exception -> {
                 if (exception instanceof UnauthorizedException unauthorized) {
-                    LOGGER.warn("Unauthorized access for [{}]: {}", request.uri(), unauthorized.getMessage());
+                    LOGGER.warn("Unauthorized access for [{}]: {}", LoggableUri.of(request), unauthorized.getMessage());
                     return ErrorResponseHandler.handle(response, HttpResponseStatus.UNAUTHORIZED, unauthorized);
                 }
                 if (exception instanceof ForbiddenException forbidden) {
-                    LOGGER.warn("Forbidden for [{}]: {}", request.uri(), forbidden.getMessage());
+                    LOGGER.warn("Forbidden for [{}]: {}", LoggableUri.of(request), forbidden.getMessage());
                     return ErrorResponseHandler.handle(response, HttpResponseStatus.FORBIDDEN, forbidden);
                 }
                 if (exception instanceof ResourceNotFoundException || exception instanceof CalendarEventNotFoundException) {
-                    LOGGER.warn("Not found for [{}]: {}", request.uri(), exception.getMessage());
+                    LOGGER.warn("Not found for [{}]: {}", LoggableUri.of(request), exception.getMessage());
                     return ErrorResponseHandler.handle(response, HttpResponseStatus.NOT_FOUND, exception);
                 }
                 if (exception instanceof IllegalArgumentException illegalArg) {
-                    LOGGER.warn("Bad request for [{}]: {}", request.uri(), illegalArg.getMessage());
+                    LOGGER.warn("Bad request for [{}]: {}", LoggableUri.of(request), illegalArg.getMessage());
                     return ErrorResponseHandler.handle(response, HttpResponseStatus.BAD_REQUEST, illegalArg);
                 }
 
-                LOGGER.error("Unexpected error for [{}]", request.uri(), exception);
+                LOGGER.error("Unexpected error for [{}]", LoggableUri.of(request), exception);
                 return ErrorResponseHandler.handle(response, HttpResponseStatus.INTERNAL_SERVER_ERROR, exception);
             });
     }

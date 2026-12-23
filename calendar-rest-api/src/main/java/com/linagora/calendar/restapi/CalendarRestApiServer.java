@@ -85,14 +85,14 @@ public class CalendarRestApiServer implements Startable  {
                 .handleRequest(request, response))
                 .onErrorResume(e -> {
                     if (e instanceof IllegalArgumentException illegalArgumentException) {
-                        LOGGER.info("Invalid request {} {}", request.method(), request.uri(), e);
+                        LOGGER.info("Invalid request {} {}", request.method(), LoggableUri.of(request), e);
                         return response.status(BAD_REQUEST)
                             .header("Content-Type", "application/json; charset=utf-8")
                             .sendByteArray(Mono.fromCallable(() -> ErrorResponse.of(illegalArgumentException).serializeAsBytes()))
                             .then();
                     }
                     if (e instanceof PayloadTooLargeException payloadTooLargeException) {
-                        LOGGER.info("Request body too large {} {}", request.method(), request.uri());
+                        LOGGER.info("Request body too large {} {}", request.method(), LoggableUri.of(request));
                         return ErrorResponseHandler.handle(response, REQUEST_ENTITY_TOO_LARGE, payloadTooLargeException);
                     }
                     if (e instanceof UnauthorizedException) {
@@ -100,14 +100,14 @@ public class CalendarRestApiServer implements Startable  {
                         return response.status(UNAUTHORIZED).send();
                     }
                     if (e instanceof DomainNotProvisionedException domainNotProvisioned) {
-                        LOGGER.info("Rejected {} {}: {}", request.method(), request.uri(), domainNotProvisioned.getMessage());
+                        LOGGER.info("Rejected {} {}: {}", request.method(), LoggableUri.of(request), domainNotProvisioned.getMessage());
                         return response.status(FORBIDDEN)
                             .header("Content-Type", "application/json; charset=utf-8")
                             .sendByteArray(Mono.fromCallable(() -> domainNotProvisioned.asErrorResponse().serializeAsBytes()))
                             .then();
                     }
                     if (e instanceof ForbiddenException) {
-                        LOGGER.info("Forbidden request {} {}", request.method(), request.uri(), e);
+                        LOGGER.info("Forbidden request {} {}", request.method(), LoggableUri.of(request), e);
                         return response.status(FORBIDDEN).send();
                     }
                     if (e instanceof NotFoundException) {
@@ -157,7 +157,7 @@ public class CalendarRestApiServer implements Startable  {
     }
 
     private static Mono<Void> notFound(HttpServerRequest request, HttpServerResponse response) {
-        LOGGER.debug("Not found {} {}", request.method(), request.uri());
+        LOGGER.debug("Not found {} {}", request.method(), LoggableUri.of(request));
         return response.status(NOT_FOUND).send();
     }
 
