@@ -115,7 +115,8 @@ public class EventTokenAttendees {
     private Mono<Void> decrementAddedAttendeeCount(EventToken eventToken) {
         return eventTokenDAO.decrementAddedAttendeeCount(eventToken.id())
             .onErrorResume(error -> {
-                LOGGER.warn("Failed to decrement the count of attendees added through event token {}", eventToken.id().asString(), error);
+                LOGGER.warn("Failed to decrement the count of attendees added through a token of event {} of calendar {}",
+                    eventToken.eventId(), eventToken.calendarURL().asUri(), error);
                 return Mono.empty();
             });
     }

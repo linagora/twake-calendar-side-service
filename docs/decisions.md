@@ -646,3 +646,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
 - Why: the guard was only asked about the original rule. ical4j does not skip ahead for a COUNT rule, but does without it, and up to 4.4.0 that skip never ended past what an int holds (`FREQ=SECONDLY;COUNT=2` from 1990 looked up in 2030). The ical4j 4.5.0 currently inherited from James fixes it, so this is defence in depth: the guard has to see the rule that is expanded, whatever the version.
 - Scope: storage-api `SharedRecur`, hence `RecurringSeries` and the iTIP notifications.
+
+## 2026-12-23, [Tech] The REST API logs its request URIs without the tokens they carry
+
+- Decision: the REST API logs a request URI through `LoggableUri`, which replaces the value of the token query parameters (`jwt`, `ticket` and any name ending with `token`) and the event token of `/api/eventTokens/{eventToken}` by `***`. The rest of the URI is kept, percent-encoded as sent. New logs of a request URI go through it. The id of an event token, which is the credential itself, is not logged either.
+- Decided by: agent (fix of a static analysis finding), to be confirmed by Benoit Tellier
+- Why: a failed download of a calendar by its secret link (calendar not found, DAV server failing) logged the URI with its valid token, which gives whoever reads the logs access to the calendar until the link is reset.
+- Scope: calendar-rest-api `LoggableUri`, `DownloadCalendarRoute`, `ResourceParticipationRoute`, `CalendarRestApiServer`, `LemonCookieAuthenticationStrategy`, `EventTokenAttendees`.
