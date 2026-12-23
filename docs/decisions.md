@@ -667,3 +667,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
 - Why: these answers require authentication and depend on the domain of the requester, while `public` allows a shared cache to serve them to anyone.
 - Scope: calendar-rest-api `UsersRoute`, `UserRoute`, `ProfileAvatarRoute`, `DomainRoute`.
+
+## 2026-12-23, [Tech] The work number of a member card is read from a configurable LDAP attribute
+
+- Decision: `ldap.vcard.telephone.attribute` names the LDAP attribute written as `TEL;TYPE=WORK` on the cards of the `domain-members` address book. It defaults to `telephoneNumber`, so existing deployments keep their cards. There is no fallback: a user without the configured attribute gets a card without a telephone number.
+- Decided by: agent, to be confirmed by Benoit Tellier
+- Why: Twake Workplace keeps the work number of a member in `twakeWorkPhone`, apart from `telephoneNumber`. A fallback would publish `telephoneNumber` to the whole domain as the work number.
+- Scope: storage-ldap `LdapVCardPropertiesConfiguration`, `LdapUser`, `LdapUserDAO`, `DefaultLdapDomainMemberProvider`.

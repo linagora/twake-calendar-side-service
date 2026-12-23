@@ -33,10 +33,14 @@ import com.google.common.collect.ImmutableSet;
 
 /**
  * Maps LDAP attributes to the extended vCard properties of the domain member cards,
- * e.g. {@code ldap.vcard.extra.properties=twakeWorkspaceUrl:X-TWAKE-WORKPLACE-FQDN}.
+ * e.g. {@code ldap.vcard.extra.properties=twakeWorkspaceUrl:X-TWAKE-WORKPLACE-FQDN}, and names the
+ * attribute their work telephone number is read from.
  */
-public record LdapVCardPropertiesConfiguration(ImmutableMap<String, String> vcardPropertyByLdapAttribute) {
+public record LdapVCardPropertiesConfiguration(ImmutableMap<String, String> vcardPropertyByLdapAttribute,
+                                               String telephoneAttribute) {
     public static final String LDAP_VCARD_EXTRA_PROPERTIES = "ldap.vcard.extra.properties";
+    public static final String LDAP_VCARD_TELEPHONE_ATTRIBUTE = "ldap.vcard.telephone.attribute";
+    public static final String DEFAULT_TELEPHONE_ATTRIBUTE = "telephoneNumber";
     public static final LdapVCardPropertiesConfiguration EMPTY = new LdapVCardPropertiesConfiguration(ImmutableMap.of());
 
     private static final String EXTENDED_PROPERTY_PREFIX = "X-";
@@ -48,7 +52,13 @@ public record LdapVCardPropertiesConfiguration(ImmutableMap<String, String> vcar
             .flatMap(ENTRIES_SPLITTER::splitToStream)
             .map(LdapVCardPropertiesConfiguration::parseEntry)
             .collect(ImmutableMap.toImmutableMap(List::getFirst, List::getLast));
-        return new LdapVCardPropertiesConfiguration(mapping);
+        String telephoneAttribute = StringUtils.defaultIfBlank(
+            configuration.getString(LDAP_VCARD_TELEPHONE_ATTRIBUTE, null), DEFAULT_TELEPHONE_ATTRIBUTE).trim();
+        return new LdapVCardPropertiesConfiguration(mapping, telephoneAttribute);
+    }
+
+    public LdapVCardPropertiesConfiguration(ImmutableMap<String, String> vcardPropertyByLdapAttribute) {
+        this(vcardPropertyByLdapAttribute, DEFAULT_TELEPHONE_ATTRIBUTE);
     }
 
     private static List<String> parseEntry(String entry) {

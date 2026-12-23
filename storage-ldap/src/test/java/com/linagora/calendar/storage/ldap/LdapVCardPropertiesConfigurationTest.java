@@ -121,4 +121,30 @@ class LdapVCardPropertiesConfigurationTest {
         assertThatThrownBy(() -> LdapVCardPropertiesConfiguration.from(configuration))
             .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void fromShouldReadTelephoneAttribute() {
+        // Given a configuration naming the LDAP attribute of the work number
+        MapConfiguration configuration = new MapConfiguration(Map.of(
+            "ldap.vcard.telephone.attribute", " twakeWorkPhone "));
+
+        // When the configuration is read
+        LdapVCardPropertiesConfiguration actual = LdapVCardPropertiesConfiguration.from(configuration);
+
+        // Then the telephone number is read from that attribute
+        assertThat(actual.telephoneAttribute()).isEqualTo("twakeWorkPhone");
+    }
+
+    @Test
+    void fromShouldReadTelephoneNumberWhenTelephoneAttributeIsBlank() {
+        // Given a blank telephone attribute
+        MapConfiguration configuration = new MapConfiguration(Map.of(
+            "ldap.vcard.telephone.attribute", " "));
+
+        // When the configuration is read
+        LdapVCardPropertiesConfiguration actual = LdapVCardPropertiesConfiguration.from(configuration);
+
+        // Then the standard attribute is used
+        assertThat(actual.telephoneAttribute()).isEqualTo("telephoneNumber");
+    }
 }

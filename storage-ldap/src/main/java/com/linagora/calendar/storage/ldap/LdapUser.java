@@ -106,7 +106,7 @@ public record LdapUser(Optional<String> uid,
         Preconditions.checkArgument(sn != null, "sn must not be null");
     }
 
-    public static LdapUser fromLdapEntry(SearchResultEntry entry, Collection<String> extraAttributeNames) {
+    public static LdapUser fromLdapEntry(SearchResultEntry entry, LdapVCardPropertiesConfiguration vcardPropertiesConfiguration) {
         LdapUser.Builder builder = LdapUser.builder();
         Optional.ofNullable(entry.getAttributeValue("uid")).ifPresent(builder::uid);
         Optional.ofNullable(entry.getAttributeValue("cn")).ifPresent(builder::cn);
@@ -121,9 +121,9 @@ public record LdapUser(Optional<String> uid,
                     return Optional.empty();
                 }
             }).ifPresent(builder::mail);
-        Optional.ofNullable(entry.getAttributeValue("telephoneNumber")).ifPresent(builder::telephoneNumber);
+        Optional.ofNullable(entry.getAttributeValue(vcardPropertiesConfiguration.telephoneAttribute())).ifPresent(builder::telephoneNumber);
         Optional.ofNullable(entry.getAttributeValue("displayName")).ifPresent(builder::displayName);
-        builder.extraAttributes(readExtraAttributes(entry, extraAttributeNames));
+        builder.extraAttributes(readExtraAttributes(entry, vcardPropertiesConfiguration.ldapAttributes()));
         return builder.build();
     }
 
