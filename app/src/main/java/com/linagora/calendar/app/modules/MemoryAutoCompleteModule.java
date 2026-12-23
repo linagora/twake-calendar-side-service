@@ -26,6 +26,8 @@ import com.google.inject.AbstractModule;
 import com.google.inject.Inject;
 import com.google.inject.Scopes;
 import com.google.inject.multibindings.Multibinder;
+import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteService;
+import com.linagora.calendar.storage.contactautocomplete.MemoryContactAutocompleteService;
 import com.linagora.tmail.james.jmap.contact.ContactFields;
 import com.linagora.tmail.james.jmap.contact.EmailAddressContactSearchEngine;
 import com.linagora.tmail.james.jmap.contact.InMemoryEmailAddressContactSearchEngine;
@@ -55,6 +57,9 @@ public class MemoryAutoCompleteModule extends AbstractModule {
     protected void configure() {
         bind(InMemoryEmailAddressContactSearchEngine.class).in(Scopes.SINGLETON);
         bind(EmailAddressContactSearchEngine.class).to(InMemoryEmailAddressContactSearchEngine.class);
+
+        bind(MemoryContactAutocompleteService.class).in(Scopes.SINGLETON);
+        bind(ContactAutocompleteService.class).to(MemoryContactAutocompleteService.class);
 
         Multibinder.newSetBinder(binder(), GuiceProbe.class).addBinding().to(Probe.class);
     }

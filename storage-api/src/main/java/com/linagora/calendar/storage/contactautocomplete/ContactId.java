@@ -18,11 +18,20 @@
 
 package com.linagora.calendar.storage.contactautocomplete;
 
+import java.net.URI;
+
 import org.apache.commons.lang3.StringUtils;
 
 import com.google.common.base.Preconditions;
 
 public record ContactId(String value) {
+    /** Uses the decoded resource filename, including its extension, rather than the vCard UID. */
+    public static ContactId fromHref(URI href) {
+        String filename = StringUtils.substringAfterLast(href.getPath(), "/");
+        Preconditions.checkArgument(StringUtils.isNotBlank(filename), "Invalid contact href: %s", href);
+        return new ContactId(filename);
+    }
+
     public ContactId {
         Preconditions.checkArgument(StringUtils.isNotBlank(value), "contactId must not be blank");
     }

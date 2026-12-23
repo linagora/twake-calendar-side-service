@@ -27,25 +27,23 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.Supplier;
 
 import jakarta.annotation.PreDestroy;
+import jakarta.inject.Inject;
 import jakarta.inject.Named;
 
 import org.apache.james.backends.rabbitmq.QueueArguments;
 import org.apache.james.backends.rabbitmq.ReactorRabbitMQChannelPool;
-import org.apache.james.core.MailAddress;
 import org.apache.james.lifecycle.api.Startable;
 import org.apache.james.metrics.api.MetricFactory;
 import org.apache.james.util.ReactorUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.google.common.base.Preconditions;
-import com.google.common.collect.ImmutableSet;
 import com.linagora.calendar.dav.ContactCollectionResolver;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocument;
+import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteIdentifierLimiter;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteService;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection;
 import com.linagora.tmail.rabbitmq.ManagedRabbitMQConsumer;
@@ -112,20 +110,21 @@ public class ContactIndexerConsumer implements Closeable, Startable {
     private final ContactAutocompleteService contactAutocompleteService;
     private final ContactCollectionResolver collectionResolver;
     private final MetricFactory metricFactory;
-    private final int maxIndexedIdentifiers;
+    private final ContactAutocompleteIdentifierLimiter identifierLimiter;
     private final Scheduler parseScheduler = Schedulers.newBoundedElastic(PARSE_THREADS, PARSE_QUEUED_TASKS,
         "tcalendar-contact-parse");
     private final List<ManagedRabbitMQConsumer> consumers;
 
+    @Inject
     public ContactIndexerConsumer(ReactorRabbitMQChannelPool channelPool,
                                   ContactAutocompleteService contactAutocompleteService,
                                   ContactCollectionResolver collectionResolver,
+                                  ContactAutocompleteIdentifierLimiter identifierLimiter,
                                   @Named(INJECT_KEY_DAV) Supplier<QueueArguments.Builder> queueArgumentSupplier,
                                   MetricFactory metricFactory) {
-        this.maxIndexedIdentifiers = Integer.parseInt(System.getProperty("tcalendar.contact.autocomplete.max.indexed.identifiers", "50"));
-        Preconditions.checkArgument(maxIndexedIdentifiers > 0, "Contact autocomplete identifier limit must be positive");
         this.contactAutocompleteService = contactAutocompleteService;
         this.collectionResolver = collectionResolver;
+        this.identifierLimiter = identifierLimiter;
         this.metricFactory = metricFactory;
         ManagedRabbitMQConsumer.Factory factory = new ManagedRabbitMQConsumer.Factory(channelPool);
         this.consumers = Arrays.stream(Queue.values())
@@ -207,8 +206,8 @@ public class ContactIndexerConsumer implements Closeable, Startable {
 
     private Mono<Void> applyParsed(ContactIndexingMessage message, ParsedDocuments parsed, Action action) {
         return switch (action) {
-            case CREATE -> contactAutocompleteService.index(limitIdentifiers(parsed.current()), Optional.empty(), message.syncToken());
-            case UPDATE -> contactAutocompleteService.index(limitIdentifiers(parsed.current()), parsed.previous(), message.syncToken());
+            case CREATE -> contactAutocompleteService.index(identifierLimiter.limit(parsed.current()), Optional.empty(), message.syncToken());
+            case UPDATE -> contactAutocompleteService.index(identifierLimiter.limit(parsed.current()), parsed.previous(), message.syncToken());
             case DELETE -> throw new IllegalStateException("DELETE must use applyDelete");
         };
     }
@@ -229,19 +228,5 @@ public class ContactIndexerConsumer implements Closeable, Startable {
                                    Optional<ContactAutocompleteDocument> previous) {
     }
 
-    private ContactAutocompleteDocument limitIdentifiers(ContactAutocompleteDocument current) {
-        int count = current.emails().size() + current.phones().size() + current.matrixIds().size();
-        if (count <= maxIndexedIdentifiers) {
-            return current;
-        }
-        LOGGER.warn("Contact {} in collection {} has {} identifiers; indexing only the first {}",
-            current.contactId().value(), current.collection().collectionId(), count, maxIndexedIdentifiers);
-        // Preserve the existing identifier order: emails, phones, then Matrix IDs.
-        Set<MailAddress> emails = current.emails().stream().limit(maxIndexedIdentifiers).collect(ImmutableSet.toImmutableSet());
-        Set<String> phones = current.phones().stream().limit(maxIndexedIdentifiers - emails.size()).collect(ImmutableSet.toImmutableSet());
-        Set<String> matrixIds = current.matrixIds().stream().limit(maxIndexedIdentifiers - emails.size() - phones.size())
-            .collect(ImmutableSet.toImmutableSet());
-        return new ContactAutocompleteDocument(current.collection(), current.contactId(), current.displayName(),
-            current.firstname(), current.surname(), emails, phones, matrixIds);
-    }
+
 }

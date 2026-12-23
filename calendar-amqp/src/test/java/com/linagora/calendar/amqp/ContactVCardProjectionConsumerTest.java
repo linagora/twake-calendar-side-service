@@ -21,6 +21,7 @@ import org.apache.james.backends.rabbitmq.ReactorRabbitMQChannelPool;
 import org.apache.james.core.Domain;
 import org.apache.james.core.MailAddress;
 import org.apache.james.metrics.tests.RecordingMetricFactory;
+import org.slf4j.LoggerFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.ResourceLock;
@@ -36,6 +37,7 @@ import com.linagora.calendar.storage.MemoryOpenPaaSUserDAO;
 import com.linagora.calendar.storage.MemoryTeamAddressBookRepository;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocument;
+import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteIdentifierLimiter;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection.AddressBookContactCollection;
 import com.linagora.calendar.storage.contactautocomplete.ContactId;
 import com.linagora.calendar.storage.contactautocomplete.MemoryContactAutocompleteService;
@@ -65,7 +67,7 @@ class ContactVCardProjectionConsumerTest {
         resolver = new ContactCollectionResolver(
             new MemoryOpenPaaSUserDAO(), domains, new MemoryTeamAddressBookRepository());
         consumer = new ContactIndexerConsumer(mock(ReactorRabbitMQChannelPool.class), service, resolver,
-            QueueArguments.Builder::new, new RecordingMetricFactory());
+            new ContactAutocompleteIdentifierLimiter(), QueueArguments.Builder::new, new RecordingMetricFactory());
     }
 
     @ParameterizedTest
@@ -244,7 +246,7 @@ class ContactVCardProjectionConsumerTest {
     @Test
     void shouldWarnOncePerTruncatedCurrentCardButNotForPreviousOrDeletedCards() {
         useIdentifierLimit(2);
-        Logger logger = (Logger) LoggerFactory.getLogger(ContactIndexerConsumer.class);
+        Logger logger = (Logger) LoggerFactory.getLogger(ContactAutocompleteIdentifierLimiter.class);
         Level previousLevel = logger.getLevel();
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
@@ -281,7 +283,7 @@ class ContactVCardProjectionConsumerTest {
         String previous = System.setProperty(property, Integer.toString(limit));
         try {
             consumer = new ContactIndexerConsumer(mock(ReactorRabbitMQChannelPool.class), service, resolver,
-                QueueArguments.Builder::new, new RecordingMetricFactory());
+                new ContactAutocompleteIdentifierLimiter(), QueueArguments.Builder::new, new RecordingMetricFactory());
         } finally {
             if (previous == null) {
                 System.clearProperty(property);

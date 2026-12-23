@@ -41,6 +41,7 @@ import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableSet;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocument;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection;
+import com.linagora.calendar.storage.contactautocomplete.ContactId;
 
 import ezvcard.Ezvcard;
 import ezvcard.VCard;
@@ -86,6 +87,10 @@ public final class VCardContactAutocompleteDocumentFactory {
     private static final String LEGACY_SERVICE_TYPE_PARAMETER = "X-SERVICE-TYPE";
 
     public static ContactAutocompleteDocument from(ContactIndexingMessage message, ContactCollection collection, String cardData) {
+        return from(message.contactId(), collection, cardData);
+    }
+
+    public static ContactAutocompleteDocument from(ContactId contactId, ContactCollection collection, String cardData) {
         VCard card = parse(cardData);
         Optional<String> firstname = Optional.ofNullable(card.getStructuredName())
             .map(StructuredName::getGiven)
@@ -95,11 +100,11 @@ public final class VCardContactAutocompleteDocumentFactory {
             .flatMap(VCardContactAutocompleteDocumentFactory::nonBlank);
         return new ContactAutocompleteDocument(
             collection,
-            message.contactId(),
+            contactId,
             displayName(card, firstname, surname),
             firstname,
             surname,
-            emails(card, message),
+            emails(card, contactId),
             phones(card),
             matrixIds(card));
     }
@@ -173,22 +178,22 @@ public final class VCardContactAutocompleteDocumentFactory {
             || Strings.CI.startsWith(line, COMPONENT_END_PREFIX);
     }
 
-    private static Set<MailAddress> emails(VCard card, ContactIndexingMessage message) {
+    private static Set<MailAddress> emails(VCard card, ContactId contactId) {
         Set<String> alreadySeen = new HashSet<>();
         return card.getEmails().stream()
             .map(Email::getValue)
             .flatMap(value -> nonBlank(value).stream())
             .map(value -> Strings.CI.removeStart(value, MAILTO_PREFIX))
             .filter(value -> alreadySeen.add(value.toLowerCase(Locale.ROOT)))
-            .flatMap(value -> asMailAddress(value, message).stream())
+            .flatMap(value -> asMailAddress(value, contactId).stream())
             .collect(ImmutableSet.toImmutableSet());
     }
 
-    private static Optional<MailAddress> asMailAddress(String value, ContactIndexingMessage message) {
+    private static Optional<MailAddress> asMailAddress(String value, ContactId contactId) {
         try {
             return Optional.of(new MailAddress(value));
         } catch (AddressException e) {
-            LOGGER.debug("Skipping invalid email of contact {}", message.contactPath());
+            LOGGER.debug("Skipping invalid email of contact {}", contactId.value());
             return Optional.empty();
         }
     }

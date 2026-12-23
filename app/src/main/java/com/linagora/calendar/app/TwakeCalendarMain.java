@@ -97,6 +97,7 @@ import com.linagora.calendar.storage.eventsearch.CalendarSearchDeletionTaskStep;
 import com.linagora.calendar.storage.eventsearch.MemoryCalendarSearchService;
 import com.linagora.calendar.storage.ldap.LdapStorageModule;
 import com.linagora.calendar.storage.mongodb.MongoDBStorageModule;
+import com.linagora.calendar.storage.opensearch.ContactAutocompleteOpenSearchModule;
 import com.linagora.calendar.storage.opensearch.OpensearchCalendarSearchModule;
 import com.linagora.calendar.storage.redis.RedisCommonModule;
 import com.linagora.calendar.storage.redis.RedisEventBusModule;
@@ -107,6 +108,7 @@ import com.linagora.calendar.twakeactivity.TwakeActivityModule;
 import com.linagora.calendar.twakespace.TwakeSpaceModule;
 import com.linagora.calendar.webadmin.CalendarRoutesModule;
 import com.linagora.calendar.webadmin.CommonContactRepublishRouteModule;
+import com.linagora.calendar.webadmin.ContactAutocompleteRouteModule;
 import com.linagora.calendar.webadmin.DomainMembersSyncRouteModule;
 import com.linagora.calendar.webadmin.DomainTasksModule;
 import com.linagora.calendar.webadmin.LdapUsersImportRouteModule;
@@ -118,6 +120,7 @@ public class TwakeCalendarMain {
         new WebAdminServerModule(),
         new NoJwtModule(),
         new CalendarRoutesModule(),
+        new ContactAutocompleteRouteModule(),
         new DomainTasksModule(),
         new DeleteUserDataRoutesModule(),
         binder -> Multibinder.newSetBinder(binder, Routes.class).addBinding().to(MetricsRoutes.class),
@@ -208,7 +211,8 @@ public class TwakeCalendarMain {
             switch (autoCompleteChoice) {
                 case MEMORY -> modules.add(new MemoryAutoCompleteModule());
                 case OPENSEARCH -> modules.add(Modules.override(new MemoryAutoCompleteModule())
-                    .with(new OSContactAutoCompleteModule(), new OpenSearchMailboxConfigurationModule()));
+                    .with(new OSContactAutoCompleteModule(), new OpenSearchMailboxConfigurationModule(),
+                        new ContactAutocompleteOpenSearchModule()));
             }
 
             switch (calendarEventSearchChoice) {
