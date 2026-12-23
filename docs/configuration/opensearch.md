@@ -33,6 +33,11 @@ needs to be specified. This includes:
 
 ## Collection-aware contact autocomplete
 
+The WebAdmin contact autocomplete reindex task uses the same autocomplete backend selection as the existing TMail
+search engine: an in-memory collection index for memory autocomplete, or a separate persistent collection-aware index
+for OpenSearch autocomplete. The TMail search engine remains bound independently. In OpenSearch mode, application
+initialization creates the collection index and its read/write aliases with the settings below.
+
 Optional settings for the separate collection-aware contact index:
 
 | Property | Default |

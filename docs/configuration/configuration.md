@@ -194,7 +194,7 @@ Without placeholder, the value is used as is for every domain.
 
 ## Contact autocomplete indexer (JVM property)
 
-Limit indexed identifiers per contact on CREATE/UPDATE with this JVM property (default: 50; positive integer):
+Limit indexed identifiers per contact on CREATE/UPDATE and WebAdmin reindexing with this JVM property (default: 50; positive integer):
 
 ```text
 -Dtcalendar.contact.autocomplete.max.indexed.identifiers=50
