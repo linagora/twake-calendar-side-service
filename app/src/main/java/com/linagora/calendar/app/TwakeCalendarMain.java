@@ -97,6 +97,7 @@ import com.linagora.calendar.storage.eventsearch.CalendarSearchDeletionTaskStep;
 import com.linagora.calendar.storage.eventsearch.MemoryCalendarSearchService;
 import com.linagora.calendar.storage.ldap.LdapStorageModule;
 import com.linagora.calendar.storage.mongodb.MongoDBStorageModule;
+import com.linagora.calendar.storage.opensearch.OpenSearchContactAutocompleteModule;
 import com.linagora.calendar.storage.opensearch.OpensearchCalendarSearchModule;
 import com.linagora.calendar.storage.redis.RedisCommonModule;
 import com.linagora.calendar.storage.redis.RedisEventBusModule;
@@ -208,7 +209,7 @@ public class TwakeCalendarMain {
             switch (autoCompleteChoice) {
                 case MEMORY -> modules.add(new MemoryAutoCompleteModule());
                 case OPENSEARCH -> modules.add(Modules.override(new MemoryAutoCompleteModule())
-                    .with(new OSContactAutoCompleteModule(), new OpenSearchMailboxConfigurationModule()));
+                    .with(new OSContactAutoCompleteModule(), new OpenSearchContactAutocompleteModule(), new OpenSearchMailboxConfigurationModule()));
             }
 
             switch (calendarEventSearchChoice) {
