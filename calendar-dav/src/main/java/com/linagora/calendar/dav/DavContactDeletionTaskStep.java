@@ -32,6 +32,7 @@ import org.slf4j.LoggerFactory;
 
 import com.linagora.calendar.storage.AddressBookURL;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
+import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteService;
 
 import reactor.core.publisher.Mono;
 
@@ -50,11 +51,18 @@ public class DavContactDeletionTaskStep implements DeleteUserDataTaskStep {
 
     private final CardDavClient cardDavClient;
     private final OpenPaaSUserDAO openPaaSUserDAO;
+    private final ContactCollectionResolver contactCollectionResolver;
+    private final ContactAutocompleteService contactAutocompleteService;
 
     @Inject
-    public DavContactDeletionTaskStep(CardDavClient cardDavClient, OpenPaaSUserDAO openPaaSUserDAO) {
+    public DavContactDeletionTaskStep(CardDavClient cardDavClient,
+                                      OpenPaaSUserDAO openPaaSUserDAO,
+                                      ContactCollectionResolver contactCollectionResolver,
+                                      ContactAutocompleteService contactAutocompleteService) {
         this.cardDavClient = cardDavClient;
         this.openPaaSUserDAO = openPaaSUserDAO;
+        this.contactCollectionResolver = contactCollectionResolver;
+        this.contactAutocompleteService = contactAutocompleteService;
     }
 
     @Override
@@ -77,6 +85,12 @@ public class DavContactDeletionTaskStep implements DeleteUserDataTaskStep {
     }
 
     private Mono<Void> deleteAddressBookData(Username username, AddressBookURL addressBookURL, CardDavClient.AddressBookType type) {
+        return contactCollectionResolver.resolve(addressBookURL)
+            .flatMap(contactAutocompleteService::deleteAll)
+            .then(deleteDavAddressBookData(username, addressBookURL, type));
+    }
+
+    private Mono<Void> deleteDavAddressBookData(Username username, AddressBookURL addressBookURL, CardDavClient.AddressBookType type) {
         if (type == CardDavClient.AddressBookType.SYSTEM) {
             return deleteAllContactsInAddressBook(username, addressBookURL);
         }

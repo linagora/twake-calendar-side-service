@@ -22,18 +22,28 @@ import static com.linagora.calendar.storage.TestFixture.TECHNICAL_TOKEN_SERVICE_
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 import javax.net.ssl.SSLException;
 
+import org.apache.james.core.MailAddress;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
 import com.linagora.calendar.storage.AddressBookURL;
+import com.linagora.calendar.storage.OpenPaaSDomain;
 import com.linagora.calendar.storage.OpenPaaSUser;
+import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocument;
+import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteService;
+import com.linagora.calendar.storage.contactautocomplete.ContactCollection.AddressBookContactCollection;
+import com.linagora.calendar.storage.contactautocomplete.ContactId;
+import com.linagora.calendar.storage.contactautocomplete.MemoryContactAutocompleteService;
 import com.linagora.calendar.storage.mongodb.MongoDBOpenPaaSDomainDAO;
 import com.linagora.calendar.storage.mongodb.MongoDBOpenPaaSUserDAO;
+import com.linagora.calendar.storage.mongodb.MongoDBTeamAddressBookRepository;
 import com.mongodb.reactivestreams.client.MongoDatabase;
 
 import io.netty.buffer.Unpooled;
@@ -49,15 +59,21 @@ public class DavContactDeletionTaskStepTest {
     private CardDavClient cardDavClient;
     private OpenPaaSUser openPaaSUser;
     private OpenPaaSUser openPaaSUser2;
+    private OpenPaaSDomain domain;
+    private ContactAutocompleteService autocomplete;
 
     @BeforeEach
     void setUp() throws SSLException {
-        cardDavClient = new CardDavClient(sabreDavExtension.dockerSabreDavSetup().davConfiguration(),TECHNICAL_TOKEN_SERVICE_TESTING);
+        cardDavClient = new CardDavClient(sabreDavExtension.dockerSabreDavSetup().davConfiguration(), TECHNICAL_TOKEN_SERVICE_TESTING);
         MongoDatabase mongoDB = sabreDavExtension.dockerSabreDavSetup().getMongoDB();
         MongoDBOpenPaaSDomainDAO domainDAO = new MongoDBOpenPaaSDomainDAO(mongoDB);
-        testee = new DavContactDeletionTaskStep(cardDavClient, new MongoDBOpenPaaSUserDAO(mongoDB, domainDAO));
+        MongoDBOpenPaaSUserDAO userDAO = new MongoDBOpenPaaSUserDAO(mongoDB, domainDAO);
+        autocomplete = new MemoryContactAutocompleteService();
+        testee = new DavContactDeletionTaskStep(cardDavClient, userDAO,
+            new ContactCollectionResolver(userDAO, domainDAO, new MongoDBTeamAddressBookRepository(mongoDB)), autocomplete);
 
         this.openPaaSUser = sabreDavExtension.newTestUser();
+        this.domain = domainDAO.retrieve(openPaaSUser.username().getDomainPart().orElseThrow()).block();
         this.openPaaSUser2 = sabreDavExtension.newTestUser();
     }
 
@@ -74,7 +90,7 @@ public class DavContactDeletionTaskStepTest {
     }
 
     @Test
-    void deleteUserDataShouldDeleteContactsInSystemAddressBooks() {
+    void deleteUserDataShouldDeleteContactsInSystemAddressBooks() throws Exception {
         String addressBookId = "collected";
         String vcardUid = UUID.randomUUID().toString();
         String vcard = """
@@ -87,10 +103,14 @@ public class DavContactDeletionTaskStepTest {
             """.formatted(vcardUid);
         AddressBookURL addressBookURL = new AddressBookURL(openPaaSUser.id(), addressBookId);
         cardDavClient.upsertContact(openPaaSUser.username(), addressBookURL, vcardUid, vcard.getBytes(StandardCharsets.UTF_8)).block();
+        autocomplete.reindex(new ContactAutocompleteDocument(new AddressBookContactCollection(domain.id(), addressBookURL),
+            new ContactId(vcardUid), Optional.of("John Doe"), Set.of(new MailAddress("john.doe@example.com")), Set.of(), Set.of())).block();
         testee.deleteUserData(openPaaSUser.username()).block();
 
         assertThat(cardDavClient.exportContact(openPaaSUser.username(), addressBookURL).block())
             .isNull();
+        assertThat(autocomplete.list(new AddressBookContactCollection(domain.id(), addressBookURL))
+            .collectList().block()).isEmpty();
     }
 
     @Test
