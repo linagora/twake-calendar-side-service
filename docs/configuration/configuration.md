@@ -200,7 +200,7 @@ Limit indexed identifiers per contact on CREATE/UPDATE and WebAdmin reindexing w
 -Dtcalendar.contact.autocomplete.max.indexed.identifiers=50
 ```
 
-DELETE is unaffected. The standalone `ContactIndexerConsumer` is not yet wired in production.
+DELETE is unaffected. Live AMQP indexing and the WebAdmin reindex task use the same limit.
 
 ## Notes on JWT key generation
 

@@ -56,7 +56,7 @@ import reactor.core.scheduler.Schedulers;
 import reactor.rabbitmq.AcknowledgableDelivery;
 
 /**
- * Standalone, explicitly started consumer; not registered in production DI or health checks.
+ * Indexes Sabre contact events in the collection-aware autocomplete backend.
  *
  * <p>Indexing tokens are forwarded to storage's per-identifier version protection. This does not provide
  * collection-wide ordering: reordered changes introducing different identifiers can still leave stale rows.</p>

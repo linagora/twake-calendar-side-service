@@ -62,6 +62,7 @@ public class CalendarAmqpModule extends AbstractModule {
         bind(EventCalendarConsumer.class).in(Scopes.SINGLETON);
         bind(EventCalendarNotificationConsumer.class).in(Scopes.SINGLETON);
         bind(EventContactNotificationConsumer.class).in(Scopes.SINGLETON);
+        bind(ContactIndexerConsumer.class).in(Scopes.SINGLETON);
         bind(CalendarDelegatedNotificationConsumer.class).in(Scopes.SINGLETON);
         bind(AddressBookDelegatedNotificationConsumer.class).in(Scopes.SINGLETON);
         bind(CalendarListNotificationConsumer.class).in(Scopes.SINGLETON);
@@ -165,6 +166,18 @@ public class CalendarAmqpModule extends AbstractModule {
     public InitializationOperation initializeEventResourceConsumer(EventResourceConsumer instance) {
         return InitilizationOperationBuilder
             .forClass(EventResourceConsumer.class)
+            .init(instance::init);
+    }
+
+    @ProvidesIntoSet
+    SimpleConnectionPool.ReconnectionHandler provideContactIndexerReconnectionHandler(ContactIndexerConsumer consumer) {
+        return new ConsumerReconnectionHandler(consumer::restart, "Error while handling reconnection for contact indexer consumer");
+    }
+
+    @ProvidesIntoSet
+    public InitializationOperation initializeContactIndexerConsumer(ContactIndexerConsumer instance) {
+        return InitilizationOperationBuilder
+            .forClass(ContactIndexerConsumer.class)
             .init(instance::init);
     }
 
