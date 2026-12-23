@@ -86,7 +86,7 @@ public class CalendarChannelLogoutRoutes implements PublicRoutes {
             Preconditions.checkArgument(StringUtils.isNotEmpty(token), "Missing logout token");
 
             Sid sid = extractSidFromLogoutToken(token);
-            LOGGER.debug("Add new revoked token has sid: {}", sid);
+            LOGGER.debug("Logging out an OIDC session");
             oidcTokenCache.invalidate(sid).block();
             return Constants.EMPTY_BODY;
         };

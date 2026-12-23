@@ -91,7 +91,7 @@ public class RedisOIDCTokenCache implements OIDCTokenCache {
         return markLoggedOut(sid)
             .then(evictIndexedTokens(sidRedisKey))
             .onErrorResume(error -> {
-                LOGGER.warn("Failed to invalidate token cache for sid={}", sid.value(), error);
+                LOGGER.warn("Failed to evict the cached tokens of a logged out OIDC session", error);
                 return Mono.empty();
             });
     }
@@ -99,7 +99,7 @@ public class RedisOIDCTokenCache implements OIDCTokenCache {
     private Mono<Void> markLoggedOut(Sid sid) {
         return redisCommand.set(resolveLoggedOutSidRedisKey(sid), "1", tokenCacheConfiguration.expiration())
             .onErrorResume(error -> {
-                LOGGER.warn("Failed to record the logout of sid={}", sid.value(), error);
+                LOGGER.warn("Failed to record the logout of an OIDC session", error);
                 return Mono.empty();
             });
     }
@@ -141,7 +141,7 @@ public class RedisOIDCTokenCache implements OIDCTokenCache {
         String rawAud = mapData.get(TokenFields.AUD);
 
         if (StringUtils.isBlank(rawEmail) || StringUtils.isBlank(rawExp) || StringUtils.isBlank(rawAud)) {
-            throw new TokenParseException("Missing required fields in token data: " + mapData);
+            throw new TokenParseException("Missing required fields in token data, among " + TokenFields.EMAIL + ", " + TokenFields.EXP + " and " + TokenFields.AUD);
         }
         try {
             Optional<Sid> sid = Optional.ofNullable(rawSid)
@@ -156,7 +156,7 @@ public class RedisOIDCTokenCache implements OIDCTokenCache {
                 .toList();
             return new TokenInfo(rawEmail, sid, exp, audList);
         } catch (Exception e) {
-            throw new TokenParseException("Failed to parse token fields from cache: " + mapData, e);
+            throw new TokenParseException("Failed to parse token fields from cache", e);
         }
     }
 
@@ -170,7 +170,7 @@ public class RedisOIDCTokenCache implements OIDCTokenCache {
         return Mono.justOrEmpty(tokenInfo.sid())
             .flatMap(sid -> redisCommand.exists(resolveLoggedOutSidRedisKey(sid))
                 .onErrorResume(error -> {
-                    LOGGER.warn("Failed to check whether the OIDC session {} was logged out", sid.value(), error);
+                    LOGGER.warn("Failed to check whether an OIDC session was logged out", error);
                     return Mono.just(false);
                 }))
             .filter(loggedOut -> loggedOut)
