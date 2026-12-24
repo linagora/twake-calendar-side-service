@@ -842,3 +842,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier for the fix and for not breaking the links in use, 2026-12-27 session. Agent, to be confirmed by Benoit Tellier: how this is told apart, and what stays visible.
 - Why: the token never expires, and the owner may remove the booker and reuse the event. Calendar clients rewrite the events they edit and may drop `X-PUBLICLY-CREATOR`: refusing these would break the link of a legitimate booker. A limit in time would do the same to who opens their link late, for little: while invited, the mails already give them the same data.
 - Scope: calendar-dav `VCalendarDto`; calendar-rest-api `BookedEventGetRoute`, `BookedEventCancelRoute`. The token itself is unchanged.
+
+## 2026-12-23, [Tech] A member update event rebuilds the member card from LDAP
+
+- Decision: the service consumes `b2b.member.updated` from the `b2b` topic exchange of Twake Workplace and rebuilds the card of the member in the `domain-members` address book. Only `email` is read from the event, the values come from LDAP. An event without `email`, a member LDAP does not know and a member without a card are ignored: an update must not bring back the card of a deleted member, nor add the card of a member excluded by the `ldapFilter` of the domain members synchronization. The consumer starts with `twp.settings.enabled=true`, as user creation and deletion do.
+- Decided by: agent, to be confirmed by Benoit Tellier
+- Why: a work number or an extension changed in the admin panel reaches Contacts without waiting for the next LDAP synchronization. Reading LDAP keeps the card right when events arrive twice or out of order.
+- Scope: twake-extension `TWPCalendarMemberUpdateModule`, `TWPMemberUpdate*`.
