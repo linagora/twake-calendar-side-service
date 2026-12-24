@@ -69,7 +69,7 @@ Here is the detail of the configuration entries:
 | contact.search.max.address.books | Optional. Defaults to 256. Maximum count of distinct address books in a [contact search](../features/contact-search.md), beyond which it is refused with a 400. Positive, or -1 for no limit. | contact.search.max.address.books=256 |
 | basic.auth.enabled | Optional. Defaults to false (basic auth disabled). Alows regular user to use bsic auth mecanism. While implemented by OpenPaaS it shall not be needed by the SPAs.                                                                                                                          | basic.auth.enabled=true |
 | default.calendar.public.visibility | Optional. Defaults to private. One of private, read. If it is set to read, default calendars will be set publicly visible upon creation.                                                                                                                                                                                     | default.calendar.public.visibility=read |
-| twp.settings.enabled | Optional. Defaults to `false`. Enables synchronization of user settings from Twake Workplace. When enabled, some settings become read-only via REST APIs, members are added to the domain address book upon Twake Workplace user creation events, and user data is deleted upon Twake Workplace user deletion events. The related broker properties are described in [Twake Workplace RabbitMQ properties](#twake-workplace-rabbitmq-properties). | twp.settings.enabled=true |
+| twp.settings.enabled | Optional. Defaults to `false`. Enables synchronization of user settings from Twake Workplace. When enabled, some settings become read-only via REST APIs, members are added to the domain address book upon Twake Workplace user creation events, their cards are rebuilt upon Twake Workplace member update events, and user data is deleted upon Twake Workplace user deletion events. The related broker properties are described in [Twake Workplace RabbitMQ properties](#twake-workplace-rabbitmq-properties). | twp.settings.enabled=true |
 | common.contacts.enabled | Optional. Defaults to `false`. Enables Common Contacts synchronization through the Twake Workplace RabbitMQ broker. Requires `twp.settings.enabled=true` for the shared Twake Workplace RabbitMQ infrastructure. | common.contacts.enabled=true |
 | common.contact.api.port | Optional. Port the [Common Contacts backend autocomplete API](../apis/commonContactsApi.md) listens on. The API is disabled when unset. | common.contact.api.port=81 |
 | common.contact.api.secrets | Required when `common.contact.api.port` is set (startup fails otherwise). Coma separated list of the Bearer tokens accepted by the Common Contacts API. Surrounding spaces and empty entries are ignored. | common.contact.api.secrets=abcdef,ghijz |
@@ -119,6 +119,21 @@ sends the event to the dead letter queue.
 |---------------------|-------------|---------|
 | twp.user.created.exchange | Optional. Defaults to `auth`. Exchange the user creation events are consumed from. | twp.user.created.exchange=auth |
 | twp.user.created.routingKey | Optional. Defaults to `user.created`. Routing key bound for user creation events. | twp.user.created.routingKey=user.created |
+
+### TWP member update (`twp.settings.enabled=true`)
+
+When TWP settings synchronization is enabled, the service also consumes Twake Workplace member update events on the
+`tcalendar-member-updated` queue (dead letter queue: `tcalendar-member-updated-dead-letter`). The member is identified by
+the top-level `email` field (`{"email": "alice@twake.app"}`), additional fields are tolerated and ignored. Each event
+rebuilds the member card from LDAP in the domain address book, without registering the user. An event without `email`
+(a member with no mail address), a member LDAP does not know and a member without a card (as one excluded by the
+`ldapFilter` of the domain members synchronization) are ignored. A directory failure sends the event to the dead letter
+queue.
+
+| Configuration entry | Explanation | Example |
+|---------------------|-------------|---------|
+| twp.member.updated.exchange | Optional. Defaults to `b2b`. Exchange the member update events are consumed from. | twp.member.updated.exchange=b2b |
+| twp.member.updated.routingKey | Optional. Defaults to `b2b.member.updated`. Routing key bound for member update events. | twp.member.updated.routingKey=b2b.member.updated |
 
 ### TWP user deletion (`twp.settings.enabled=true`)
 

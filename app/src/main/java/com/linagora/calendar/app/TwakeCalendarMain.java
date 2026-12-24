@@ -78,6 +78,7 @@ import com.linagora.calendar.dav.DavModule;
 import com.linagora.calendar.restapi.MeetRestApiModule;
 import com.linagora.calendar.restapi.RestApiModule;
 import com.linagora.calendar.restapi.TDriveRestApiModule;
+import com.linagora.calendar.saas.TWPCalendarMemberUpdateModule;
 import com.linagora.calendar.saas.TWPCalendarUserCreationModule;
 import com.linagora.calendar.saas.TWPCalendarUserDeletionModule;
 import com.linagora.calendar.saas.drive.configuration.TDriveModule;
@@ -271,6 +272,7 @@ public class TwakeCalendarMain {
             return Modules.combine(TWP_CALENDAR_SETTINGS_AGGREGATE_MODULE,
                 new TWPRabbitMQModule(),
                 new TWPCalendarUserCreationModule(),
+                new TWPCalendarMemberUpdateModule(),
                 new TWPCalendarUserDeletionModule(),
                 ReadOnlyPropertyProviderModule.WITH_READ_ONLY_LANGUAGE);
         }

@@ -681,3 +681,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent ([issue #1796](https://github.com/linagora/twake-calendar-side-service/issues/1796)), to be confirmed by chibenwa
 - Why: the public id is the credential of the anonymous booking link routes: whoever reads the logs could read the owner's availability and book meetings in their calendar until the link is reset. These routes catch their own errors, so the redaction of the generic error handler never applied to them.
 - Scope: calendar-rest-api `LoggableUri`, `BookingLinkSlotsRoute`, `BookingLinkReservationRoute`, `BookingLinkReservationException`, `BookingLinkSlotsService`, `BookingLinkRequestAcknowledgementNotifier`.
+
+## 2026-12-23, [Tech] A member update event rebuilds the member card from LDAP
+
+- Decision: the service consumes `b2b.member.updated` from the `b2b` topic exchange of Twake Workplace and rebuilds the card of the member in the `domain-members` address book. Only `email` is read from the event, the values come from LDAP. An event without `email`, a member LDAP does not know and a member without a card are ignored: an update must not bring back the card of a deleted member, nor add the card of a member excluded by the `ldapFilter` of the domain members synchronization. The consumer starts with `twp.settings.enabled=true`, as user creation and deletion do.
+- Decided by: agent, to be confirmed by Benoit Tellier
+- Why: a work number or an extension changed in the admin panel reaches Contacts without waiting for the next LDAP synchronization. Reading LDAP keeps the card right when events arrive twice or out of order.
+- Scope: twake-extension `TWPCalendarMemberUpdateModule`, `TWPMemberUpdate*`.

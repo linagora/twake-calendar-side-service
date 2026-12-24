@@ -45,6 +45,7 @@ import reactor.core.publisher.Mono;
 
 public class SaaSUserProvisioner {
     private static final Logger LOGGER = LoggerFactory.getLogger(SaaSUserProvisioner.class);
+    private static final boolean ADD_WHEN_MISSING = true;
 
     private final OpenPaaSUserDAO userDAO;
     private final OpenPaaSDomainDAO domainDAO;
@@ -77,6 +78,20 @@ public class SaaSUserProvisioner {
     public Mono<Void> addToDomainAddressBook(Username username) {
         return userContactResolver.resolve(username)
             .flatMap(userContact -> addUserToDomainAddressBook(username, userContact));
+    }
+
+    // Unlike an addition, an update only rewrites an existing card: a member without one may have been excluded by the
+    // filter of the LDAP sync. Nor does it touch the card of a user unknown to the directory, who may have been deleted
+    // since. Directory failures are propagated.
+    public Mono<Void> updateInDomainAddressBook(Username username) {
+        return userContactResolver.resolve(username)
+            .flatMap(userContact -> {
+                if (userContact.isEmpty()) {
+                    LOGGER.warn("User {} is unknown to the directory, its domain member card is not updated", username.asString());
+                    return Mono.empty();
+                }
+                return writeDomainMemberCard(username, userContact, !ADD_WHEN_MISSING);
+            });
     }
 
     // A directory failure does not block the provisioning nor the reimport: the user is then handled as unknown to the
@@ -125,20 +140,32 @@ public class SaaSUserProvisioner {
     }
 
     private Mono<Void> addUserToDomainAddressBook(Username username, Optional<UserContact> userContact) {
+        return writeDomainMemberCard(username, userContact, ADD_WHEN_MISSING);
+    }
+
+    private Mono<Void> writeDomainMemberCard(Username username, Optional<UserContact> userContact, boolean addWhenMissing) {
         return Mono.justOrEmpty(username.getDomainPart())
             .flatMap(domain -> domainSettingsResolver.resolveUserSearchMode(domain)
                 .flatMap(mode -> domainDAO.retrieve(domain)
-                    .switchIfEmpty(Mono.fromRunnable(() -> LOGGER.warn("Domain {} is not provisioned, user {} is not added to its member address book",
+                    .switchIfEmpty(Mono.fromRunnable(() -> LOGGER.warn("Domain {} is not provisioned, the member card of user {} is not written",
                         domain.asString(), username.asString())))
-                    .flatMap(openPaaSDomain -> upsertUserContact(openPaaSDomain, username, userContact, mode == UserSearchMode.ENABLED))));
+                    .flatMap(openPaaSDomain -> writeDomainMemberCard(openPaaSDomain, username, userContact, mode == UserSearchMode.ENABLED, addWhenMissing))));
     }
 
-    private Mono<Void> upsertUserContact(OpenPaaSDomain domain, Username username, Optional<UserContact> userContact, boolean readable) {
+    private Mono<Void> writeDomainMemberCard(OpenPaaSDomain domain, Username username, Optional<UserContact> userContact,
+                                             boolean readable, boolean addWhenMissing) {
         return Mono.fromCallable(() -> toAddressBookContact(username, userContact))
             .flatMap(addressBookContact -> findDomainMemberCard(domain, username)
-                .flatMap(existing -> existing
-                    .map(card -> updateCard(domain, username, userContact, addressBookContact, card, readable))
-                    .orElseGet(() -> upsert(domain, username, addressBookContact.vcardUid(), addressBookContact, readable))));
+                .flatMap(existing -> {
+                    if (existing.isPresent()) {
+                        return updateCard(domain, username, userContact, addressBookContact, existing.get(), readable);
+                    }
+                    if (addWhenMissing) {
+                        return upsert(domain, username, addressBookContact.vcardUid(), addressBookContact, readable);
+                    }
+                    LOGGER.debug("User {} has no domain member card, none is added", username.asString());
+                    return Mono.empty();
+                }));
     }
 
     // The card of the member may have been written by the LDAP sync under another name: it is looked up by email so that
