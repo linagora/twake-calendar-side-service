@@ -84,8 +84,8 @@ public class BookingLinkRequestAcknowledgementNotifier {
     public Mono<Void> notify(BookingCreated bookingCreated) {
         MailAddress recipient = bookingCreated.request().creator().email();
 
-        LOGGER.debug("Preparing booking request acknowledgement email to {} for booking link {} and event {}",
-            recipient.asString(), bookingCreated.bookingLink().publicId().value(), bookingCreated.eventIcsResult().eventIdAsString());
+        LOGGER.debug("Preparing booking request acknowledgement email to {} for the booking link of {} and event {}",
+            recipient.asString(), bookingCreated.bookingLink().username().asString(), bookingCreated.eventIcsResult().eventIdAsString());
 
         return settingsResolver.resolveOrDefault(bookingCreated.organizer().username())
             .flatMap(settings -> sendAcknowledgementMail(settings, bookingCreated, recipient));

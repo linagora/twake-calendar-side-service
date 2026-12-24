@@ -105,7 +105,7 @@ public class BookingLinkReservationService {
         Instant queryEnd = startUtc.plus(bookingLink.duration());
 
         return bookingLinkSlotsService.computeSlots(bookingLink, queryStart, queryEnd)
-            .onErrorMap(throwable -> BookingLinkReservationException.computationFailed(bookingLink.publicId(), throwable))
+            .onErrorMap(throwable -> BookingLinkReservationException.computationFailed(bookingLink.username(), throwable))
             .filter(availabilitySlots -> availabilitySlots.contains(new AvailabilitySlot(startUtc, bookingLink.duration())))
             .switchIfEmpty(Mono.error(() -> BookingLinkReservationException.notAvailable(bookingLink.publicId(), startUtc)))
             .then();
@@ -128,7 +128,7 @@ public class BookingLinkReservationService {
                             eventIcsResult.eventIdAsString());
 
                         return writeEvent(bookingLink, eventIcsResult)
-                            .onErrorMap(throwable -> BookingLinkReservationException.createEventFailed(bookingLink.publicId(), eventIcsResult.eventIdAsString(), throwable))
+                            .onErrorMap(throwable -> BookingLinkReservationException.createEventFailed(bookingLink.username(), eventIcsResult.eventIdAsString(), throwable))
                             .then(notifyBookingCreated(new BookingCreated(bookingLink, request, organizer, eventIcsResult, bookedEvent)))
                             .thenReturn(bookedEvent);
                     });

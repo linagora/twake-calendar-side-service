@@ -20,6 +20,8 @@ package com.linagora.calendar.restapi.routes;
 
 import java.time.Instant;
 
+import org.apache.james.core.Username;
+
 import com.linagora.calendar.storage.booking.BookingLinkPublicId;
 
 public class BookingLinkReservationException extends RuntimeException {
@@ -28,12 +30,12 @@ public class BookingLinkReservationException extends RuntimeException {
             + bookingLinkPublicId.value() + ", slotStartUtc " + slotStartUtc.toString());
     }
 
-    public static BookingLinkReservationException computationFailed(BookingLinkPublicId bookingLinkPublicId, Throwable cause) {
-        return new ReservationOperationFailedException("Failed to compute slots for booking link with publicId " + bookingLinkPublicId.value(), cause);
+    public static BookingLinkReservationException computationFailed(Username owner, Throwable cause) {
+        return new ReservationOperationFailedException("Failed to compute slots for the booking link of " + owner.asString(), cause);
     }
 
-    public static BookingLinkReservationException createEventFailed(BookingLinkPublicId bookingLinkPublicId, String eventId, Throwable cause) {
-        return new ReservationOperationFailedException("Failed to create reservation event for booking link with publicId " + bookingLinkPublicId.value() + ", eventId " + eventId, cause);
+    public static BookingLinkReservationException createEventFailed(Username owner, String eventId, Throwable cause) {
+        return new ReservationOperationFailedException("Failed to create reservation event for the booking link of " + owner.asString() + ", eventId " + eventId, cause);
     }
 
     protected BookingLinkReservationException(String message) {

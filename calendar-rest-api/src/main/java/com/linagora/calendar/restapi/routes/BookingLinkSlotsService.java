@@ -186,8 +186,8 @@ public class BookingLinkSlotsService {
         return calendarSourceResolver.resolve(owner, List.of(calendarUrl))
             .map(sourceByCalendarUrl -> sourceByCalendarUrl.getOrDefault(calendarUrl, calendarUrl).base())
             .onErrorResume(error -> {
-                LOGGER.warn("Booking link {} could not resolve the source of calendar {}: falling back to that calendar home",
-                    bookingLink.publicId().value(), calendarUrl.asUri(), error);
+                LOGGER.warn("Booking link of {} could not resolve the source of calendar {}: falling back to that calendar home",
+                    bookingLink.username().asString(), calendarUrl.asUri(), error);
                 return Mono.just(calendarUrl.base());
             });
     }
@@ -205,8 +205,8 @@ public class BookingLinkSlotsService {
                 .flatMap(zoneId -> calDavClient.findBusyIntervals(bookingLink.username(), extraAttendee.id(), from, to, zoneId)
                     .collectList())
                 .onErrorResume(error -> {
-                    LOGGER.warn("Booking link {} could not read the calendars of extra attendee {} as {}: treating them as free",
-                        bookingLink.publicId().value(), extraAttendee.id().value(), bookingLink.username().asString(), error);
+                    LOGGER.warn("Booking link of {} could not read the calendars of extra attendee {}: treating them as free",
+                        bookingLink.username().asString(), extraAttendee.id().value(), error);
                     return Mono.just(List.of());
                 })
                 .flatMapIterable(busyIntervals -> busyIntervals));

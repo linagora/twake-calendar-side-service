@@ -35,7 +35,10 @@ class LoggableUriTest {
         "/api/events?eventToken=secret,                               /api/events?eventToken=***",
         "/ws?ticket=TICKET_v1_a,                                      /ws?ticket=***",
         "/api/eventTokens/secret,                                     /api/eventTokens/***",
-        "/api/eventTokens/secret?a=1,                                 /api/eventTokens/***?a=1"})
+        "/api/eventTokens/secret?a=1,                                 /api/eventTokens/***?a=1",
+        "/api/booking-links/secret/slots?from=a&to=b,                 /api/booking-links/***/slots?from=a&to=b",
+        "/api/booking-links/secret/book,                              /api/booking-links/***/book",
+        "/api/booking-links/secret,                                   /api/booking-links/***"})
     void shouldRedactTokens(String uri, String expected) {
         assertThat(LoggableUri.redact(uri)).isEqualTo(expected);
     }

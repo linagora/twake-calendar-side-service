@@ -43,6 +43,7 @@ import com.google.common.base.Preconditions;
 import com.linagora.calendar.api.BookedEventTokenSigner;
 import com.linagora.calendar.restapi.ErrorType;
 import com.linagora.calendar.restapi.ForbiddenException;
+import com.linagora.calendar.restapi.LoggableUri;
 import com.linagora.calendar.restapi.routes.BookingLinkReservationException.SlotNotAvailableException;
 import com.linagora.calendar.restapi.routes.BookingLinkReservationService.BookingRequest;
 import com.linagora.calendar.restapi.routes.BookingLinkReservationService.BookingRequest.BookingAttendee;
@@ -95,35 +96,35 @@ public class BookingLinkReservationRoute extends PublicRoute {
     private Mono<Void> handleError(HttpServerRequest request, HttpServerResponse response, Exception exception) {
         return switch (exception) {
             case BookingLinkNotFoundException notFound -> {
-                LOGGER.warn("Booking link not found for [{}]: {}", request.uri(), notFound.getMessage());
+                LOGGER.warn("Booking link not found for [{}]", LoggableUri.of(request));
                 yield ErrorResponseHandler.handle(response, HttpResponseStatus.NOT_FOUND, notFound);
             }
             case BookingLinkNotActiveException notActive -> {
-                LOGGER.warn("Booking link {} is not active for [{}]", notActive.publicId().value(), request.uri());
+                LOGGER.warn("Booking link is not active for [{}]", LoggableUri.of(request));
                 yield ErrorResponseHandler.handle(response, HttpResponseStatus.BAD_REQUEST, ErrorType.INACTIVE_BOOKING_LINK, notActive);
             }
             case SlotNotAvailableException slotNotAvailableException -> {
-                LOGGER.warn("Requested slot is unavailable (likely busy) for [{}]: {}", request.uri(), slotNotAvailableException.getMessage());
+                LOGGER.warn("Requested slot is unavailable (likely busy) for [{}]", LoggableUri.of(request));
                 yield ErrorResponseHandler.handle(response, HttpResponseStatus.UNPROCESSABLE_ENTITY, ErrorType.UNAVAILABLE_BOOKING_SLOT, slotNotAvailableException);
             }
             case ForbiddenException forbiddenException -> {
-                LOGGER.warn("Booking rejected, owner lacks write access for [{}]: {}", request.uri(), forbiddenException.getMessage());
+                LOGGER.warn("Booking rejected, owner lacks write access for [{}]: {}", LoggableUri.of(request), forbiddenException.getMessage());
                 yield ErrorResponseHandler.handle(response, HttpResponseStatus.FORBIDDEN, forbiddenException);
             }
             case BookingLinkReservationException bookingLinkReservationException -> {
-                LOGGER.error("Booking operation failed for [{}]", request.uri(), bookingLinkReservationException);
+                LOGGER.error("Booking operation failed for [{}]", LoggableUri.of(request), bookingLinkReservationException);
                 yield ErrorResponseHandler.handle(response, HttpResponseStatus.INTERNAL_SERVER_ERROR, bookingLinkReservationException);
             }
             case PayloadTooLargeException payloadTooLargeException -> {
-                LOGGER.warn("Booking request body too large for [{}]", request.uri());
+                LOGGER.warn("Booking request body too large for [{}]", LoggableUri.of(request));
                 yield ErrorResponseHandler.handle(response, HttpResponseStatus.REQUEST_ENTITY_TOO_LARGE, payloadTooLargeException);
             }
             case IllegalArgumentException illegalArgumentException -> {
-                LOGGER.warn("Bad request for [{}]: {}", request.uri(), illegalArgumentException.getMessage());
+                LOGGER.warn("Bad request for [{}]: {}", LoggableUri.of(request), illegalArgumentException.getMessage());
                 yield ErrorResponseHandler.handle(response, HttpResponseStatus.BAD_REQUEST, illegalArgumentException);
             }
             default -> {
-                LOGGER.error("Unexpected error for [{}]", request.uri(), exception);
+                LOGGER.error("Unexpected error for [{}]", LoggableUri.of(request), exception);
                 yield ErrorResponseHandler.handle(response, HttpResponseStatus.INTERNAL_SERVER_ERROR, exception);
             }
         };
