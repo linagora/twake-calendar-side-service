@@ -37,6 +37,7 @@ import org.slf4j.LoggerFactory;
 
 import com.linagora.calendar.api.CalendarUtil;
 import com.linagora.calendar.restapi.ErrorType;
+import com.linagora.calendar.restapi.LoggableUri;
 import com.linagora.calendar.restapi.routes.response.BookingLinkSlotsResponse;
 import com.linagora.calendar.restapi.routes.response.BookingLinkSlotsResponse.ResourceDTO;
 import com.linagora.calendar.storage.booking.BookingLinkNotActiveException;
@@ -93,19 +94,19 @@ public class BookingLinkSlotsRoute extends PublicRoute {
             })
             .onErrorResume(Exception.class, exception -> switch (exception) {
                 case BookingLinkNotFoundException notFound -> {
-                    LOGGER.warn("Booking link not found for [{}]: {}", request.uri(), notFound.getMessage());
+                    LOGGER.warn("Booking link not found for [{}]", LoggableUri.of(request));
                     yield ErrorResponseHandler.handle(response, HttpResponseStatus.NOT_FOUND, notFound);
                 }
                 case BookingLinkNotActiveException notActive -> {
-                    LOGGER.warn("Booking link {} is not active for [{}]", notActive.publicId().value(), request.uri());
+                    LOGGER.warn("Booking link is not active for [{}]", LoggableUri.of(request));
                     yield ErrorResponseHandler.handle(response, HttpResponseStatus.BAD_REQUEST, ErrorType.INACTIVE_BOOKING_LINK, notActive);
                 }
                 case IllegalArgumentException illegalArgumentException -> {
-                    LOGGER.warn("Bad request for [{}]: {}", request.uri(), illegalArgumentException.getMessage());
+                    LOGGER.warn("Bad request for [{}]: {}", LoggableUri.of(request), illegalArgumentException.getMessage());
                     yield ErrorResponseHandler.handle(response, HttpResponseStatus.BAD_REQUEST, illegalArgumentException);
                 }
                 default -> {
-                    LOGGER.error("Unexpected error for [{}]", request.uri(), exception);
+                    LOGGER.error("Unexpected error for [{}]", LoggableUri.of(request), exception);
                     yield ErrorResponseHandler.handle(response, HttpResponseStatus.INTERNAL_SERVER_ERROR, exception);
                 }
             });

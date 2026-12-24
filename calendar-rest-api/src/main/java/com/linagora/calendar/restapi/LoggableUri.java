@@ -18,25 +18,29 @@
 
 package com.linagora.calendar.restapi;
 
+import java.util.List;
 import java.util.regex.Pattern;
 
 import reactor.netty.http.server.HttpServerRequest;
 
 /**
- * The URI of a request, as sent (percent-encoded), without the tokens it carries: whoever reads the logs could use them.
+ * The URI of a request, as sent (percent-encoded), without the tokens it carries, booking link public ids included:
+ * whoever reads the logs could use them.
  */
 public class LoggableUri {
     private static final String REDACTED = "$1***";
     private static final Pattern TOKEN_QUERY_PARAMETER = Pattern.compile("([?&;](?:[^=&;]*token|jwt|ticket)=)[^&;]*", Pattern.CASE_INSENSITIVE);
     private static final Pattern EVENT_TOKEN_PATH = Pattern.compile("(/api/eventTokens/)[^/?]+");
+    private static final Pattern BOOKING_LINK_PUBLIC_ID_PATH = Pattern.compile("(/api/booking-links/)[^/?]+");
+    private static final List<Pattern> SECRETS = List.of(TOKEN_QUERY_PARAMETER, EVENT_TOKEN_PATH, BOOKING_LINK_PUBLIC_ID_PATH);
 
     public static String of(HttpServerRequest request) {
         return redact(request.uri());
     }
 
     static String redact(String uri) {
-        String withoutQueryTokens = TOKEN_QUERY_PARAMETER.matcher(uri).replaceAll(REDACTED);
-        return EVENT_TOKEN_PATH.matcher(withoutQueryTokens).replaceAll(REDACTED);
+        return SECRETS.stream()
+            .reduce(uri, (redacted, secret) -> secret.matcher(redacted).replaceAll(REDACTED), (left, right) -> right);
     }
 
     private LoggableUri() {

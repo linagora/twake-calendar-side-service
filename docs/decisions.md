@@ -674,3 +674,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent, to be confirmed by Benoit Tellier
 - Why: Twake Workplace keeps the work number of a member in `twakeWorkPhone`, apart from `telephoneNumber`. A fallback would publish `telephoneNumber` to the whole domain as the work number.
 - Scope: storage-ldap `LdapVCardPropertiesConfiguration`, `LdapUser`, `LdapUserDAO`, `DefaultLdapDomainMemberProvider`.
+
+## 2026-12-24, [Tech] The public id of a booking link is not logged
+
+- Decision: completes "The REST API logs its request URIs without the tokens they carry" (2026-12-23): `LoggableUri` also replaces the public id of `/api/booking-links/{publicId}…` by `***`, and the public slots and booking routes log their request URI through it. The logs of the booking links name their owner instead of their public id, and so do the messages of the internal reservation failures. The message of an unavailable slot keeps the public id, as it is answered to the caller, who already holds it, but it is no longer logged.
+- Decided by: agent ([issue #1796](https://github.com/linagora/twake-calendar-side-service/issues/1796)), to be confirmed by chibenwa
+- Why: the public id is the credential of the anonymous booking link routes: whoever reads the logs could read the owner's availability and book meetings in their calendar until the link is reset. These routes catch their own errors, so the redaction of the generic error handler never applied to them.
+- Scope: calendar-rest-api `LoggableUri`, `BookingLinkSlotsRoute`, `BookingLinkReservationRoute`, `BookingLinkReservationException`, `BookingLinkSlotsService`, `BookingLinkRequestAcknowledgementNotifier`.
