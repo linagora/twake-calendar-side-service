@@ -50,6 +50,7 @@ import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Streams;
+import com.linagora.calendar.dav.dto.AddressBookListResponse;
 import com.linagora.calendar.dav.dto.AddressBookReportXmlResponse;
 import com.linagora.calendar.dav.dto.ContactSearchResponse;
 import com.linagora.calendar.dav.dto.ContactSearchResponse.InvalidContactSearchResponseException;
@@ -571,6 +572,22 @@ public class CardDavClient extends DavClient {
         return exportDomainAddressBook(domainId, new AddressBookURL(domainId, DOMAIN_MEMBERS_ADDRESS_BOOK_ID));
     }
 
+    /**
+     * Lists canonical books from a home as the requester. Sabre filters each book by DAV:read, including team
+     * delegations (personal/shared) and subscriptions; mirrors point to the source that owns the indexed cards.
+     */
+    public Flux<AddressBookURL> listCanonicalAddressBookCandidates(Username requester, OpenPaaSId homeId) {
+        return listAddressBooksAsBytes(Mono.just(httpClientWithImpersonation(requester)), homeId, Map.of("contactsCount", "false"))
+            .switchIfEmpty(Mono.error(() -> new DavClientException("Empty address book candidates for " + homeId.value())))
+            .onErrorResume(DavResponseException.class, error -> switch (error.statusCode()) {
+                case HttpStatus.SC_FORBIDDEN, HttpStatus.SC_NOT_FOUND -> Mono.empty();
+                default -> Mono.error(error);
+            })
+            .flatMapMany(bytes -> Mono.fromCallable(() -> AddressBookListResponse.parse(bytes).canonicalAddressBookURLs())
+                .onErrorMap(error -> new DavClientException("Invalid address book candidates for " + homeId.value(), error))
+                .flatMapMany(Flux::fromIterable));
+    }
+
     public Flux<AddressBook> listUserAddressBookIds(Username username, OpenPaaSId userId) {
         String uri = ADDRESS_BOOK_LIST_URI_TEMPLATE.formatted(userId.value());
         return httpClientWithImpersonation(username).headers(headers -> headers
@@ -763,11 +780,16 @@ public class CardDavClient extends DavClient {
     }
 
     private Mono<byte[]> listAddressBooksAsBytes(Mono<HttpClient> authenticatedClient, OpenPaaSId baseId) {
-        String uri = ADDRESS_BOOK_LIST_URI_TEMPLATE.formatted(baseId.value());
+        return listAddressBooksAsBytes(authenticatedClient, baseId, Map.of());
+    }
+
+    private Mono<byte[]> listAddressBooksAsBytes(Mono<HttpClient> authenticatedClient, OpenPaaSId baseId, Map<String, String> queryParams) {
+        URIBuilder uriBuilder = new URIBuilder(URI.create(ADDRESS_BOOK_LIST_URI_TEMPLATE.formatted(baseId.value())));
+        queryParams.forEach(uriBuilder::setParameter);
         return authenticatedClient.flatMap(client -> client
             .headers(headers -> headers.add(HttpHeaderNames.ACCEPT, "application/json"))
             .get()
-            .uri(uri)
+            .uri(uriBuilder.toString())
             .responseSingle((response, buf) -> {
                 if (response.status().code() == HttpStatus.SC_OK) {
                     return buf.asByteArray();

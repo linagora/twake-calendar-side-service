@@ -31,6 +31,7 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 import jakarta.annotation.PreDestroy;
+import jakarta.inject.Inject;
 import jakarta.inject.Named;
 
 import org.apache.james.backends.rabbitmq.QueueArguments;
@@ -58,7 +59,7 @@ import reactor.core.scheduler.Schedulers;
 import reactor.rabbitmq.AcknowledgableDelivery;
 
 /**
- * Standalone, explicitly started consumer; not registered in production DI or health checks.
+ * Indexes canonical contact changes for collection-aware autocomplete.
  *
  * <p>Indexing tokens are forwarded to storage's per-identifier version protection. This does not provide
  * collection-wide ordering: reordered changes introducing different identifiers can still leave stale rows.</p>
@@ -117,6 +118,7 @@ public class ContactIndexerConsumer implements Closeable, Startable {
         "tcalendar-contact-parse");
     private final List<ManagedRabbitMQConsumer> consumers;
 
+    @Inject
     public ContactIndexerConsumer(ReactorRabbitMQChannelPool channelPool,
                                   ContactAutocompleteService contactAutocompleteService,
                                   ContactCollectionResolver collectionResolver,

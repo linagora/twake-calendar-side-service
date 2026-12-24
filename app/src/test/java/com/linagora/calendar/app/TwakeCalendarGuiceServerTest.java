@@ -114,6 +114,7 @@ class TwakeCalendarGuiceServerTest  {
             .dbChoice(TwakeCalendarConfiguration.DbChoice.MEMORY),
         DavModuleTestHelper.RABBITMQ_MODULE.apply(rabbitMQExtension),
         DavModuleTestHelper.BY_PASS_MODULE,
+        AppTestHelper.PERSONAL_CONTACT_SEARCH_MODULE,
         binder -> binder.bind(URL.class).annotatedWith(Names.named("userInfo")).toProvider(TwakeCalendarGuiceServerTest::getUserInfoTokenEndpoint),
         binder -> binder.bind(IntrospectionEndpoint.class).toProvider(() -> new IntrospectionEndpoint(getInrospectTokenEndpoint(), Optional.empty())),
         binder -> Multibinder.newSetBinder(binder, GuiceProbe.class)
@@ -331,6 +332,7 @@ class TwakeCalendarGuiceServerTest  {
             .body("status", is("completed"))
             .body("additionalInformation.type", is("DeleteUserDataTask"))
             .body("additionalInformation.username", is("btellier@linagora.com"))
+            .body("additionalInformation.status.ContactAutocompleteDeletionTaskStep", is("SKIPPED"))
             .body("additionalInformation.status.DavCalendarDeletionTaskStep", is("SKIPPED"))
             .body("additionalInformation.status.DavContactDeletionTaskStep", is("SKIPPED"))
             .body("additionalInformation.status.DavDomainMemberDeletionTaskStep", is("SKIPPED"))
@@ -897,6 +899,7 @@ class TwakeCalendarGuiceServerTest  {
     @Test
     void shouldSupportPeopleSearch(TwakeCalendarGuiceServer server) {
         targetRestAPI(server);
+        server.getProbe(CalendarDataProbe.class).addDomain(DOMAIN);
 
         server.getProbe(MemoryAutoCompleteModule.Probe.class)
             .add(USERNAME.asString(), "grepme@linagora.com", "Grep", "Me");
@@ -928,6 +931,7 @@ class TwakeCalendarGuiceServerTest  {
     @Test
     void peopleSearchShouldIgnoreUnknownFields(TwakeCalendarGuiceServer server) {
         targetRestAPI(server);
+        server.getProbe(CalendarDataProbe.class).addDomain(DOMAIN);
 
         server.getProbe(MemoryAutoCompleteModule.Probe.class)
             .add(USERNAME.asString(), "grepme@linagora.com", "Grep", "Me");
