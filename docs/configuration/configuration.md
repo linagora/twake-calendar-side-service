@@ -197,6 +197,16 @@ mail.sender=no-reply@{domain}
 
 Without placeholder, the value is used as is for every domain.
 
+## Contact autocomplete indexer (JVM property)
+
+Limit indexed identifiers per contact on CREATE/UPDATE with this JVM property (default: 50; positive integer):
+
+```text
+-Dtcalendar.contact.autocomplete.max.indexed.identifiers=50
+```
+
+DELETE is unaffected. The standalone `ContactIndexerConsumer` is not yet wired in production.
+
 ## Notes on JWT key generation
 
 `openssl` can be used to generate the aforementioned JWT keys:

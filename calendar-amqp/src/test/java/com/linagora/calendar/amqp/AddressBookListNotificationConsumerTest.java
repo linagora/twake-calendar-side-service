@@ -29,19 +29,26 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.Queue;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.stream.Collectors;
 
 import javax.net.ssl.SSLException;
 
+import org.apache.james.backends.opensearch.DockerOpenSearchExtension;
+import org.apache.james.backends.opensearch.OpenSearchConfiguration;
+import org.apache.james.backends.opensearch.ReactorOpenSearchClient;
 import org.apache.james.backends.rabbitmq.QueueArguments;
 import org.apache.james.backends.rabbitmq.RabbitMQConfiguration;
 import org.apache.james.backends.rabbitmq.RabbitMQConnectionFactory;
 import org.apache.james.backends.rabbitmq.ReactorRabbitMQChannelPool;
 import org.apache.james.backends.rabbitmq.SimpleConnectionPool;
+import org.apache.james.core.MailAddress;
 import org.apache.james.events.EventBus;
 import org.apache.james.events.InVMEventBus;
 import org.apache.james.events.MemoryEventDeadLetters;
@@ -59,9 +66,11 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import com.github.fge.lambdas.Throwing;
 import com.linagora.calendar.amqp.AddressBookListNotificationConsumer.AddressBookListChangesMessage;
 import com.linagora.calendar.amqp.AddressBookListNotificationConsumer.AddressBookListExchange;
 import com.linagora.calendar.dav.CardDavClient;
+import com.linagora.calendar.dav.ContactCollectionResolver;
 import com.linagora.calendar.dav.CardDavClient.AddressBookPropertiesUpdate;
 import com.linagora.calendar.dav.CardDavClient.AddressBookSharee;
 import com.linagora.calendar.dav.CardDavClient.MirrorAddressBooks;
@@ -82,7 +91,16 @@ import com.linagora.calendar.storage.UsernameRegistrationKey;
 import com.linagora.calendar.storage.mongodb.MongoDBOpenPaaSDomainDAO;
 import com.linagora.calendar.storage.mongodb.MongoDBOpenPaaSUserDAO;
 import com.linagora.calendar.storage.mongodb.MongoDBResourceDAO;
+import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocument;
+import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteService;
+import com.linagora.calendar.storage.contactautocomplete.ContactCollection.AddressBookContactCollection;
+import com.linagora.calendar.storage.contactautocomplete.ContactId;
 import com.linagora.calendar.storage.model.ResourceId;
+import com.linagora.calendar.storage.mongodb.MongoDBTeamAddressBookRepository;
+import com.linagora.calendar.storage.opensearch.ContactAutocompleteIndexMappingFactory;
+import com.linagora.calendar.storage.opensearch.ContactAutocompleteOpenSearchConfiguration;
+import com.linagora.calendar.storage.opensearch.OpenSearchContactAutocompleteService;
+import com.linagora.tmail.james.jmap.OpenSearchContactConfiguration;
 import com.mongodb.reactivestreams.client.MongoDatabase;
 import com.rabbitmq.client.Channel;
 
@@ -94,6 +112,9 @@ class AddressBookListNotificationConsumerTest {
     @RegisterExtension
     static SabreDavExtension sabreDavExtension = SabreDavExtension.shared();
 
+    @RegisterExtension
+    final DockerOpenSearchExtension openSearch = new DockerOpenSearchExtension();
+
     private static ReactorRabbitMQChannelPool channelPool;
     private static SimpleConnectionPool connectionPool;
     private static DavTestHelper davTestHelper;
@@ -103,6 +124,7 @@ class AddressBookListNotificationConsumerTest {
     private CardDavClient cardDavClient;
     private AddressBookListNotificationConsumer consumer;
     private AddressBookListNotificationHandler handler;
+    private ContactAutocompleteService contactAutocompleteService;
     private MongoDBOpenPaaSDomainDAO domainDAO;
     private OpenPaaSUserDAO userDAO;
     private MongoDBResourceDAO resourceDAO;
@@ -144,7 +166,18 @@ class AddressBookListNotificationConsumerTest {
         domainDAO = new MongoDBOpenPaaSDomainDAO(mongoDB);
         userDAO = new MongoDBOpenPaaSUserDAO(mongoDB, domainDAO);
         resourceDAO = new MongoDBResourceDAO(mongoDB, Clock.systemUTC());
-        handler = new AddressBookListNotificationHandler(eventBus, userDAO, domainDAO, resourceDAO, cardDavClient);
+        ReactorOpenSearchClient client = openSearch.getDockerOpenSearch().clientProvider().get();
+        ContactAutocompleteOpenSearchConfiguration configuration = new ContactAutocompleteOpenSearchConfiguration(
+            ContactAutocompleteOpenSearchConfiguration.DEFAULT_INDEX_NAME,
+            ContactAutocompleteOpenSearchConfiguration.DEFAULT_READ_ALIAS_NAME,
+            ContactAutocompleteOpenSearchConfiguration.DEFAULT_WRITE_ALIAS_NAME,
+            1, 0, ContactAutocompleteOpenSearchConfiguration.DEFAULT_MAX_ROUTING_KEYS);
+        new ContactAutocompleteIndexMappingFactory.IndexCreator(configuration, OpenSearchConfiguration.DEFAULT_CONFIGURATION,
+            OpenSearchContactConfiguration.DEFAULT_CONFIGURATION, client).createIndexMapping();
+        contactAutocompleteService = new OpenSearchContactAutocompleteService(client, configuration);
+        handler = new AddressBookListNotificationHandler(eventBus, userDAO, domainDAO, resourceDAO, cardDavClient,
+            new ContactCollectionResolver(userDAO, domainDAO, new MongoDBTeamAddressBookRepository(mongoDB)),
+            contactAutocompleteService);
 
         // Isolate deliveries and dead letters left by the previous test before starting the consumer.
         sabreDavExtension.deleteRabbitMQQueues(AddressBookListNotificationConsumer.QUEUE_NAME,
@@ -207,6 +240,37 @@ class AddressBookListNotificationConsumerTest {
 
         // THEN: The owner receives DELETED for the removed book.
         assertEventReceived(events, owner, book, ChangeType.DELETED);
+    }
+
+    @Test
+    void shouldRemoveOpenSearchDocumentsWhenAddressBookDeleted() {
+        // GIVEN: Two books contain indexed contacts, including the same filename and email addresses.
+        OpenPaaSUser owner = sabreDavExtension.newTestUser();
+        OpenPaaSDomain domain = domainDAO.retrieve(owner.username().getDomainPart().orElseThrow()).block();
+        AddressBookURL deletedBook = createAddressBook(owner);
+        AddressBookURL retainedBook = createAddressBook(owner);
+        AddressBookContactCollection deletedCollection = new AddressBookContactCollection(domain.id(), deletedBook);
+        AddressBookContactCollection retainedCollection = new AddressBookContactCollection(domain.id(), retainedBook);
+        ContactAutocompleteDocument alice = seedIndexedContact(owner, deletedCollection, "same", "Alice",
+            "alice@external.example", "alice.work@external.example");
+        ContactAutocompleteDocument bob = seedIndexedContact(owner, deletedCollection, "another", "Bob", "bob@external.example");
+        ContactAutocompleteDocument retainedContact = seedIndexedContact(owner, retainedCollection, "same", "Alice",
+            "alice@external.example", "alice.work@external.example");
+        Queue<AddressBookListChangedEvent> events = registerListener(owner);
+        awaitAtMost.untilAsserted(() -> {
+            assertThat(contactAutocompleteService.list(deletedCollection).collectList().block()).containsExactlyInAnyOrder(alice, bob);
+            assertThat(contactAutocompleteService.list(retainedCollection).collectList().block()).containsExactly(retainedContact);
+        });
+
+        // WHEN: Sabre publishes the book deletion, not a deletion for each contact.
+        cardDavClient.deleteUserAddressBook(owner.username(), deletedBook).block();
+
+        // THEN: The list handler purges only the deleted book's collection and still notifies its owner.
+        assertEventReceived(events, owner, deletedBook, ChangeType.DELETED);
+        awaitAtMost.untilAsserted(() -> {
+            assertThat(contactAutocompleteService.list(deletedCollection).collectList().block()).isEmpty();
+            assertThat(contactAutocompleteService.list(retainedCollection).collectList().block()).containsExactly(retainedContact);
+        });
     }
 
     @Test
@@ -471,6 +535,19 @@ class AddressBookListNotificationConsumerTest {
         awaitAtMost.untilAsserted(() ->
             assertThat(channel.messageCount(AddressBookListNotificationConsumer.DEAD_LETTER_QUEUE))
                 .isEqualTo(1));
+    }
+
+    private ContactAutocompleteDocument seedIndexedContact(OpenPaaSUser owner, AddressBookContactCollection collection,
+                                                           String resourceName, String name, String... emails) {
+        String vCard = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:" + resourceName + "\r\nFN:" + name + "\r\n"
+            + Arrays.stream(emails).map(email -> "EMAIL:" + email + "\r\n").collect(Collectors.joining())
+            + "END:VCARD\r\n";
+        cardDavClient.upsertContact(owner.username(), collection.addressBookURL(), resourceName, vCard.getBytes(StandardCharsets.UTF_8)).block();
+        ContactAutocompleteDocument document = new ContactAutocompleteDocument(collection, new ContactId(resourceName + ".vcf"),
+            Optional.of(name), Arrays.stream(emails).map(Throwing.function(MailAddress::new)).collect(Collectors.toSet()), Set.of(), Set.of());
+        // Seed the index directly: this suite exercises the book list handler, not the contact indexer.
+        contactAutocompleteService.reindex(document).block();
+        return document;
     }
 
     private AddressBookURL createAddressBook(OpenPaaSUser owner) {

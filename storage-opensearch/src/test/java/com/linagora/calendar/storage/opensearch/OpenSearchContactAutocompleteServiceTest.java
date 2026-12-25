@@ -37,6 +37,7 @@ import java.util.Set;
 import java.util.stream.IntStream;
 
 import org.apache.commons.configuration2.BaseConfiguration;
+import org.apache.commons.lang3.StringUtils;
 import org.apache.james.backends.opensearch.DockerOpenSearchExtension;
 import org.apache.james.backends.opensearch.OpenSearchConfiguration;
 import org.apache.james.backends.opensearch.ReactorOpenSearchClient;
@@ -184,9 +185,10 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"index", "delete", "reindex"})
-    void writesShouldReportContactContextWhenBulkItemsFail(String operation) {
-        ContactAutocompleteDocument contact = document(PERSONAL, "carol.vcf", "Carol", "carol@other.test", "work@other.test");
+    @CsvSource({"index, 2", "index, 5", "index, 6", "delete, 2", "delete, 5", "delete, 6", "reindex, 2", "reindex, 5", "reindex, 6"})
+    void writesShouldReportContactContextAndBoundBulkFailureDetails(String operation, int identifierCount) {
+        ContactAutocompleteDocument contact = document(PERSONAL, "carol.vcf", "Carol",
+            IntStream.range(0, identifierCount).mapToObj(index -> "carol" + index + "@other.test").toArray(String[]::new));
         // OpenSearch accepts the bulk request but rejects each write with a real item-level error.
         sendRequest(HttpRequest.newBuilder(openSearchUri("/" + CONFIGURATION.indexName().getValue() + "/_settings"))
             .header("Content-Type", "application/json")
@@ -208,7 +210,10 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
             .hasMessageContaining("documentId=")
             .hasMessageContaining("status=403")
             .hasMessageContaining("cluster_block_exception")
-            .hasCauseInstanceOf(IllegalStateException.class);
+            .hasMessageContaining(identifierCount + " items failed")
+            .hasCauseInstanceOf(IllegalStateException.class)
+            .satisfies(error -> assertThat(StringUtils.countMatches(error.getMessage(), "documentId="))
+                .isEqualTo(Math.min(identifierCount, 5)));
     }
 
     @Test
