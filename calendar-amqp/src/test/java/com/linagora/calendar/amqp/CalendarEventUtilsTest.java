@@ -579,6 +579,23 @@ class CalendarEventUtilsTest {
     }
 
     @Test
+    void expiryCheckShouldStayFastWhenAYearlyByDayExpandsToEveryDayOfTheYear() {
+        VEvent vEvent = parseSingleVEvent("""
+            BEGIN:VEVENT
+            UID:yearly-byday@test
+            DTSTART:00010101T000000Z
+            DURATION:PT1H
+            RRULE:FREQ=YEARLY;UNTIL=20461119T220000Z;BYDAY=MO,TU,WE,TH,FR,SA,SU;BYHOUR=0,1,2,3,4,5,6,7,8,9,10,11,12,13;BYSETPOS=1
+            END:VEVENT
+            """);
+
+        boolean expired = assertTimeoutPreemptively(Duration.ofSeconds(1),
+            () -> CalendarEventUtils.vEventExpired(vEvent, TEST_CLOCK));
+
+        assertThat(expired).isFalse();
+    }
+
+    @Test
     void expiryCheckShouldStillExpireAPastRuleWhoseByDayRepeatsTheSameDay() {
         VEvent vEvent = parseSingleVEvent("""
             BEGIN:VEVENT
