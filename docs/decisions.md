@@ -688,3 +688,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent ([issue #1801](https://github.com/linagora/twake-calendar-side-service/issues/1801)), to be confirmed by chibenwa
 - Why: counting BYDAY by its values let `FREQ=YEARLY;BYDAY=MO,...,SU` with 14 BYHOUR values and a DTSTART in year 1 through at 98 candidates per period, while ical4j built about 5,000 dates in each of some 2,000 periods: seconds of CPU on the AMQP consumer for each notification.
 - Scope: calendar-amqp `CalendarEventUtils`; storage-api `EventParseUtils`, `RecurSkipGuard`.
+
+## 2026-12-26, [Tech] The booking link event deletion task does not log the public id
+
+- Decision: extends "The public id of a booking link is not logged" (2026-12-24) to calendar-webadmin: the booking link event deletion task logs the owner and the calendar URL, not the public id, both when it starts and when it fails. The task's `AdditionalInformation` and its DTO, persisted by the task manager and returned by the tasks routes, keep the public id: only administrators read them, they can already read every booking link of every user, and the task needs the id to run.
+- Decided by: agent ([issue #1800](https://github.com/linagora/twake-calendar-side-service/issues/1800)), to be confirmed by chibenwa
+- Why: the task is meant to clean up after a compromised link, often before the owner resets it, so its logs would hand a still usable credential, with its owner, to whoever reads them.
+- Scope: calendar-webadmin `BookingLinkEventDeletionService`; `BookingLinkEventDeletionTaskAdditionalInformationDTO` unchanged.
