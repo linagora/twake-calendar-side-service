@@ -681,3 +681,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent ([issue #1796](https://github.com/linagora/twake-calendar-side-service/issues/1796)), to be confirmed by chibenwa
 - Why: the public id is the credential of the anonymous booking link routes: whoever reads the logs could read the owner's availability and book meetings in their calendar until the link is reset. These routes catch their own errors, so the redaction of the generic error handler never applied to them.
 - Scope: calendar-rest-api `LoggableUri`, `BookingLinkSlotsRoute`, `BookingLinkReservationRoute`, `BookingLinkReservationException`, `BookingLinkSlotsService`, `BookingLinkRequestAcknowledgementNotifier`.
+
+## 2026-12-26, [Tech] The booking link event deletion task does not log the public id
+
+- Decision: extends "The public id of a booking link is not logged" (2026-12-24) to calendar-webadmin: the booking link event deletion task logs the owner and the calendar URL, not the public id, both when it starts and when it fails. The task's `AdditionalInformation` and its DTO, persisted by the task manager and returned by the tasks routes, keep the public id: only administrators read them, they can already read every booking link of every user, and the task needs the id to run.
+- Decided by: agent ([issue #1800](https://github.com/linagora/twake-calendar-side-service/issues/1800)), to be confirmed by chibenwa
+- Why: the task is meant to clean up after a compromised link, often before the owner resets it, so its logs would hand a still usable credential, with its owner, to whoever reads them.
+- Scope: calendar-webadmin `BookingLinkEventDeletionService`; `BookingLinkEventDeletionTaskAdditionalInformationDTO` unchanged.
