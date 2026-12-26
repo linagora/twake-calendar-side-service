@@ -256,16 +256,12 @@ public class CalendarEventUtils {
     }
 
     /**
-     * Bounds the candidates the walk may visit: each walked period combines the values of the BY* lists of the rule, so
-     * their sizes multiply the cost of a period.
+     * Bounds the candidates the walk may visit: ical4j builds in each walked period the product of the BY* lists of the
+     * rule, a BYDAY value standing for each matching day of the period (53 in a year), counted as
+     * {@link EventParseUtils#expandedCandidatesPerPeriod} does for the other expansions.
      */
     private static boolean walksTooManyCandidates(ZonedDateTime startDateTime, Recur<Temporal> recur) {
-        long candidatesPerPeriod = Stream.of(recur.getSecondList(), recur.getMinuteList(), recur.getHourList(),
-                recur.getDayList(), recur.getMonthDayList(), recur.getYearDayList(), recur.getWeekNoList(),
-                recur.getMonthList(), recur.getSetPosList())
-            .mapToLong(List::size)
-            .filter(size -> size > 0)
-            .reduce(1L, (a, b) -> Math.min(a * b, MAX_WALKED_CANDIDATES + 1));
+        long candidatesPerPeriod = EventParseUtils.expandedCandidatesPerPeriod(recur, MAX_WALKED_CANDIDATES);
         long walkedPeriods = Math.max(1, Duration.between(startDateTime, walkEnd(startDateTime, recur)).getSeconds() / periodSeconds(recur));
         return candidatesPerPeriod > MAX_WALKED_CANDIDATES / walkedPeriods;
     }

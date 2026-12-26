@@ -63,6 +63,7 @@ import net.fortuna.ical4j.model.Parameter;
 import net.fortuna.ical4j.model.Period;
 import net.fortuna.ical4j.model.Property;
 import net.fortuna.ical4j.model.PropertyList;
+import net.fortuna.ical4j.model.Recur;
 import net.fortuna.ical4j.model.component.CalendarComponent;
 import net.fortuna.ical4j.model.component.VEvent;
 import net.fortuna.ical4j.model.parameter.PartStat;
@@ -489,6 +490,16 @@ public class EventParseUtils {
      */
     public static VEvent createInstanceVEvent(VEvent master, Temporal recurrenceDate) {
         return RecurringSeries.of(master).createInstance(recurrenceDate);
+    }
+
+    /**
+     * The dates ical4j builds in each period of the rule: every value of its BY* lists, weighted by the days a BYDAY,
+     * BYMONTHDAY or BYWEEKNO value stands for in the period, multiplied together.
+     *
+     * @return these dates, or {@code max + 1} when they are more than {@code max}
+     */
+    public static long expandedCandidatesPerPeriod(Recur<?> recur, long max) {
+        return RecurSkipGuard.candidatesPerPeriod(recur, max);
     }
 
     public static RecurrenceId<Temporal> createInstanceRecurrenceId(VEvent master, Temporal recurrenceDate) {

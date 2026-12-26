@@ -681,3 +681,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent ([issue #1796](https://github.com/linagora/twake-calendar-side-service/issues/1796)), to be confirmed by chibenwa
 - Why: the public id is the credential of the anonymous booking link routes: whoever reads the logs could read the owner's availability and book meetings in their calendar until the link is reset. These routes catch their own errors, so the redaction of the generic error handler never applied to them.
 - Scope: calendar-rest-api `LoggableUri`, `BookingLinkSlotsRoute`, `BookingLinkReservationRoute`, `BookingLinkReservationException`, `BookingLinkSlotsService`, `BookingLinkRequestAcknowledgementNotifier`.
+
+## 2026-12-26, [Tech] The expiry check of iTIP and event notifications weighs BYDAY as the other recurrence bounds do
+
+- Decision: completes "Recurrence expansion bounds weigh BYDAY, BYMONTHDAY and sparse rules" (2026-11-23), whose scope left the expiry check of `CalendarEventUtils` out: the walked candidates of this check are counted with `EventParseUtils.expandedCandidatesPerPeriod`, the count of `RecurSkipGuard` (BYDAY 53 days per value in a YEARLY rule without BYMONTH nor BYWEEKNO, 5 in a MONTHLY or YEARLY one, BYMONTHDAY 12 per value in a YEARLY rule without BYMONTH, BYWEEKNO 7), against its own bound `tcalendar.itip.max.walked.candidates`. BYSETPOS, which only filters the built dates, no longer multiplies the count. A rule over the bound is not walked and its event is kept as not expired, as before.
+- Decided by: agent ([issue #1801](https://github.com/linagora/twake-calendar-side-service/issues/1801)), to be confirmed by chibenwa
+- Why: counting BYDAY by its values let `FREQ=YEARLY;BYDAY=MO,...,SU` with 14 BYHOUR values and a DTSTART in year 1 through at 98 candidates per period, while ical4j built about 5,000 dates in each of some 2,000 periods: seconds of CPU on the AMQP consumer for each notification.
+- Scope: calendar-amqp `CalendarEventUtils`; storage-api `EventParseUtils`, `RecurSkipGuard`.

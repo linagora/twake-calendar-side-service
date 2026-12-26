@@ -170,6 +170,13 @@ final class RecurSkipGuard {
      */
     @VisibleForTesting
     static long candidatesPerPeriod(Recur<?> recur) {
+        return candidatesPerPeriod(recur, MAX_EXPANDED_CANDIDATES);
+    }
+
+    /**
+     * @return the candidates of {@link #candidatesPerPeriod(Recur)}, or {@code max + 1} when they are more than {@code max}
+     */
+    static long candidatesPerPeriod(Recur<?> recur, long max) {
         boolean yearly = recur.getFrequency() == Frequency.YEARLY;
         long dayWeight = switch (recur.getFrequency()) {
             case YEARLY -> recur.getWeekNoList().isEmpty() && recur.getMonthList().isEmpty() ? 53 : 5;
@@ -188,7 +195,7 @@ final class RecurSkipGuard {
                 (long) recur.getMonthList().size())
             .mapToLong(Long::longValue)
             .filter(size -> size > 0)
-            .reduce(1L, (a, b) -> Math.min(a * b, MAX_EXPANDED_CANDIDATES + 1));
+            .reduce(1L, (a, b) -> Math.min(a * b, max + 1));
     }
 
     /**
