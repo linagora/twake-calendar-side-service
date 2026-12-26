@@ -105,18 +105,17 @@ public class BookingLinkEventDeletionService {
 
     public Mono<Task.Result> deleteEvents(DeletionRequest request, Context context) {
         Username username = request.username();
-        BookingLinkPublicId bookingLinkPublicId = request.bookingLinkPublicId();
 
-        LOGGER.info("Deleting events of booking link {} in calendar {} for user {}{}",
-            bookingLinkPublicId.value(), request.calendarUrl().asUri(), username.asString(),
+        LOGGER.info("Deleting events of the booking link of {} in calendar {}{}",
+            username.asString(), request.calendarUrl().asUri(),
             request.since().map(instant -> " since " + instant).orElse(""));
 
         return listBookingLinkEvents(request)
             .flatMap(eventPathId -> deleteEvent(username, request.calendarUrl(), context, eventPathId), DEFAULT_CONCURRENCY)
             .reduce(Task.Result.COMPLETED, Task::combine)
             .onErrorResume(e -> {
-                LOGGER.error("Failed to delete events of booking link {} for user {}",
-                    bookingLinkPublicId.value(), username.asString(), e);
+                LOGGER.error("Failed to delete events of the booking link of {} in calendar {}",
+                    username.asString(), request.calendarUrl().asUri(), e);
                 return Mono.just(Task.Result.PARTIAL);
             });
     }
