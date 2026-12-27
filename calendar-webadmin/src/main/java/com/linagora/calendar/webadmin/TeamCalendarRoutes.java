@@ -18,6 +18,7 @@
 
 package com.linagora.calendar.webadmin;
 
+import static com.linagora.calendar.webadmin.WebAdminRouteUtils.checkNoControlCharacter;
 import static org.apache.james.webadmin.Constants.SEPARATOR;
 
 import java.time.Instant;
@@ -39,6 +40,7 @@ import org.eclipse.jetty.http.HttpStatus;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.google.common.base.Preconditions;
+import com.linagora.calendar.dav.DavClientException;
 import com.linagora.calendar.dav.TeamCalendarService;
 import com.linagora.calendar.storage.CalendarURL;
 import com.linagora.calendar.storage.TeamCalendarNotFoundException;
@@ -86,13 +88,16 @@ public class TeamCalendarRoutes implements Routes {
                                               @JsonProperty(value = "displayName", required = true) String displayName) {
         public TeamCalendarCreationRequest {
             Preconditions.checkArgument(StringUtils.isNotBlank(name), "Field 'name' is required");
+            checkNoControlCharacter("name", name);
             Preconditions.checkArgument(StringUtils.isNotBlank(displayName), "Field 'displayName' is required");
+            checkNoControlCharacter("displayName", displayName);
         }
     }
 
     public record TeamCalendarUpdateRequest(@JsonProperty(value = "displayName", required = true) String displayName) {
         public TeamCalendarUpdateRequest {
             Preconditions.checkArgument(StringUtils.isNotBlank(displayName), "Field 'displayName' is required");
+            checkNoControlCharacter("displayName", displayName);
         }
     }
 
@@ -223,6 +228,7 @@ public class TeamCalendarRoutes implements Routes {
                 .type(ErrorResponder.ErrorType.NOT_FOUND)
                 .message("Team calendar does not exist")
                 .haltError())
+            .onErrorMap(DavClientException.class, WebAdminRouteUtils::davError)
             .block();
     }
 }

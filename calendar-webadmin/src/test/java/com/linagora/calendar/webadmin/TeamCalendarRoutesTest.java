@@ -171,13 +171,13 @@ class TeamCalendarRoutesTest {
             .body("""
                 {
                   "name": "sales",
-                  "displayName": "a\\u0000b"
+                  "displayName": "a\\uFFFEb"
                 }
                 """)
         .when()
             .post("/domains/linagora.com/team-calendars")
         .then()
-            .statusCode(500);
+            .statusCode(400);
 
         assertThat(teamCalendarRepository.listByDomain(domain.id()).collectList().block())
             .isEmpty();
@@ -794,6 +794,24 @@ class TeamCalendarRoutesTest {
         .then()
             .statusCode(404)
             .body("message", is("Team calendar does not exist"));
+    }
+
+    // The second name holds no control character, and is only refused by the DAV server
+    @ParameterizedTest
+    @ValueSource(strings = {"a\\u0000b", "a\\uFFFEb"})
+    void patchShouldReturn400AndKeepTheNameWhenItCanNotBeWrittenInXml(String name) {
+        String calendarId = createDavTeamCalendar();
+        String previousName = given().when().get("/domains/" + DAV_DOMAIN.asString() + "/team-calendars/" + calendarId).jsonPath().getString("displayName");
+
+        given()
+            .body("{\"displayName\":\"" + name + "\"}")
+        .when()
+            .patch("/domains/" + DAV_DOMAIN.asString() + "/team-calendars/" + calendarId)
+        .then()
+            .statusCode(400)
+            .body("type", is("InvalidArgument"));
+
+        assertThat(given().when().get("/domains/" + DAV_DOMAIN.asString() + "/team-calendars/" + calendarId).jsonPath().getString("displayName")).isEqualTo(previousName);
     }
 
     @ParameterizedTest

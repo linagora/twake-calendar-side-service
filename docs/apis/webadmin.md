@@ -658,7 +658,7 @@ PATCH /domains/linagora.com/resources/RESOURCE_ID
 
 Would update the resource accordingly. Each field is optional; omitting a field leaves it unchanged.
 
-When provided, `name` must not be blank and `icon` must be a supported icon, as for creation.
+When provided, `name` must not be blank nor hold control characters, and `icon` must be a supported icon, as for creation.
 
 Status codes: 204 if updated, 400 if invalid (e.g. blank name, unsupported icon, administrator not found), 404 if domain or resource not found.
 
@@ -847,7 +847,7 @@ PATCH /domains/linagora.com/team-calendars/64f1c2...
 }
 ```
 
-Only `displayName` is updated.
+Only `displayName` is updated. It must not be blank nor hold control characters.
 
 Status codes:
 - `200` on success

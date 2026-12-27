@@ -39,6 +39,7 @@ import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
+import com.google.common.base.Preconditions;
 import com.google.common.base.Strings;
 import com.linagora.calendar.dav.DavClientException;
 import com.linagora.calendar.dav.DavResponseException;
@@ -122,6 +123,13 @@ final class WebAdminRouteUtils {
         } catch (IllegalArgumentException e) {
             return Optional.empty();
         }
+    }
+
+    /**
+     * Control characters can not be written in the XML sent to the DAV server, which refuses them.
+     */
+    static void checkNoControlCharacter(String field, String value) {
+        Preconditions.checkArgument(value.chars().noneMatch(Character::isISOControl), "Field '%s' must not contain control characters", field);
     }
 
     static <T> T wrapDavErrors(Supplier<T> supplier) {
