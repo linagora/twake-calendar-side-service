@@ -807,3 +807,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
 - Why: PUT had no check, so a user could change a setting managed by Twake Workplace, or write a version so high, or not a number, that its settings were never applied again.
 - Scope: calendar-rest-api `ReadOnlySettings`, `UserConfigurationsRoute`, `UserConfigurationPatchRoute`; twake/extension `CalendarSettingUpdater`.
+
+## 2026-12-27, [Product] The answer to a resource request stays a single click
+
+- Decision: `GET /calendar/api/resources/{resourceId}/{eventId}/participation` keeps applying the answer carried by the link of the mail, without a confirmation page.
+- Decided by: Benoit Tellier, 2026-12-27 session
+- Why: a confirmation, served here or by the calendar application, costs the administrators of a resource one more click for each request. An answer given by mistake can be changed in the calendar of the resource.
+- Scope: calendar-rest-api `ResourceParticipationRoute`; calendar-amqp `EventResourceHandler`. No code change.
