@@ -21,7 +21,7 @@ Public users can use booking links to book events.
 |---------------------|------------------|-----------------------------------------------------------------------------|
 | `publicId`          | string (UUID)    | Unique public identifier of the booking link                                |
 | `calendarUrl`       | string           | Calendar URI in the form `/calendars/{baseId}/{calendarId}`                 |
-| `durationMinutes`   | integer          | Duration of each bookable slot in minutes (must be positive)                |
+| `durationMinutes`   | integer          | Duration of each bookable slot in minutes (at least 5)                      |
 | `active`            | boolean          | Whether the booking link is active                                          |
 | `autoAccept`        | boolean          | When `true`, the organizer accepts as soon as a booking is created: no validation mail is sent to the organizer and no acknowledgement mail to the booker, the regular IMIP flow applies. When `false` (default), the booking starts the validation flow. |
 | `availabilityRules` | array (optional) | List of availability rule objects (weekly or fixed)                         |
@@ -140,10 +140,10 @@ Create a new booking link for the authenticated user.
 | Field               | Required | Description                                                                                                                                              |
 |---------------------|----------|----------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `calendarUrl`       | yes      | Calendar URI (must be accessible by the user)                                                                                                            |
-| `durationMinutes`   | yes      | Slot duration in minutes, between 1 and 86400 (60 days)                                                                                                               |
+| `durationMinutes`   | yes      | Slot duration in minutes, between 5 and 86400 (60 days)                                                                                                               |
 | `active`            | yes      | Whether the booking link is active                                                                                                                       |
 | `autoAccept`        | no       | Whether bookings are auto-accepted by the organizer. Defaults to `false` when omitted.                                                                   |
-| `availabilityRules` | no       | List of availability rules. Defaults to business hours from user settings when omitted. Each rule may specify its own `timeZone` (see availability rule object above). |
+| `availabilityRules` | no       | List of availability rules. At most 100. Defaults to business hours from user settings when omitted. Each rule may specify its own `timeZone` (see availability rule object above). |
 | `extraAttendees`    | no       | Tree of the registered users to invite on every booked event. Empty when omitted. See [Extra attendees](#extra-attendees).                                |
 | `name`              | no       | Display name of the booking link. Blank values are ignored. At most 255 characters.                                                                                              |
 | `description`       | no       | Description of the booking link. Blank values are ignored. At most 2000 characters.                                                                                               |
@@ -303,10 +303,10 @@ All fields are optional. Include only the fields to update.
 | Field               | Description                                                                                                      |
 |---------------------|------------------------------------------------------------------------------------------------------------------|
 | `calendarUrl`       | New calendar URI                                                                                                 |
-| `durationMinutes`   | New slot duration in minutes, between 1 and 86400 (60 days)                                                                   |
+| `durationMinutes`   | New slot duration in minutes, between 5 and 86400 (60 days)                                                                   |
 | `active`            | New active state                                                                                                 |
 | `autoAccept`        | New auto-accept state                                                                                            |
-| `availabilityRules` | Replaces all existing rules. Set to `null` to remove all rules. Each rule may specify its own `timeZone`. |
+| `availabilityRules` | Replaces all existing rules, at most 100. Set to `null` to remove all rules. Each rule may specify its own `timeZone`. |
 | `extraAttendees`    | Replaces all existing extra attendees. Set to `null` or `{"and": []}` to remove them all. See [Extra attendees](#extra-attendees). |
 | `name`              | New display name. Set to `null` or a blank value to remove it. At most 255 characters.                                                   |
 | `description`       | New description. Set to `null` or a blank value to remove it. At most 2000 characters.                                                    |
