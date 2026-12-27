@@ -800,3 +800,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
 - Why: whoever reads the logs got the public ids of the booking links, enough to book, and the content of the calendars and mails that WebAdmin imports, exports and lists.
 - Scope: calendar-webadmin `SensitiveRequestLogger`; `logback.xml` of the app and of the docker sample.
+
+## 2026-12-27, [Functional] The read-only settings are read-only on PUT too, and the version of the Twake Workplace settings always is
+
+- Decision: `PUT /api/configurations` refuses with a 400 to change a read-only setting, as PATCH does, and keeps the stored ones it is not given. A client may send them back unchanged, as it replaces everything it has read. One that is not stored is ignored rather than refused, as the client sends back the default value it was given. `core.language_version`, the version of the Twake Workplace settings last applied, is read-only on both, whether `twp.settings.enabled` or not. A stored version that is not an integer is ignored and overwritten by the next settings received. An integer is trusted, as nothing tells a version too high from a real one: a user who once stored such a version needs it removed from the database.
+- Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
+- Why: PUT had no check, so a user could change a setting managed by Twake Workplace, or write a version so high, or not a number, that its settings were never applied again.
+- Scope: calendar-rest-api `ReadOnlySettings`, `UserConfigurationsRoute`, `UserConfigurationPatchRoute`; twake/extension `CalendarSettingUpdater`.

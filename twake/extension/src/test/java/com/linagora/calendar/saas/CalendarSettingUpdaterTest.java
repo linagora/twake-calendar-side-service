@@ -19,8 +19,8 @@
 package com.linagora.calendar.saas;
 
 import static com.linagora.calendar.saas.CalendarSettingUpdater.THEME_IDENTIFIER;
-import static com.linagora.calendar.saas.CalendarSettingUpdater.TWP_SETTINGS_VERSION_IDENTIFIER;
 import static com.linagora.calendar.storage.TestFixture.TECHNICAL_TOKEN_SERVICE_TESTING;
+import static com.linagora.calendar.storage.configuration.EntryIdentifier.TWP_SETTINGS_VERSION_IDENTIFIER;
 import static com.linagora.calendar.storage.configuration.resolver.SettingsBasedResolver.TimeZoneSettingReader.TIMEZONE_IDENTIFIER;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.AssertionsForInterfaceTypes.assertThat;
@@ -166,6 +166,18 @@ public class CalendarSettingUpdaterTest {
         assertThat(entries)
             .isNotNull()
             .hasSize(2)
+            .containsExactlyInAnyOrder(ConfigurationEntry.of(EntryIdentifier.LANGUAGE_IDENTIFIER, TextNode.valueOf("en")),
+                ConfigurationEntry.of(TWP_SETTINGS_VERSION_IDENTIFIER, LongNode.valueOf(2)));
+    }
+
+    @Test
+    void shouldUpdateWhenTheStoredVersionIsNotANumber() {
+        ConfigurationEntry invalidVersion = ConfigurationEntry.of(TWP_SETTINGS_VERSION_IDENTIFIER, TextNode.valueOf("latest"));
+        userConfigurationDAO.persistConfiguration(Set.of(invalidVersion), sessionProvider.createSession(USER)).block();
+
+        testee.updateSettings(newMessage(2, "en")).block();
+
+        assertThat(userConfigurationDAO.retrieveConfiguration(sessionProvider.createSession(USER)).collectList().block())
             .containsExactlyInAnyOrder(ConfigurationEntry.of(EntryIdentifier.LANGUAGE_IDENTIFIER, TextNode.valueOf("en")),
                 ConfigurationEntry.of(TWP_SETTINGS_VERSION_IDENTIFIER, LongNode.valueOf(2)));
     }

@@ -23,11 +23,9 @@ import static com.linagora.calendar.storage.configuration.ConfigurationEntryUtil
 import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 import jakarta.inject.Inject;
 
-import org.apache.commons.collections.CollectionUtils;
 import org.apache.james.jmap.Endpoint;
 import org.apache.james.jmap.http.Authenticator;
 import org.apache.james.mailbox.MailboxSession;
@@ -37,12 +35,9 @@ import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.google.common.collect.Sets;
 import com.linagora.calendar.restapi.routes.UserConfigurationsRoute.UserConfigDTO;
 import com.linagora.calendar.storage.configuration.ConfigurationEntry;
 import com.linagora.calendar.storage.configuration.ConfigurationEntryUtils;
-import com.linagora.calendar.storage.configuration.EntryIdentifier;
-import com.linagora.calendar.storage.configuration.ReadOnlyPropertyProvider;
 import com.linagora.calendar.storage.configuration.UserConfigurationDAO;
 
 import io.netty.handler.codec.http.HttpMethod;
@@ -56,19 +51,19 @@ public class UserConfigurationPatchRoute extends CalendarRoute {
 
     private final UserConfigurationDAO userConfigurationDAO;
     private final ObjectMapper objectMapper;
-    private final ReadOnlyPropertyProvider readOnlyPropertyProvider;
+    private final ReadOnlySettings readOnlySettings;
     private final UserSettingsConfiguration configuration;
 
     @Inject
     public UserConfigurationPatchRoute(Authenticator authenticator,
                                        MetricFactory metricFactory,
                                        UserConfigurationDAO userConfigurationDAO,
-                                       ReadOnlyPropertyProvider readOnlyPropertyProvider,
+                                       ReadOnlySettings readOnlySettings,
                                        UserSettingsConfiguration configuration) {
         super(authenticator, metricFactory);
         this.userConfigurationDAO = userConfigurationDAO;
         this.objectMapper = new ObjectMapper();
-        this.readOnlyPropertyProvider = readOnlyPropertyProvider;
+        this.readOnlySettings = readOnlySettings;
         this.configuration = configuration;
     }
 
@@ -84,7 +79,7 @@ public class UserConfigurationPatchRoute extends CalendarRoute {
             .flatMap(bodyAsBytes -> Mono.fromCallable(() -> serializeBodyRequest().apply(bodyAsBytes))
                 .doOnError(e -> LOGGER.error("Failed to deserialize body request. User: {}", session.getUser().asString())))
             .map(this::toConfigurationEntries)
-            .doOnNext(this::validateNoReadOnlySettingsAreModified)
+            .doOnNext(readOnlySettings::checkNotWritten)
             .flatMap(patchEntries -> mergeWithExistingConfiguration(patchEntries, session))
             .flatMap(mergedEntries -> userConfigurationDAO.persistConfiguration(mergedEntries, session))
             .then(response.status(204).send());
@@ -117,24 +112,4 @@ public class UserConfigurationPatchRoute extends CalendarRoute {
             }
         };
     }
-
-    private void validateNoReadOnlySettingsAreModified(Set<ConfigurationEntry> patchEntries) {
-        if (CollectionUtils.isEmpty(readOnlyPropertyProvider.readOnlySettings())) {
-            return;
-        }
-
-        Set<EntryIdentifier> entryIdentifierSet = patchEntries.stream()
-            .map(ConfigurationEntry::getEntryIdentifier)
-            .collect(Collectors.toSet());
-
-        Set<EntryIdentifier> forbidden = Sets.intersection(entryIdentifierSet, readOnlyPropertyProvider.readOnlySettings());
-
-        if (!forbidden.isEmpty()) {
-            throw new IllegalArgumentException("Cannot modify read-only settings: " +
-                forbidden.stream()
-                    .map(id -> id.configurationKey().value())
-                    .collect(Collectors.joining(", ")));
-        }
-    }
-
 }
