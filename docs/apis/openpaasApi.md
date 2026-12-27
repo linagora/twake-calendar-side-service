@@ -788,7 +788,11 @@ Needed as import is a two step process where the SPAs first uploads data to the 
 
 We implemented the following limitations fo file uploads: 
  - A maximum size for user uploads, defaulting to 50MB. If exceeded then files are deleted in an oder first fashion to clear space until the operation can take place.
+ - A maximum count of files per user, defaulting to 5 (`upload.user.max.files` in the [configuration](../configuration/configuration.md)). If exceeded then the oldest files are deleted as well.
  - An expiration, defaulting to 1 hour
+
+A file being imported counts in both limits until its import is done, and is not deleted to clear space. An upload is answered `429`
+when the files being imported leave no room for it, or when concurrent uploads of the user took it: retry later.
 
 ### POST /api/import
 
@@ -797,6 +801,8 @@ POST /api/import
 ```
 
 Allow to import an uploaded file either in the address book or the calendar.
+
+An uploaded file is imported once: importing it again requires to upload it again, and answers `400` otherwise. A refused request (wrong target, no write access) keeps the file.
 
 For calendars:
 

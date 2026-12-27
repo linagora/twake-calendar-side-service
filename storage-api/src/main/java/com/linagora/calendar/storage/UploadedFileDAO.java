@@ -31,7 +31,25 @@ public interface UploadedFileDAO {
 
     Mono<OpenPaaSId> saveFile(Username username, Upload upload);
 
+    /**
+     * Marks the file as being imported, and returns it: of concurrent calls, on any node, a single one gets it. Empty for a
+     * file that does not exist, or is already being imported.
+     */
+    Mono<UploadedFile> startImport(Username username, OpenPaaSId id);
+
+    /**
+     * Makes the file available again, for an import that did not run.
+     */
+    Mono<Void> giveUpImport(Username username, OpenPaaSId id);
+
     Mono<Void> deleteFile(Username username, OpenPaaSId id);
+
+    /**
+     * Deletes the file unless it is being imported.
+     *
+     * @return whether this call deleted the file
+     */
+    Mono<Boolean> deletePendingFile(Username username, OpenPaaSId id);
 
     Flux<UploadedFile> listFiles(Username username);
 
@@ -40,7 +58,7 @@ public interface UploadedFileDAO {
      */
     Flux<UploadedFileSize> listFileSizes(Username username);
 
-    record UploadedFileSize(OpenPaaSId id, long size) {
+    record UploadedFileSize(OpenPaaSId id, long size, boolean importing) {
     }
 
     /**
