@@ -98,8 +98,11 @@ public class BookedEventGetRoute extends PublicRoute {
                 new OpenPaaSId(bookedEvent.calendarId()),
                 bookedEvent.eventId()))
             .map(VCalendarDto::from)
-            // Read from the calendar of the owner, which may hold occurrences the booker is not invited to
-            .flatMap(dto -> Mono.justOrEmpty(dto.publicCreator().flatMap(dto::visibleTo)))
+            // Read from the calendar of the owner, which may hold occurrences the booker is not invited to.
+            // A calendar client may have dropped who booked the event: nothing tells then that they were removed.
+            .flatMap(dto -> Mono.justOrEmpty(dto.publicCreator()
+                .map(dto::visibleTo)
+                .orElseGet(() -> Optional.of(dto.withoutOwnerData()))))
             .filter(dto -> !dto.isCancelled())
             .switchIfEmpty(Mono.error(new EventNotFoundException(bookedEvent.eventId())));
     }

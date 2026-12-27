@@ -31,6 +31,7 @@ import com.google.common.collect.Streams;
 
 public record VCalendarDto(JsonNode value) {
     private static final String VEVENT = "vevent";
+    private static final String VALARM = "valarm";
     private static final String STATUS = "status";
     private static final String CANCELLED = "CANCELLED";
     private static final String ATTENDEE = "attendee";
@@ -66,7 +67,7 @@ public record VCalendarDto(JsonNode value) {
 
     /**
      * What a participant would have received by mail: the calendar without the VEVENTs they are not part of, such as an occurrence
-     * they are not invited to, nor the results of the deliveries to the other attendees. The occurrences left out are
+     * they are not invited to, nor the results of the deliveries to the other attendees, nor the alarms of the owner. The occurrences left out are
      * excluded from the series.
      *
      * @return empty when the participant is part of no VEVENT
@@ -84,7 +85,7 @@ public record VCalendarDto(JsonNode value) {
         Iterators.removeIf(components.elements(), component -> isNamed(component, VEVENT) && !isParticipant(component, mailAddress));
 
         List<JsonNode> vEvents = children(components).filter(component -> isNamed(component, VEVENT)).toList();
-        vEvents.forEach(VCalendarDto::removeScheduleParameters);
+        vEvents.forEach(VCalendarDto::removeOwnerData);
         vEvents.stream()
             .filter(vEvent -> properties(vEvent, RECURRENCE_ID).findAny().isEmpty())
             .forEach(series -> excludedOccurrences.forEach(recurrenceId ->
@@ -105,6 +106,17 @@ public record VCalendarDto(JsonNode value) {
             .findFirst();
     }
 
+    /**
+     * The calendar without the alarms of the owner, nor the results of the deliveries to the attendees.
+     */
+    public VCalendarDto withoutOwnerData() {
+        ArrayNode calendar = value.deepCopy();
+        children(calendar.path(COMPONENT_COMPONENTS))
+            .filter(component -> isNamed(component, VEVENT))
+            .forEach(VCalendarDto::removeOwnerData);
+        return new VCalendarDto(calendar);
+    }
+
     private static boolean isParticipant(JsonNode vEvent, String mailAddress) {
         return Stream.concat(properties(vEvent, ATTENDEE), properties(vEvent, ORGANIZER))
             .anyMatch(property -> Strings.CI.equals(property.path(PROPERTY_VALUE).asText(), MAILTO + mailAddress));
@@ -114,6 +126,11 @@ public record VCalendarDto(JsonNode value) {
         Stream.concat(properties(vEvent, ATTENDEE), properties(vEvent, ORGANIZER))
             .map(property -> property.path(PROPERTY_PARAMETERS))
             .forEach(parameters -> Iterators.removeIf(parameters.fieldNames(), name -> Strings.CI.startsWith(name, SCHEDULE_PARAMETER_PREFIX)));
+    }
+
+    private static void removeOwnerData(JsonNode vEvent) {
+        removeScheduleParameters(vEvent);
+        Iterators.removeIf(vEvent.path(COMPONENT_COMPONENTS).elements(), component -> isNamed(component, VALARM));
     }
 
     private static JsonNode asExDate(JsonNode recurrenceId) {

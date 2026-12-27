@@ -247,6 +247,48 @@ class BookedEventCancelRouteTest {
     }
 
     @Test
+    void shouldCancelAnEventWhoseBookerIsUnknown(TwakeCalendarGuiceServer server) {
+        String jwt = bookAndGetJwt(server);
+        String eventId = calDavClient.findUserCalendarEventIds(openPaaSUser.username(), CalendarURL.from(openPaaSUser.id())).blockFirst();
+        DavCalendarObject booked = fetchOwnerDavCalendarObject(eventId);
+        EventParseUtils.removeProperties(EventParseUtils.getFirstEvent(booked.calendarData()), "X-PUBLICLY-CREATOR");
+        calDavClient.updateCalendarEvent(openPaaSUser.username(), booked).block();
+
+        given()
+            .auth().none()
+            .queryParam("bookingConfirmationToken", jwt)
+        .when()
+            .delete("/api/booked-event")
+        .then()
+            .statusCode(HttpStatus.SC_NO_CONTENT);
+
+        assertThat(fetchOwnerEvent(eventId).getProperty(Property.STATUS).map(Property::getValue)).contains("CANCELLED");
+    }
+
+    @Test
+    void shouldReturn404OnceTheOwnerRemovedTheBooker(TwakeCalendarGuiceServer server) {
+        String jwt = bookAndGetJwt(server);
+        String eventId = calDavClient.findUserCalendarEventIds(openPaaSUser.username(), CalendarURL.from(openPaaSUser.id())).blockFirst();
+        DavCalendarObject booked = fetchOwnerDavCalendarObject(eventId);
+        VEvent event = EventParseUtils.getFirstEvent(booked.calendarData());
+        event.getProperties(Property.ATTENDEE).stream()
+            .filter(attendee -> attendee.getValue().contains(CREATOR_EMAIL))
+            .toList()
+            .forEach(event::remove);
+        calDavClient.updateCalendarEvent(openPaaSUser.username(), booked).block();
+
+        given()
+            .auth().none()
+            .queryParam("bookingConfirmationToken", jwt)
+        .when()
+            .delete("/api/booked-event")
+        .then()
+            .statusCode(HttpStatus.SC_NOT_FOUND);
+
+        assertThat(fetchOwnerEvent(eventId).getProperty(Property.STATUS).map(Property::getValue)).isEmpty();
+    }
+
+    @Test
     void shouldReturn400WhenTokenIsMissing() {
         given()
             .auth().none()

@@ -608,6 +608,7 @@ HTTP/1.1 204 No Content
 |--------|-------|
 | 400    | `bookingConfirmationToken` is missing |
 | 401    | `bookingConfirmationToken` is invalid |
+| 404    | The owner removed the booker from the event |
 | 500    | Unexpected server-side error |
 
 ---
@@ -641,7 +642,7 @@ Content-Type: application/json
 }
 ```
 
-The `eventJSON` field contains the event in jCal format (RFC 7265).
+The `eventJSON` field contains the event in jCal format (RFC 7265). It leaves out the alarms of the owner.
 
 **Error responses**
 
@@ -649,7 +650,7 @@ The `eventJSON` field contains the event in jCal format (RFC 7265).
 |--------|-------|
 | 400    | `bookingConfirmationToken` is missing |
 | 401    | `bookingConfirmationToken` is invalid |
-| 404    | Booked event not found |
+| 404    | Booked event not found or cancelled, or the owner removed the booker from it |
 | 500    | Unexpected server-side error |
 
 ---
