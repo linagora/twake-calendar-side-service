@@ -737,3 +737,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier, who chose the name of the property
 - Why: connections were not counted, and each kept every notification its client did not read, so one user could fill the heap. 50 leaves room for many tabs and devices. Dropping messages instead of closing would leave the client believing it is up to date, where a client that connects again synchronizes. A browser does not show the status of a refused upgrade, where it gives the close code. The limit is per node, unlike the one of the uploaded files: a connection only takes the memory of the node holding it, and a count shared by the nodes would have to be repaired after each crash.
 - Scope: calendar-rest-api `WebsocketRoute`, `WebsocketConnectionConfiguration`. Completes "A websocket connection registers to at most 512 calendars and address books" (2026-12-19).
+
+## 2026-12-27, [Tech] The calendar of a secret link is streamed
+
+- Decision: `GET /api/calendars/{homeId}/{calendarId}/calendar.ics` sends the export of Sabre as it is received, at the pace of the client, and does not hold it in memory. The status is sent with the first bytes: an export that fails later closes the connection without ending the response. These exports have 50 connections of their own to Sabre per node, and are given up after a minute without reading anything (or `dav.rest.client.response.timeout` when longer), a client that stops reading included. The WebAdmin exports and imports still hold the calendar.
+- Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
+- Why: the route needs no account beyond the link, and each download held the whole calendar twice, for as long as its client took to read it.
+- Scope: calendar-dav `CalDavClient.export`; calendar-rest-api `DownloadCalendarRoute`.
