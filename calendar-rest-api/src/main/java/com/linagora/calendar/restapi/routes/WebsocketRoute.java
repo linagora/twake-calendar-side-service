@@ -73,6 +73,7 @@ import com.linagora.calendar.dav.AddressBookNotFoundException;
 import com.linagora.calendar.dav.CalDavClient;
 import com.linagora.calendar.dav.CalendarNotFoundException;
 import com.linagora.calendar.dav.CardDavClient;
+import com.linagora.calendar.restapi.LoggableError;
 import com.linagora.calendar.storage.AddressBookURL;
 import com.linagora.calendar.storage.AddressBookURLRegistrationKey;
 import com.linagora.calendar.storage.CalendarURL;
@@ -203,13 +204,21 @@ public class WebsocketRoute extends CalendarRoute {
         return Mono.fromCallable(() -> deserializeClientRequest(message))
             .flatMap(request -> handleClientRequest(context, request))
             .onErrorResume(error -> {
-                LOGGER.warn("Error when handle client message: {} ", message, error);
+                logMessageError(message, error);
                 String errorMessage = switch (error) {
                     case CalendarSubscribeException calendarSubscribeException -> calendarSubscribeException.getMessage();
                     default -> ResponseMessage.ERROR_INTERNAL;
                 };
                 return Mono.fromCallable(() -> MAPPER.writeValueAsString(Map.of("error", errorMessage)));
             });
+    }
+
+    private static void logMessageError(String message, Throwable error) {
+        if (error instanceof CalendarSubscribeException || error instanceof JsonProcessingException || error instanceof IllegalArgumentException) {
+            LOGGER.warn("Invalid client message of {} characters: {}", message.length(), LoggableError.of(error));
+        } else {
+            LOGGER.warn("Error when handling a client message of {} characters", message.length(), error);
+        }
     }
 
     private Mono<String> handleClientRequest(ClientContext context, ClientRequest request) {

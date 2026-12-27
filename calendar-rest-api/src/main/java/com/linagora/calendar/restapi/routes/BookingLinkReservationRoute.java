@@ -43,6 +43,7 @@ import com.google.common.base.Preconditions;
 import com.linagora.calendar.api.BookedEventTokenSigner;
 import com.linagora.calendar.restapi.ErrorType;
 import com.linagora.calendar.restapi.ForbiddenException;
+import com.linagora.calendar.restapi.LoggableError;
 import com.linagora.calendar.restapi.LoggableUri;
 import com.linagora.calendar.restapi.routes.BookingLinkReservationException.SlotNotAvailableException;
 import com.linagora.calendar.restapi.routes.BookingLinkReservationService.BookingRequest;
@@ -108,7 +109,7 @@ public class BookingLinkReservationRoute extends PublicRoute {
                 yield ErrorResponseHandler.handle(response, HttpResponseStatus.UNPROCESSABLE_ENTITY, ErrorType.UNAVAILABLE_BOOKING_SLOT, slotNotAvailableException);
             }
             case ForbiddenException forbiddenException -> {
-                LOGGER.warn("Booking rejected, owner lacks write access for [{}]: {}", LoggableUri.of(request), forbiddenException.getMessage());
+                LOGGER.warn("Booking rejected, owner lacks write access for [{}]: {}", LoggableUri.of(request), LoggableError.of(forbiddenException));
                 yield ErrorResponseHandler.handle(response, HttpResponseStatus.FORBIDDEN, forbiddenException);
             }
             case BookingLinkReservationException bookingLinkReservationException -> {
@@ -120,7 +121,7 @@ public class BookingLinkReservationRoute extends PublicRoute {
                 yield ErrorResponseHandler.handle(response, HttpResponseStatus.REQUEST_ENTITY_TOO_LARGE, payloadTooLargeException);
             }
             case IllegalArgumentException illegalArgumentException -> {
-                LOGGER.warn("Bad request for [{}]: {}", LoggableUri.of(request), illegalArgumentException.getMessage());
+                LOGGER.warn("Bad request for [{}]: {}", LoggableUri.of(request), LoggableError.of(illegalArgumentException));
                 yield ErrorResponseHandler.handle(response, HttpResponseStatus.BAD_REQUEST, illegalArgumentException);
             }
             default -> {

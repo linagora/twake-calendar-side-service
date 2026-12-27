@@ -46,6 +46,7 @@ import com.linagora.calendar.dav.CalendarNotFoundException;
 import com.linagora.calendar.restapi.ErrorResponse;
 import com.linagora.calendar.restapi.ErrorType;
 import com.linagora.calendar.restapi.ForbiddenException;
+import com.linagora.calendar.restapi.LoggableError;
 import com.linagora.calendar.restapi.LoggableUri;
 import com.linagora.calendar.storage.CalendarURL;
 import com.linagora.calendar.storage.OpenPaaSId;
@@ -110,11 +111,11 @@ public class DownloadCalendarRoute implements JMAPRoutes {
             .flatMap(mailboxSession -> downloadCalendar(mailboxSession, requestCalendarURL, response))
             .onErrorResume(exception -> switch (exception) {
                 case IllegalArgumentException illegalArgumentException -> {
-                    LOGGER.warn("Bad request for [{}]: {}", LoggableUri.of(request), illegalArgumentException.getMessage());
+                    LOGGER.warn("Bad request for [{}]: {}", LoggableUri.of(request), LoggableError.of(illegalArgumentException));
                     yield ErrorResponseHandler.handle(response, HttpResponseStatus.BAD_REQUEST, illegalArgumentException);
                 }
                 case ForbiddenException forbidden -> {
-                    LOGGER.warn("Forbidden for [{}]: {}", LoggableUri.of(request), forbidden.getMessage());
+                    LOGGER.warn("Forbidden for [{}]: {}", LoggableUri.of(request), LoggableError.of(forbidden));
                     yield ErrorResponseHandler.handle(response, HttpResponseStatus.FORBIDDEN, forbidden);
                 }
                 case CalendarNotFoundException notfound -> {

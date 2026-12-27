@@ -50,6 +50,7 @@ import com.linagora.calendar.dav.CalendarEventUpdatePatch.AttendeePartStatusUpda
 import com.linagora.calendar.dav.dto.VCalendarDto;
 import com.linagora.calendar.restapi.ErrorResponse;
 import com.linagora.calendar.restapi.ErrorType;
+import com.linagora.calendar.restapi.LoggableError;
 import com.linagora.calendar.restapi.routes.response.EventParticipationResponse;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
@@ -118,17 +119,17 @@ public class EventParticipationRoute extends PublicRoute {
         return validateAndExtractParticipation(request)
             .flatMap(participation -> handleValidParticipation(response, participation)
                 .onErrorResume(IllegalArgumentException.class, exception -> {
-                    LOGGER.warn("Participation token refers to an invalid event", exception);
+                    LOGGER.warn("Participation token refers to an invalid event: {}", LoggableError.of(exception));
                     return doBadRequest(response, exception);
                 }))
             .onErrorResume(Exception.class, exception -> {
                 if (exception instanceof ParticipationTokenSigner.ParticipationTokenClaimException
                     || exception instanceof IllegalArgumentException) {
-                    LOGGER.warn("Invalid participation token", exception);
+                    LOGGER.warn("Invalid participation token: {}", LoggableError.of(exception));
                     return doUnauthorized(response);
                 }
                 if (exception instanceof CalendarEventNotFoundException) {
-                    LOGGER.warn("Participation token refers to a non-existing event", exception);
+                    LOGGER.warn("Participation token refers to a non-existing event: {}", LoggableError.of(exception));
                     return doNotFound(response);
                 }
                 LOGGER.error("Unexpected error processing participation token", exception);

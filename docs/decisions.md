@@ -786,3 +786,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier, 2026-12-27 session: a claim by slot rather than a lock by owner. Agent, to be confirmed by Benoit Tellier: the claim is released after the booking rather than kept.
 - Why: the free/busy check and the writing of the event are two requests to Sabre, on any node. A lock by owner would also cover the overlaps, but makes the second request wait. A claim kept after the booking would forbid booking again a slot whose event was cancelled.
 - Scope: storage-api `BookingSlotClaimDAO`, storage-mongodb `MongoDBBookingSlotClaimDAO`; calendar-rest-api `BookingLinkReservationService`.
+
+## 2026-12-27, [Tech] An error caused by a client is logged on a single line, without its stack trace
+
+- Decision: extends the 2026-11-26 decision "A token verification error never carries the token nor the JWT library message". The REST API logs the errors answered 400, 401, 403 or 404 through `LoggableError`: the class and message of the error and of its causes, control and format characters replaced by `?`, cut at 1000 characters, without the stack trace. The event token routes also answer fixed messages, which no longer quote the token, the mail address nor the participation status.
+- Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
+- Why: many of these messages quote the request, on public routes too, and a stack trace prints them again: anyone could write forged lines and terminal escapes into the log. Fixing each message alone would leave the next one open. A new route logging a client error uses `LoggableError` as well, as `LoggableUri` for its URI.
+- Scope: calendar-rest-api `LoggableError`, `CalendarRestApiServer` and the public routes; storage-api `EventTokenId`.
