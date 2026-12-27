@@ -36,8 +36,10 @@ import com.google.inject.Singleton;
 import com.google.inject.multibindings.Multibinder;
 import com.google.inject.multibindings.ProvidesIntoSet;
 import com.linagora.calendar.storage.booking.BookingLinkDAO;
+import com.linagora.calendar.storage.booking.BookingSlotClaimDAO;
 import com.linagora.calendar.storage.booking.EventBusBookingLinkDAO;
 import com.linagora.calendar.storage.booking.MemoryBookingLinkDAO;
+import com.linagora.calendar.storage.booking.MemoryBookingSlotClaimDAO;
 import com.linagora.calendar.storage.configuration.UserConfigurationDAO;
 import com.linagora.calendar.storage.eventsearch.CalendarSearchService;
 import com.linagora.calendar.storage.eventsearch.MemoryCalendarSearchService;
@@ -95,6 +97,9 @@ public class MemoryStorageModule extends AbstractModule {
 
         bind(MemoryEventTokenDAO.class).in(Scopes.SINGLETON);
         bind(EventTokenDAO.class).to(MemoryEventTokenDAO.class);
+
+        bind(MemoryBookingSlotClaimDAO.class).in(Scopes.SINGLETON);
+        bind(BookingSlotClaimDAO.class).to(MemoryBookingSlotClaimDAO.class);
 
         bind(MemoryTicketStore.class).in(Scopes.SINGLETON);
         bind(TicketStore.class).to(MemoryTicketStore.class);

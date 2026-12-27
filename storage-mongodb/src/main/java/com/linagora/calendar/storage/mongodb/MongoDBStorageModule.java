@@ -49,6 +49,7 @@ import com.linagora.calendar.storage.TeamAddressBookRepository;
 import com.linagora.calendar.storage.TeamCalendarRepository;
 import com.linagora.calendar.storage.UploadedFileDAO;
 import com.linagora.calendar.storage.booking.BookingLinkDAO;
+import com.linagora.calendar.storage.booking.BookingSlotClaimDAO;
 import com.linagora.calendar.storage.booking.EventBusBookingLinkDAO;
 import com.linagora.calendar.storage.configuration.UserConfigurationDAO;
 import com.linagora.calendar.storage.eventtoken.EventTokenDAO;
@@ -100,6 +101,9 @@ public class MongoDBStorageModule extends AbstractModule {
 
         bind(MongoDBEventTokenDAO.class).in(Scopes.SINGLETON);
         bind(EventTokenDAO.class).to(MongoDBEventTokenDAO.class);
+
+        bind(MongoDBBookingSlotClaimDAO.class).in(Scopes.SINGLETON);
+        bind(BookingSlotClaimDAO.class).to(MongoDBBookingSlotClaimDAO.class);
 
         bind(MongoDBDomainSettingsDAO.class).in(Scopes.SINGLETON);
         bind(DomainSettingsDAO.class).to(MongoDBDomainSettingsDAO.class);

@@ -21,6 +21,7 @@ package com.linagora.calendar.restapi.routes;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import jakarta.inject.Inject;
 import jakarta.mail.internet.AddressException;
@@ -47,6 +48,8 @@ import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
 import com.linagora.calendar.storage.booking.BookingLink;
 import com.linagora.calendar.storage.booking.BookingLinkPublicId;
+import com.linagora.calendar.storage.booking.BookingSlotClaimDAO;
+import com.linagora.calendar.storage.booking.BookingSlotClaimDAO.SlotClaim;
 
 import reactor.core.publisher.Mono;
 
@@ -61,6 +64,7 @@ public class BookingLinkReservationService {
     private final BookingLinkRequestAcknowledgementNotifier bookingLinkRequestAcknowledgementNotifier;
     private final BookingLinkExtraAttendeeResolver extraAttendeeResolver;
     private final BookingLinkResourceResolver resourceResolver;
+    private final BookingSlotClaimDAO slotClaimDAO;
 
     @Inject
     public BookingLinkReservationService(Clock clock,
@@ -71,12 +75,14 @@ public class BookingLinkReservationService {
                                          PublicAgendaProposalNotifier publicAgendaProposalNotifier,
                                          BookingLinkRequestAcknowledgementNotifier bookingLinkRequestAcknowledgementNotifier,
                                          BookingLinkExtraAttendeeResolver extraAttendeeResolver,
-                                         BookingLinkResourceResolver resourceResolver) {
+                                         BookingLinkResourceResolver resourceResolver,
+                                         BookingSlotClaimDAO slotClaimDAO) {
         this.calDavClient = calDavClient;
         this.bookingLinkSlotsService = bookingLinkSlotsService;
         this.openPaaSUserDAO = openPaaSUserDAO;
         this.extraAttendeeResolver = extraAttendeeResolver;
         this.resourceResolver = resourceResolver;
+        this.slotClaimDAO = slotClaimDAO;
         this.publicAgendaProposalNotifier = publicAgendaProposalNotifier;
         this.bookingLinkRequestAcknowledgementNotifier = bookingLinkRequestAcknowledgementNotifier;
         this.bookingLinkEventIcsBuilder = new BookingLinkEventIcsBuilder(clock, meetingLinkGenerator);
@@ -85,8 +91,32 @@ public class BookingLinkReservationService {
     public Mono<BookedEvent> book(BookingLinkPublicId publicId, BookingRequest request) {
         return bookingLinkSlotsService.getBookingLink(publicId)
             .flatMap(bookingLink -> validateCalendarWriteAccess(bookingLink)
-                .then(validateSlotAvailability(bookingLink, request.slotStartUtc()))
-                .then(createBooking(bookingLink, request)));
+                .then(bookClaimedSlot(bookingLink, request)));
+    }
+
+    /**
+     * Once released, a booked slot is refused for being busy. When a request is cancelled by its client while its event is
+     * being written, the claim is left to expire, as the event may still get written.
+     */
+    private Mono<BookedEvent> bookClaimedSlot(BookingLink bookingLink, BookingRequest request) {
+        return Mono.defer(() -> {
+            AtomicBoolean writing = new AtomicBoolean();
+            return Mono.usingWhen(slotClaimDAO.claim(bookingLink.publicId(), request.slotStartUtc())
+                    .switchIfEmpty(Mono.error(() -> BookingLinkReservationException.notAvailable(bookingLink.publicId(), request.slotStartUtc()))),
+                claim -> validateSlotAvailability(bookingLink, request.slotStartUtc())
+                    .then(createBooking(bookingLink, request, writing)),
+                this::release,
+                (claim, error) -> release(claim),
+                claim -> writing.get() ? Mono.empty() : release(claim));
+        });
+    }
+
+    private Mono<Void> release(SlotClaim claim) {
+        return slotClaimDAO.release(claim)
+            .onErrorResume(error -> {
+                LOGGER.warn("Could not release the slot {} of a booking link, left to expire", claim.slotStart(), error);
+                return Mono.empty();
+            });
     }
 
     private Mono<Void> validateCalendarWriteAccess(BookingLink bookingLink) {
@@ -111,7 +141,7 @@ public class BookingLinkReservationService {
             .then();
     }
 
-    private Mono<BookedEvent> createBooking(BookingLink bookingLink, BookingRequest request) {
+    private Mono<BookedEvent> createBooking(BookingLink bookingLink, BookingRequest request, AtomicBoolean writing) {
         return Mono.zip(openPaaSUserDAO.retrieve(bookingLink.username()), resolveExtraAttendees(bookingLink), resolveResources(bookingLink))
             .flatMap(tuple -> {
                 OpenPaaSUser organizer = tuple.getT1();
@@ -127,6 +157,7 @@ public class BookingLinkReservationService {
                             bookingLink.calendarUrl().base().value(),
                             eventIcsResult.eventIdAsString());
 
+                        writing.set(true);
                         return writeEvent(bookingLink, eventIcsResult)
                             .onErrorMap(throwable -> BookingLinkReservationException.createEventFailed(bookingLink.username(), eventIcsResult.eventIdAsString(), throwable))
                             .then(notifyBookingCreated(new BookingCreated(bookingLink, request, organizer, eventIcsResult, bookedEvent)))

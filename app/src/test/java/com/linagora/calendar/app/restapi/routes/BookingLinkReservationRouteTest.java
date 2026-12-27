@@ -111,6 +111,9 @@ import net.fortuna.ical4j.model.Component;
 import net.fortuna.ical4j.model.Property;
 import net.fortuna.ical4j.model.component.VEvent;
 import net.fortuna.ical4j.model.parameter.PartStat;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 class BookingLinkReservationRouteTest {
     private static final String PASSWORD = "secret";
@@ -881,6 +884,29 @@ class BookingLinkReservationRouteTest {
         assertThat(eventIds)
             .describedAs("second booking attempt should not create another event")
             .hasSize(1);
+    }
+
+    @Test
+    void shouldBookASlotOnceWhenPostedConcurrently(TwakeCalendarGuiceServer server) {
+        BookingLink inserted = insertActiveBookingLink(server);
+        String slotStartUtc = getAvailableSlots(inserted.publicId()).getFirst();
+
+        List<Integer> statuses = Flux.range(0, 5)
+            .flatMap(i -> Mono.fromCallable(() -> given()
+                    .pathParam("bookingLinkPublicId", inserted.publicId().value())
+                    .body(bodyRequest(slotStartUtc))
+                .when()
+                    .post("/api/booking-links/{bookingLinkPublicId}/book")
+                    .statusCode())
+                .subscribeOn(Schedulers.boundedElastic()), 5)
+            .collectList()
+            .block();
+
+        assertThat(statuses).containsExactlyInAnyOrder(HttpStatus.SC_CREATED, HttpStatus.SC_UNPROCESSABLE_ENTITY,
+            HttpStatus.SC_UNPROCESSABLE_ENTITY, HttpStatus.SC_UNPROCESSABLE_ENTITY, HttpStatus.SC_UNPROCESSABLE_ENTITY);
+        assertThat(calDavClient.findUserCalendarEventIds(openPaaSUser.username(), CalendarURL.from(openPaaSUser.id()))
+            .collectList()
+            .block()).hasSize(1);
     }
 
     @Test
