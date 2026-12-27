@@ -93,10 +93,13 @@ public class MongoDBTicketDAO implements TicketStore {
         return SMono.fromPublisher(mono).map(any -> BoxedUnit.UNIT);
     }
 
+    /**
+     * Takes the ticket out of the store. Its caller retrieves it, then deletes it: of concurrent requests bearing the same
+     * ticket, a single one can then use it.
+     */
     @Override
     public SMono<Ticket> retrieve(TicketValue ticketValue) {
-        return SMono.fromPublisher(Mono.from(collection.find(Filters.eq(FIELD_ID, ticketValue.value().toString()))
-                .first())
+        return SMono.fromPublisher(Mono.from(collection.findOneAndDelete(Filters.eq(FIELD_ID, ticketValue.value().toString())))
             .map(Throwing.function(this::toTicket)));
     }
 
