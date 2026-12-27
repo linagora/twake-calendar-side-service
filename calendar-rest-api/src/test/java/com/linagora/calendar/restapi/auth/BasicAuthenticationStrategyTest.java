@@ -28,11 +28,14 @@ import java.util.Base64;
 import java.util.Optional;
 
 import org.apache.james.core.Username;
+import org.apache.james.jmap.exceptions.UnauthorizedException;
 import org.apache.james.mailbox.store.RandomMailboxSessionIdGenerator;
 import org.apache.james.metrics.tests.RecordingMetricFactory;
 import org.apache.james.user.api.UsersRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.linagora.calendar.restapi.RestApiConfiguration;
 import com.linagora.calendar.storage.SimpleSessionProvider;
@@ -69,6 +72,15 @@ class BasicAuthenticationStrategyTest {
     void basicAuthShouldRejectUrlSafeBase64Characters() {
         assertThatThrownBy(() -> testee.createMailboxSession(requestWithAuthorization("Basic YWJj-_#=")).block())
             .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"-\r\nforged: line@domain.tld", "a@b@\u001b[31mc", "@"})
+    void basicAuthShouldNotQuoteAnInvalidUsername(String login) {
+        assertThatThrownBy(() -> testee.createMailboxSession(requestWithAuthorization("Basic " + encode(login + ":password"))).block())
+            .isInstanceOf(UnauthorizedException.class)
+            .hasMessage("Invalid username in basic auth credentials")
+            .hasNoCause();
     }
 
     private static String encode(String credentials) {
