@@ -19,11 +19,15 @@
 package com.linagora.calendar.dav.importer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 class ContactToImportTest {
 
@@ -69,5 +73,32 @@ class ContactToImportTest {
         assertThat(new String(contacts.getFirst().payload(), StandardCharsets.UTF_8))
             .contains("FN:Someone")
             .contains("EMAIL:someone@example.com");
+    }
+
+    @ParameterizedTest
+    @CsvSource({"3.0, 40", "2.1, 20000"})
+    void parseShouldDropEmbeddedVCardsWhateverTheirDepth(String version, int depth) {
+        String vcard = "BEGIN:VCARD\r\nVERSION:" + version + "\r\nFN:Someone\r\n"
+            + "AGENT:\r\nBEGIN:VCARD\r\n".repeat(depth)
+            + "END:VCARD\r\n".repeat(depth)
+            + "EMAIL:someone@example.com\r\nEND:VCARD\r\n";
+
+        List<ContactToImport> contacts = assertTimeoutPreemptively(Duration.ofSeconds(20),
+            () -> ContactToImport.parse(vcard.getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(contacts).singleElement()
+            .satisfies(contact -> assertThat(new String(contact.payload(), StandardCharsets.UTF_8))
+                .contains("FN:Someone")
+                .contains("EMAIL:someone@example.com")
+                .doesNotContain("AGENT"));
+    }
+
+    @Test
+    void parseShouldKeepAnAgentGivenByItsUri() {
+        byte[] vcard = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Someone\r\nAGENT;VALUE=uri:https://example.com/agent.vcf\r\nEND:VCARD\r\n"
+            .getBytes(StandardCharsets.UTF_8);
+
+        assertThat(new String(ContactToImport.parse(vcard).getFirst().payload(), StandardCharsets.UTF_8))
+            .contains("https://example.com/agent.vcf");
     }
 }

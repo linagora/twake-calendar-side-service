@@ -695,3 +695,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent ([issue #1800](https://github.com/linagora/twake-calendar-side-service/issues/1800)), to be confirmed by chibenwa
 - Why: the task is meant to clean up after a compromised link, often before the owner resets it, so its logs would hand a still usable credential, with its owner, to whoever reads them.
 - Scope: calendar-webadmin `BookingLinkEventDeletionService`; `BookingLinkEventDeletionTaskAdditionalInformationDTO` unchanged.
+
+## 2026-12-27, [Tech] A vCard embedded in an AGENT property is dropped at import
+
+- Decision: the vCard imports (`POST /api/import` and WebAdmin) remove the AGENT properties holding a vCard before writing the contact. An AGENT given by its URI is kept. The rest of the contact is imported.
+- Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
+- Why: vCard 3.0 escapes an embedded vCard again at each level of nesting, which doubles its backslashes: a file of about 1 KB with 30 levels asked for gigabytes when written back, and took the whole JVM down. vCard 4.0 no longer has AGENT, so dropping it loses nothing a client displays, where refusing the contact would.
+- Scope: calendar-dav `ContactToImport`.

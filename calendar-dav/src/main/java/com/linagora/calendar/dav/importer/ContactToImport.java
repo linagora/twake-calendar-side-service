@@ -24,6 +24,7 @@ import java.util.Optional;
 
 import ezvcard.Ezvcard;
 import ezvcard.VCard;
+import ezvcard.property.Agent;
 import ezvcard.property.Uid;
 import ezvcard.property.VCardProperty;
 
@@ -33,6 +34,9 @@ import ezvcard.property.VCardProperty;
  *
  * <p>The ez-vcard reader accepts properties its writer refuses (empty or invalid names, invalid parameter
  * values...). Such properties are dropped so that one malformed line does not reject the whole import.
+ *
+ * <p>So are the vCards embedded in AGENT properties, which vCard 4.0 no longer has: an embedded vCard is escaped again
+ * at each level of nesting, so that writing a few dozen levels, a file of 1 KB, would take gigabytes.
  */
 public record ContactToImport(String resourceName, VCard vcard, byte[] payload) {
 
@@ -49,8 +53,18 @@ public record ContactToImport(String resourceName, VCard vcard, byte[] payload) 
             .map(Uid::getValue)
             .orElse(null));
         vcard.setUid(new Uid(resourceName));
+        removeEmbeddedVCards(vcard);
 
         return new ContactToImport(resourceName, vcard, write(vcard));
+    }
+
+    private static void removeEmbeddedVCards(VCard vcard) {
+        List<Agent> embedded = vcard.getProperties(Agent.class)
+            .stream()
+            .filter(agent -> agent.getVCard() != null)
+            .toList();
+
+        embedded.forEach(vcard::removeProperty);
     }
 
     private static byte[] write(VCard vcard) {
