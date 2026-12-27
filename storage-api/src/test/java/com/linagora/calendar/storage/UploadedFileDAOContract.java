@@ -19,6 +19,7 @@
 package com.linagora.calendar.storage;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Durations.ONE_HUNDRED_MILLISECONDS;
 
 import java.time.Duration;
@@ -31,10 +32,15 @@ import org.awaitility.Awaitility;
 import org.awaitility.core.ConditionFactory;
 import org.junit.jupiter.api.Test;
 
+import com.linagora.calendar.storage.UploadQuota.TooManyUploadsException;
 import com.linagora.calendar.storage.UploadedFileDAO.UploadedFileSize;
 import com.linagora.calendar.storage.model.Upload;
 import com.linagora.calendar.storage.model.UploadedFile;
 import com.linagora.calendar.storage.model.UploadedMimeType;
+
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 
 public interface UploadedFileDAOContract {
 
@@ -78,6 +84,140 @@ public interface UploadedFileDAOContract {
     }
 
     @Test
+    default void startImportShouldReturnTheFileOnce() {
+        Upload upload = upload();
+        OpenPaaSId id = testee().saveFile(USER_1, upload).block();
+
+        assertThat(testee().startImport(USER_2, id).blockOptional()).isEmpty();
+        assertThat(testee().startImport(USER_1, id).block()).isEqualTo(UploadedFile.fromUpload(USER_1, id, upload));
+        assertThat(testee().startImport(USER_1, id).blockOptional()).isEmpty();
+    }
+
+    @Test
+    default void startImportShouldReturnTheFileToOneOfConcurrentCalls() {
+        OpenPaaSId id = testee().saveFile(USER_1, upload()).block();
+
+        List<UploadedFile> started = Flux.range(0, 50)
+            .flatMap(i -> testee().startImport(USER_1, id).subscribeOn(Schedulers.boundedElastic()), 50)
+            .collectList().block();
+
+        assertThat(started).hasSize(1);
+    }
+
+    @Test
+    default void giveUpImportShouldMakeTheFileAvailableAgain() {
+        OpenPaaSId id = testee().saveFile(USER_1, upload()).block();
+        testee().startImport(USER_1, id).block();
+
+        testee().giveUpImport(USER_2, id).block();
+        assertThat(testee().startImport(USER_1, id).blockOptional()).isEmpty();
+
+        testee().giveUpImport(USER_1, id).block();
+        assertThat(testee().startImport(USER_1, id).blockOptional()).isPresent();
+    }
+
+    @Test
+    default void deletePendingFileShouldKeepAFileBeingImported() {
+        OpenPaaSId pending = testee().saveFile(USER_1, upload()).block();
+        OpenPaaSId importing = testee().saveFile(USER_1, upload()).block();
+        testee().startImport(USER_1, importing).block();
+
+        assertThat(testee().deletePendingFile(USER_2, pending).block()).isFalse();
+        assertThat(testee().deletePendingFile(USER_1, pending).block()).isTrue();
+        assertThat(testee().deletePendingFile(USER_1, pending).block()).isFalse();
+        assertThat(testee().deletePendingFile(USER_1, importing).block()).isFalse();
+        assertThat(testee().listFileSizes(USER_1).collectList().block())
+            .containsExactly(new UploadedFileSize(importing, DATA.length, true));
+    }
+
+    @Test
+    default void deleteFileShouldDeleteAFileBeingImported() {
+        OpenPaaSId id = testee().saveFile(USER_1, upload()).block();
+        testee().startImport(USER_1, id).block();
+
+        testee().deleteFile(USER_1, id).block();
+
+        assertThat(testee().listFileSizes(USER_1).collectList().block()).isEmpty();
+    }
+
+    @Test
+    default void uploadQuotaShouldHoldUnderConcurrentUploadsAndImports() {
+        // Two quotas, as two nodes sharing the database
+        List<UploadQuota> nodes = List.of(quota(5), quota(5));
+
+        List<OpenPaaSId> started = Flux.range(0, 200)
+            .flatMap(i -> nodes.get(i % 2).saveFile(USER_1, upload())
+                .onErrorResume(TooManyUploadsException.class, e -> Mono.empty())
+                .flatMap(id -> testee().startImport(USER_1, id))
+                .map(UploadedFile::id)
+                .subscribeOn(Schedulers.boundedElastic()), 50)
+            .collectList().block();
+
+        // No import ends here: more than 5 of them would mean that as many could run at once
+        assertThat(started).hasSizeBetween(1, 5);
+        assertThat(testee().listFileSizes(USER_1).collectList().block()).hasSizeLessThanOrEqualTo(5);
+    }
+
+    @Test
+    default void uploadQuotaShouldDeleteTheOldestPendingFile() {
+        UploadQuota quota = quota(3);
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        OpenPaaSId importing = quota.saveFile(USER_1, upload(now.minusSeconds(4))).block();
+        testee().startImport(USER_1, importing).block();
+        quota.saveFile(USER_1, upload(now.minusSeconds(3))).block();
+        OpenPaaSId recent = quota.saveFile(USER_1, upload(now.minusSeconds(2))).block();
+
+        OpenPaaSId last = quota.saveFile(USER_1, upload(now)).block();
+
+        assertThat(testee().listFileSizes(USER_1).map(UploadedFileSize::id).collectList().block())
+            .containsExactly(importing, recent, last);
+    }
+
+    @Test
+    default void uploadQuotaShouldRefuseAFileWhenImportsLeaveNoRoom() {
+        UploadQuota quota = quota(2);
+        OpenPaaSId first = quota.saveFile(USER_1, upload()).block();
+        OpenPaaSId second = quota.saveFile(USER_1, upload()).block();
+        testee().startImport(USER_1, first).block();
+        testee().startImport(USER_1, second).block();
+
+        assertThatThrownBy(() -> quota.saveFile(USER_1, upload()).block()).isInstanceOf(TooManyUploadsException.class);
+        assertThat(testee().listFileSizes(USER_1).collectList().block()).hasSize(2);
+
+        testee().deleteFile(USER_1, first).block();
+        assertThat(quota.saveFile(USER_1, upload()).block()).isNotNull();
+    }
+
+    @Test
+    default void uploadQuotaShouldKeepTheOtherFilesWhenDeletingThemIsNotEnough() {
+        UploadQuota quota = new UploadQuota(testee(), new FileUploadConfiguration(FileUploadConfiguration.DEFAULT_EXPIRATION, 10L));
+        OpenPaaSId importing = quota.saveFile(USER_1, upload(8)).block();
+        testee().startImport(USER_1, importing).block();
+        OpenPaaSId pending = quota.saveFile(USER_1, upload(1)).block();
+
+        assertThatThrownBy(() -> quota.saveFile(USER_1, upload(3)).block()).isInstanceOf(TooManyUploadsException.class);
+
+        assertThat(testee().listFileSizes(USER_1).map(UploadedFileSize::id).collectList().block())
+            .containsExactlyInAnyOrder(importing, pending);
+    }
+
+    private UploadQuota quota(int maxFiles) {
+        return new UploadQuota(testee(), new FileUploadConfiguration(FileUploadConfiguration.DEFAULT_EXPIRATION, FileUploadConfiguration.DEFAULT_USER_TOTAL_LIMIT, maxFiles));
+    }
+
+    private static Upload upload() {
+        return upload(Instant.now().truncatedTo(ChronoUnit.MILLIS));
+    }
+
+    private static Upload upload(Instant created) {
+        return new Upload(FILE_NAME, UploadedMimeType.TEXT_CALENDAR, created, (long) DATA.length, DATA);
+    }
+
+    private static Upload upload(int size) {
+        return new Upload(FILE_NAME, UploadedMimeType.TEXT_CALENDAR, Instant.now().truncatedTo(ChronoUnit.MILLIS), (long) size, new byte[size]);
+    }
+
+    @Test
     default void listFilesShouldReturnOnlyFilesOfGivenUser() {
         Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
         Upload upload1 = new Upload("file1", UploadedMimeType.TEXT_CALENDAR, now, (long) DATA.length, DATA);
@@ -103,7 +243,7 @@ public interface UploadedFileDAOContract {
         OpenPaaSId id3 = testee().saveFile(USER_1, new Upload("file3", UploadedMimeType.TEXT_CALENDAR, now.minusSeconds(10), (long) DATA_2.length, DATA_2)).block();
 
         assertThat(testee().listFileSizes(USER_1).collectList().block())
-            .containsExactly(new UploadedFileSize(id3, DATA_2.length), new UploadedFileSize(id1, DATA.length));
+            .containsExactly(new UploadedFileSize(id3, DATA_2.length, false), new UploadedFileSize(id1, DATA.length, false));
     }
 
     @Test

@@ -53,6 +53,7 @@ import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
 import com.linagora.calendar.storage.UploadedFileDAO;
 import com.linagora.calendar.storage.model.ImportId;
+import com.linagora.calendar.storage.model.UploadedFile;
 import com.linagora.calendar.storage.model.UploadedMimeType;
 
 import io.netty.handler.codec.http.HttpMethod;
@@ -151,17 +152,52 @@ public class ImportRoute extends CalendarRoute {
 
         ImportTarget target = ImportTarget.parse(request.target);
 
-        return fileDAO.getFile(session.getUser(), new OpenPaaSId(request.fileId))
-            .switchIfEmpty(Mono.error(new IllegalArgumentException("Uploaded file not found")))
-            .map(uploadedFile -> ImportCommand.create(getImportType(uploadedFile.uploadedMimeType()), uploadedFile, target.baseId().value(), target.collectionId()))
+        OpenPaaSId fileId = new OpenPaaSId(request.fileId);
+
+        // Marked before anything else: a file is thus held in memory once, however many requests ask for it.
+        // Cached, as this ignores the cancellation of a client going away: the file would else stay marked, but not imported.
+        return fileDAO.startImport(session.getUser(), fileId)
+            .switchIfEmpty(Mono.error(ImportRoute::fileNotFound))
+            .flatMap(uploadedFile -> prepareImport(uploadedFile, target, session)
+                .onErrorResume(error -> giveUpImport(fileId, session).then(Mono.error(error))))
+            .doOnNext(importCommand -> runImport(importCommand, fileId, session))
+            .map(ImportCommand::importId)
+            .cache();
+    }
+
+    private Mono<ImportCommand> prepareImport(UploadedFile uploadedFile, ImportTarget target, MailboxSession session) {
+        return Mono.fromCallable(() -> ImportCommand.create(getImportType(uploadedFile.uploadedMimeType()), uploadedFile, target.baseId().value(), target.collectionId()))
             .filter(importCommand -> importCommand.importType() == target.importType())
             .switchIfEmpty(Mono.error(new IllegalArgumentException("Uploaded file type does not match target")))
-            .flatMap(importCommand -> checkWriteAccess(importCommand, session).thenReturn(importCommand))
-            .doOnSuccess(importCommand -> importProcessor.process(importCommand, session)
-                .doOnSuccess(unused -> LOGGER.info("Import of {} with fileId {} completed successfully", importCommand.importType().name(), request.fileId))
-                .doOnError(ex -> LOGGER.error("Error during import of {} with fileId {}", importCommand.importType().name(), request.fileId, ex))
-                .subscribe())
-            .map(ImportCommand::importId);
+            .flatMap(importCommand -> checkWriteAccess(importCommand, session).thenReturn(importCommand));
+    }
+
+    private Mono<Void> giveUpImport(OpenPaaSId fileId, MailboxSession session) {
+        return fileDAO.giveUpImport(session.getUser(), fileId)
+            .onErrorResume(error -> {
+                LOGGER.warn("Could not make the file {} available again, it counts in the quota of its user until it expires", fileId.value(), error);
+                return Mono.empty();
+            });
+    }
+
+    /**
+     * The import goes on once the request is answered. The file is deleted at its end, as it counts in the quota of the user
+     * until then, which bounds the imports they run at once.
+     */
+    private void runImport(ImportCommand importCommand, OpenPaaSId fileId, MailboxSession session) {
+        Mono.defer(() -> importProcessor.process(importCommand, session))
+            .doOnSuccess(unused -> LOGGER.info("Import of {} with fileId {} completed successfully", importCommand.importType().name(), fileId.value()))
+            .onErrorResume(ex -> {
+                LOGGER.error("Error during import of {} with fileId {}", importCommand.importType().name(), fileId.value(), ex);
+                return Mono.empty();
+            })
+            .then(Mono.defer(() -> fileDAO.deleteFile(session.getUser(), fileId)))
+            .subscribe(unused -> { },
+                error -> LOGGER.warn("Could not delete the imported file {}, it counts in the quota of its user until it expires", fileId.value(), error));
+    }
+
+    private static IllegalArgumentException fileNotFound() {
+        return new IllegalArgumentException("Uploaded file not found");
     }
 
     private Mono<Void> checkWriteAccess(ImportCommand importCommand, MailboxSession session) {

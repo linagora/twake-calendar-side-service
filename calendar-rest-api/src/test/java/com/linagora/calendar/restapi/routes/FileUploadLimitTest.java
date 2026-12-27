@@ -74,7 +74,7 @@ class FileUploadLimitTest {
     void concurrentUploadsShouldNotExceedTheLimit() {
         List<Integer> statuses = Flux.range(0, 50).flatMap(i -> upload(), 50).collectList().block();
 
-        assertThat(statuses).hasSize(50).containsOnly(201);
+        assertThat(statuses).hasSize(50).contains(201).isSubsetOf(201, 429);
         assertThat(fileDAO.listFileSizes(USER).collectList().block()).hasSize(3);
     }
 

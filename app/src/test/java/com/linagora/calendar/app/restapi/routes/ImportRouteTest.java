@@ -1218,22 +1218,18 @@ public class ImportRouteTest {
             END:VCALENDAR
             """.getBytes(StandardCharsets.UTF_8);
 
-        OpenPaaSId fileId = server.getProbe(CalendarDataProbe.class)
+        String target = "/calendars/%s/%s.json".formatted(openPaaSUser.id().value(), openPaaSUser.id().value());
+        OpenPaaSId firstFileId = server.getProbe(CalendarDataProbe.class)
             .saveUploadedFile(openPaaSUser.username(), new Upload("abc.ics", UploadedMimeType.TEXT_CALENDAR, Instant.now(), (long) ics.length, ics));
-
-        String requestBody = """
-            {
-                "fileId": "%s",
-                "target": "/calendars/%s/%s.json"
-            }
-            """.formatted(fileId.value(), openPaaSUser.id().value(), openPaaSUser.id().value());
+        OpenPaaSId secondFileId = server.getProbe(CalendarDataProbe.class)
+            .saveUploadedFile(openPaaSUser.username(), new Upload("abc.ics", UploadedMimeType.TEXT_CALENDAR, Instant.now(), (long) ics.length, ics));
 
         server.getProbe(CalendarDataProbe.class)
             .exportCalendarFromCalDav(new CalendarURL(openPaaSUser.id(), openPaaSUser.id()),
                 MailboxSessionUtil.create(openPaaSUser.username()));
 
         JsonPath firstResponse = given()
-            .body(requestBody)
+            .body(importRequestBody(firstFileId, target))
         .when()
             .post("/api/import")
         .then()
@@ -1242,7 +1238,7 @@ public class ImportRouteTest {
             .jsonPath();
 
         JsonPath secondResponse = given()
-            .body(requestBody)
+            .body(importRequestBody(secondFileId, target))
         .when()
             .post("/api/import")
         .then()
@@ -1254,6 +1250,27 @@ public class ImportRouteTest {
         String secondImportId = secondResponse.getString("importId");
 
         assertThat(firstImportId).isNotEqualTo(secondImportId);
+    }
+
+    @Test
+    void shouldImportAnUploadedFileOnce(TwakeCalendarGuiceServer server) {
+        OpenPaaSId fileId = saveIcsFile(server, UUID.randomUUID().toString());
+        String requestBody = importRequestBody(fileId, "/calendars/%s/%s.json".formatted(openPaaSUser.id().value(), openPaaSUser.id().value()));
+
+        given()
+            .body(requestBody)
+        .when()
+            .post("/api/import")
+        .then()
+            .statusCode(HttpStatus.SC_ACCEPTED);
+
+        given()
+            .body(requestBody)
+        .when()
+            .post("/api/import")
+        .then()
+            .statusCode(HttpStatus.SC_BAD_REQUEST)
+            .body("error.details", equalTo("Uploaded file not found"));
     }
 
 }

@@ -20,8 +20,11 @@ package com.linagora.calendar.storage.mongodb;
 
 import static com.mongodb.client.model.Filters.and;
 import static com.mongodb.client.model.Filters.eq;
+import static com.mongodb.client.model.Filters.ne;
 import static com.mongodb.client.model.Indexes.ascending;
 import static com.mongodb.client.model.Projections.include;
+import static com.mongodb.client.model.Updates.set;
+import static com.mongodb.client.model.Updates.unset;
 
 import java.util.Comparator;
 import java.util.Date;
@@ -30,6 +33,7 @@ import jakarta.inject.Inject;
 
 import org.apache.james.core.Username;
 import org.bson.Document;
+import org.bson.conversions.Bson;
 import org.bson.types.Binary;
 import org.bson.types.ObjectId;
 
@@ -49,6 +53,7 @@ import reactor.core.publisher.Mono;
 public class MongoDBUploadedFileDAO implements UploadedFileDAO {
 
     public static final String COLLECTION = "twake_calendar_uploaded_files";
+    private static final String IMPORTING = "importing";
 
     private final MongoCollection<Document> collection;
 
@@ -87,6 +92,33 @@ public class MongoDBUploadedFileDAO implements UploadedFileDAO {
     }
 
     @Override
+    public Mono<UploadedFile> startImport(Username username, OpenPaaSId id) {
+        return Mono.from(collection.findOneAndUpdate(pendingFile(username, id), set(IMPORTING, true)))
+            .map(this::toUploadedFile);
+    }
+
+    @Override
+    public Mono<Void> giveUpImport(Username username, OpenPaaSId id) {
+        return Mono.from(collection.updateOne(and(
+                eq("_id", new ObjectId(id.value())),
+                eq("username", username.asString())), unset(IMPORTING)))
+            .then();
+    }
+
+    @Override
+    public Mono<Boolean> deletePendingFile(Username username, OpenPaaSId id) {
+        return Mono.from(collection.deleteOne(pendingFile(username, id)))
+            .map(result -> result.getDeletedCount() > 0);
+    }
+
+    private static Bson pendingFile(Username username, OpenPaaSId id) {
+        return and(
+            eq("_id", new ObjectId(id.value())),
+            eq("username", username.asString()),
+            ne(IMPORTING, true));
+    }
+
+    @Override
     public Mono<Void> deleteFile(Username username, OpenPaaSId id) {
         return Mono.from(collection.deleteOne(and(
             eq("_id", new ObjectId(id.value())),
@@ -104,11 +136,11 @@ public class MongoDBUploadedFileDAO implements UploadedFileDAO {
     @Override
     public Flux<UploadedFileSize> listFileSizes(Username username) {
         return Flux.from(collection.find(eq("username", username.asString()))
-                .projection(include("size", "created")))
+                .projection(include("size", "created", IMPORTING)))
             // By MongoDB, the sort could hold the content of the files. The id orders the files of a same millisecond, for all to agree
             .sort(Comparator.comparing((Document doc) -> doc.getDate("created"))
                 .thenComparing(doc -> doc.getObjectId("_id")))
-            .map(doc -> new UploadedFileSize(new OpenPaaSId(doc.getObjectId("_id").toHexString()), doc.getLong("size")));
+            .map(doc -> new UploadedFileSize(new OpenPaaSId(doc.getObjectId("_id").toHexString()), doc.getLong("size"), doc.getBoolean(IMPORTING, false)));
     }
 
     @Override

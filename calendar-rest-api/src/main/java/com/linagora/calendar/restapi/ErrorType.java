@@ -27,6 +27,7 @@ public enum ErrorType {
     NOT_FOUND("NotFound"),
     PAYLOAD_TOO_LARGE("PayloadTooLarge"),
     UNPROCESSABLE_ENTITY("UnprocessableEntity"),
+    TOO_MANY_REQUESTS("TooManyRequests"),
     SERVICE_UNAVAILABLE("ServiceUnavailable"),
     SERVER_ERROR("ServerError"),
     INACTIVE_BOOKING_LINK("InactiveBookingLink"),
@@ -41,6 +42,7 @@ public enum ErrorType {
             case 404 -> NOT_FOUND;
             case 413 -> PAYLOAD_TOO_LARGE;
             case 422 -> UNPROCESSABLE_ENTITY;
+            case 429 -> TOO_MANY_REQUESTS;
             case 503 -> SERVICE_UNAVAILABLE;
             default -> SERVER_ERROR;
         };

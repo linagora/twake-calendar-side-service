@@ -41,12 +41,14 @@ import com.google.common.base.Throwables;
 import com.linagora.calendar.storage.FileUploadConfiguration;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.UploadQuota;
+import com.linagora.calendar.storage.UploadQuota.TooManyUploadsException;
 import com.linagora.calendar.storage.UploadedFileDAO;
 import com.linagora.calendar.storage.model.Upload;
 import com.linagora.calendar.storage.model.UploadedMimeType;
 
 import io.netty.handler.codec.DecoderException;
 import io.netty.handler.codec.http.HttpMethod;
+import io.netty.handler.codec.http.HttpResponseStatus;
 import io.netty.handler.codec.http.QueryStringDecoder;
 import io.netty.handler.codec.http.multipart.FileUpload;
 import reactor.core.publisher.Mono;
@@ -113,7 +115,9 @@ public class FileUploadRoute extends CalendarRoute {
             .flatMap(bytes -> response.status(201)
                 .header("Content-Type", "application/json;charset=utf-8")
                 .sendByteArray(Mono.just(bytes))
-                .then());
+                .then())
+            .onErrorResume(TooManyUploadsException.class,
+                exception -> ErrorResponseHandler.handle(response, HttpResponseStatus.TOO_MANY_REQUESTS, exception));
     }
 
     private Mono<byte[]> getUploadedData(HttpServerRequest request, long fileSize) {
