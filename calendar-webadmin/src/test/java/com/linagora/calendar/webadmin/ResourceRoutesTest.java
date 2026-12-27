@@ -125,6 +125,34 @@ class ResourceRoutesTest {
         webAdminServer.destroy();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"action=Export", "action=EXPORT", "action=%20export", "action=export%20", "action=Import", "action=%20import", "action=export&action=import"})
+    void actionShouldBeMatchedExactly(String query) {
+        String resourceId = createDavResource();
+
+        given()
+            .urlEncodingEnabled(false)
+        .when()
+            .post("/domains/" + DOMAIN + "/resources/" + resourceId + "?" + query)
+        .then()
+            .statusCode(400)
+            .body("type", is("InvalidArgument"));
+    }
+
+    @Test
+    void actionShouldNotBeReadFromAFormBody() {
+        String resourceId = createDavResource();
+
+        given()
+            .contentType("application/x-www-form-urlencoded")
+            .body("action=export")
+        .when()
+            .post("/domains/" + DOMAIN + "/resources/" + resourceId)
+        .then()
+            .statusCode(400)
+            .body("type", is("InvalidArgument"));
+    }
+
     private ResourceId createResource(OpenPaaSDomain domain, OpenPaaSUser creator, OpenPaaSUser... administrators) {
         return resourceService.create(
             new ResourceInsertRequest(creator.id(), "Descripting", domain.id(), "laptop", "Resource name"),

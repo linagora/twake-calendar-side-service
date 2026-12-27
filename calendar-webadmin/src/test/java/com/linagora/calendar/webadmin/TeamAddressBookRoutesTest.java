@@ -490,15 +490,6 @@ class TeamAddressBookRoutesTest {
     }
 
     @Test
-    void actionShouldBeCaseInsensitiveAndTrimmed() {
-        String bookId = createBook(domain);
-
-        given().queryParam("action", " ExPoRt ")
-        .when().post(bookPath(domain, bookId))
-        .then().statusCode(200);
-    }
-
-    @Test
     void readMemberShouldReadContactsButNotWriteOrShare() throws IOException {
         String bookId = createBook(domain);
         OpenPaaSUser member = newUser(domain);
@@ -927,6 +918,34 @@ class TeamAddressBookRoutesTest {
                   "public_right": "{DAV:}all"
                 }
                 """)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"action=Export", "action=EXPORT", "action=%20export", "action=export%20", "action=Import", "action=%20import", "action=export&action=import"})
+    void actionShouldBeMatchedExactly(String query) {
+        String bookId = createBook(domain);
+
+        given()
+            .urlEncodingEnabled(false)
+        .when()
+            .post(bookPath(domain, bookId) + "?" + query)
+        .then()
+            .statusCode(400)
+            .body("type", is("InvalidArgument"));
+    }
+
+    @Test
+    void actionShouldNotBeReadFromAFormBody() {
+        String bookId = createBook(domain);
+
+        given()
+            .contentType("application/x-www-form-urlencoded")
+            .body("action=export")
+        .when()
+            .post(bookPath(domain, bookId))
+        .then()
+            .statusCode(400)
+            .body("type", is("InvalidArgument"));
     }
 
     private String createBook(OpenPaaSDomain owner) {

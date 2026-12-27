@@ -19,17 +19,16 @@
 package com.linagora.calendar.webadmin;
 
 import static com.linagora.calendar.dav.ResourceService.ONLY_ACTIVE;
+import static com.linagora.calendar.webadmin.WebAdminRouteUtils.action;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.createdTaskResponse;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.invalidBody;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.wrapDavErrors;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Locale;
 
 import jakarta.inject.Inject;
 
-import org.apache.commons.lang3.StringUtils;
 import org.apache.james.task.TaskId;
 import org.apache.james.task.TaskManager;
 import org.apache.james.webadmin.Constants;
@@ -112,7 +111,7 @@ public class DomainCalendarContentHandler {
     }
 
     public String exportOrImport(Request request, Response response, CalendarResolver calendarResolver) {
-        String action = StringUtils.trimToEmpty(request.queryParams(ACTION_QUERY_PARAM)).toLowerCase(Locale.US);
+        String action = action(request);
 
         return switch (action) {
             case EXPORT_ACTION -> exportCalendar(response, calendarResolver.resolve(!ONLY_ACTIVE));

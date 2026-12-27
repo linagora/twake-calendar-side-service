@@ -33,6 +33,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.UUID;
 
 import javax.net.ssl.SSLException;
 
@@ -114,6 +115,17 @@ public class BookingLinkEventDeletionTest {
     @AfterEach
     void tearDown() {
         webAdminServer.destroy();
+    }
+
+    @Test
+    void actionShouldNotBeReadFromAFormBody() {
+        given()
+            .contentType("application/x-www-form-urlencoded")
+            .body("action=deleteEvents")
+        .when()
+            .post("/users/bob@linagora.com/booking-links/" + UUID.randomUUID())
+        .then()
+            .statusCode(400);
     }
 
     @Test

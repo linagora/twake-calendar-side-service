@@ -19,6 +19,7 @@
 package com.linagora.calendar.webadmin;
 
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.NOT_A_JSON_OBJECT_MESSAGE;
+import static com.linagora.calendar.webadmin.WebAdminRouteUtils.action;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.invalidBody;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.parseDtoBody;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.retrieveUser;
@@ -106,7 +107,6 @@ public class BookingLinkUserRoutes implements Routes {
     private static final String BOOKING_LINK_PATH = BOOKING_LINKS_PATH + SEPARATOR + PUBLIC_ID_PARAM;
     private static final String RESET_PATH = BOOKING_LINK_PATH + SEPARATOR + "reset";
 
-    private static final String ACTION_PARAM = "action";
     private static final String SINCE_PARAM = "since";
     private static final String DELETE_EVENTS_ACTION = "deleteEvents";
     private static final String FIELD_TASK_ID = "taskId";
@@ -175,7 +175,7 @@ public class BookingLinkUserRoutes implements Routes {
     }
 
     private Map<String, String> postBookingLink(Request request, Response response) {
-        String action = request.queryParams(ACTION_PARAM);
+        String action = action(request);
         if (DELETE_EVENTS_ACTION.equals(action)) {
             return submitDeleteEventsTask(request, response);
         }

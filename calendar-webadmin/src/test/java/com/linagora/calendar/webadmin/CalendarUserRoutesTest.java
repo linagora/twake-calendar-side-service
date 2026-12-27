@@ -104,6 +104,17 @@ class CalendarUserRoutesTest {
     }
 
     @Test
+    void actionShouldNotBeReadFromAFormBody() {
+        given()
+            .contentType("application/x-www-form-urlencoded")
+            .body("action=addMissingFields")
+        .when()
+            .post()
+        .then()
+            .statusCode(400);
+    }
+
+    @Test
     void getUsersShouldReturnUsers() {
         OpenPaaSUser user = userDAO.add(Username.of("james@linagora.com"), "James", "Bond").block();
 

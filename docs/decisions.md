@@ -814,3 +814,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier, 2026-12-27 session
 - Why: a confirmation, served here or by the calendar application, costs the administrators of a resource one more click for each request. An answer given by mistake can be changed in the calendar of the resource.
 - Scope: calendar-rest-api `ResourceParticipationRoute`; calendar-amqp `EventResourceHandler`. No code change.
+
+## 2026-12-27, [Tech] The `action` of the WebAdmin export and import routes is matched exactly
+
+- Decision: the routes exporting, importing or copying a calendar or an address book (users, domains, team calendars, team address books, resources) only accept `export`, `import` and `copyFrom` as written here, read from the query string alone and given once. Another case, a space, an action sent in a form body or given twice answers 400. The actions of the registered users and of the booking links are read the same way.
+- Decided by: Benoit Tellier for the exact match, 2026-12-27 session. Agent, to be confirmed by Benoit Tellier: the query string alone, and a single action.
+- Why: webadmin-proxy compares the action of the query string exactly to authorize a request. A profile refused `export` obtained it with `Export` or `%20export`, and any other difference between the two readings gives the same bypass.
+- Scope: calendar-webadmin `WebAdminRouteUtils.action`, the routes above, `CalendarUserRoutes` and `BookingLinkUserRoutes`.

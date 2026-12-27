@@ -680,44 +680,6 @@ public class UserCalendarRoutesTest {
             .body("type", is("InvalidArgument"));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"EXPORT", "Export", "eXpOrT"})
-    void exportShouldBeCaseInsensitive(String action) {
-        String calendarId = createCalendar(user, "Calendar to export");
-        importEvent(user, calendarId, "event-to-export", "Exported event");
-
-        String ics = given()
-            .queryParam("action", action)
-        .when()
-            .post("/users/{username}/calendars/{calendarId}", user.username().asString(), calendarId)
-        .then()
-            .statusCode(200)
-            .extract()
-            .asString();
-
-        assertThat(ics).contains("UID:event-to-export");
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"IMPORT", "Import", "iMpOrT"})
-    void importShouldBeCaseInsensitive(String action) {
-        String calendarId = createCalendar(user, "Calendar to fill");
-
-        String taskId = given()
-            .queryParam("action", action)
-            .body(icsOf(event("imported-event", "Imported event")))
-        .when()
-            .post("/users/{username}/calendars/{calendarId}", user.username().asString(), calendarId)
-        .then()
-            .statusCode(201)
-            .extract()
-            .jsonPath()
-            .getString("taskId");
-        awaitTask(taskId);
-
-        assertThat(exportCalendar(user, calendarId)).contains("UID:imported-event");
-    }
-
     @Test
     void exportShouldReturn400WhenActionIsNotSupported() {
         String calendarId = createCalendar(user, "Calendar");
@@ -1049,6 +1011,34 @@ public class UserCalendarRoutesTest {
             .statusCode(404)
             .body("type", is("notFound"))
             .body("message", is("User does not exist"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"action=Export", "action=EXPORT", "action=%20export", "action=export%20", "action=Import", "action=%20import", "action=export&action=import"})
+    void actionShouldBeMatchedExactly(String query) {
+        String calendarId = createCalendar(user, "Calendar");
+
+        given()
+            .urlEncodingEnabled(false)
+        .when()
+            .post("/users/" + user.username().asString() + "/calendars/" + calendarId + "?" + query)
+        .then()
+            .statusCode(400)
+            .body("type", is("InvalidArgument"));
+    }
+
+    @Test
+    void actionShouldNotBeReadFromAFormBody() {
+        String calendarId = createCalendar(user, "Calendar");
+
+        given()
+            .contentType("application/x-www-form-urlencoded")
+            .body("action=export")
+        .when()
+            .post("/users/" + user.username().asString() + "/calendars/" + calendarId)
+        .then()
+            .statusCode(400)
+            .body("type", is("InvalidArgument"));
     }
 
     private String exportCalendar(OpenPaaSUser targetUser, String calendarId) {

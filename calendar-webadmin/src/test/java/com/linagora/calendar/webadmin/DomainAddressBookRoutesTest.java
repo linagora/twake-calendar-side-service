@@ -108,6 +108,34 @@ public class DomainAddressBookRoutesTest {
             new LdapUserContactMapper(LdapVCardPropertiesConfiguration.EMPTY))));
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"action=Export", "action=EXPORT", "action=%20export", "action=export%20", "action=Import", "action=%20import", "action=export&action=import", "action=copyfrom", "action=%20copyFrom"})
+    void actionShouldBeMatchedExactly(String query) {
+        davTestHelper.createDomainAddressBook(domain.id()).block();
+
+        given()
+            .urlEncodingEnabled(false)
+        .when()
+            .post("/domains/" + domain.domain().asString() + "/addressbooks/" + DOMAIN_ADDRESS_BOOK + "?" + query)
+        .then()
+            .statusCode(400)
+            .body("type", is("InvalidArgument"));
+    }
+
+    @Test
+    void actionShouldNotBeReadFromAFormBody() {
+        davTestHelper.createDomainAddressBook(domain.id()).block();
+
+        given()
+            .contentType("application/x-www-form-urlencoded")
+            .body("action=export")
+        .when()
+            .post("/domains/" + domain.domain().asString() + "/addressbooks/" + DOMAIN_ADDRESS_BOOK)
+        .then()
+            .statusCode(400)
+            .body("type", is("InvalidArgument"));
+    }
+
     private void startWebAdminServer(Optional<DomainAddressBookCopyService> addressBookCopyService) {
         TaskManager taskManager = new MemoryTaskManager(new Hostname("foo"));
         webAdminServer = WebAdminUtils.createWebAdminServer(
@@ -326,24 +354,6 @@ public class DomainAddressBookRoutesTest {
             .body("type", is("InvalidArgument"));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"EXPORT", "Export", "eXpOrT"})
-    void exportShouldBeCaseInsensitive(String action) {
-        davTestHelper.createDomainAddressBook(domain.id()).block();
-        String uid = upsertDomainContact(DOMAIN_ADDRESS_BOOK);
-
-        String vcard = given()
-            .queryParam("action", action)
-        .when()
-            .post("/domains/{domain}/addressbooks/{addressBookId}", domain.domain().asString(), DOMAIN_ADDRESS_BOOK)
-        .then()
-            .statusCode(200)
-            .extract()
-            .asString();
-
-        assertThat(vcard).contains(uid + "@example.com");
-    }
-
     @Test
     void importShouldAddContactsToTheDomainAddressBook() {
         davTestHelper.createDomainAddressBook(domain.id()).block();
@@ -422,26 +432,6 @@ public class DomainAddressBookRoutesTest {
             .asString();
 
         assertThat(vcard).contains(uid + "@example.com");
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"IMPORT", "Import", "iMpOrT"})
-    void importShouldBeCaseInsensitive(String action) {
-        davTestHelper.createDomainAddressBook(domain.id()).block();
-
-        String taskId = given()
-            .queryParam("action", action)
-            .body(vcard("imported-1"))
-        .when()
-            .post("/domains/{domain}/addressbooks/{addressBookId}", domain.domain().asString(), DOMAIN_ADDRESS_BOOK)
-        .then()
-            .statusCode(201)
-            .extract()
-            .jsonPath()
-            .getString("taskId");
-        awaitTask(taskId);
-
-        assertThat(exportAddressBook(DOMAIN_ADDRESS_BOOK)).contains("imported-1@example.com");
     }
 
     @Test
