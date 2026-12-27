@@ -96,7 +96,7 @@ public class UserCalendarRoutesTest {
 
         TaskManager taskManager = new MemoryTaskManager(new Hostname("foo"));
         webAdminServer = WebAdminUtils.createWebAdminServer(
-                new UserCalendarRoutes(userDAO, calDavClient, new CalendarImportService(calDavClient), taskManager),
+                new UserCalendarRoutes(userDAO, calDavClient, new CalendarImportService(calDavClient), new PendingImports(taskManager, WebAdminImportConfiguration.DEFAULT)),
                 new TasksRoutes(taskManager, new JsonTransformer(),
                     new DTOConverter<>(ImmutableSet.<AdditionalInformationDTOModule<? extends TaskExecutionDetails.AdditionalInformation, ? extends AdditionalInformationDTO>>builder()
                         .add(CalendarImportTaskAdditionalInformationDTO.module())

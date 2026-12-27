@@ -20,7 +20,6 @@ package com.linagora.calendar.webadmin.task;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
 
 import org.apache.james.task.Task;
@@ -52,11 +51,11 @@ public class DomainAddressBookImportTask implements Task {
     private final AddressBookImportService importService;
     private final OpenPaaSDomain domain;
     private final AddressBookURL addressBookURL;
-    private final List<ContactToImport> contacts;
+    private final ImportPayload<ContactToImport> contacts;
     private final AddressBookImportService.Context context;
 
     public DomainAddressBookImportTask(AddressBookImportService importService, OpenPaaSDomain domain,
-                                       AddressBookURL addressBookURL, List<ContactToImport> contacts) {
+                                       AddressBookURL addressBookURL, ImportPayload<ContactToImport> contacts) {
         this.importService = importService;
         this.domain = domain;
         this.addressBookURL = addressBookURL;
@@ -66,7 +65,7 @@ public class DomainAddressBookImportTask implements Task {
 
     @Override
     public Result run() {
-        return importService.importContacts(domain.id(), addressBookURL, contacts, context).block();
+        return importService.importContacts(domain.id(), addressBookURL, contacts.take(), context).block();
     }
 
     @Override
@@ -81,7 +80,7 @@ public class DomainAddressBookImportTask implements Task {
         return Optional.of(new Details(Clock.systemUTC().instant(),
             domain.domain().asString(),
             addressBookURL.addressBookId(),
-            contacts.size(),
+            contacts.count(),
             snapshot.importedCount(),
             snapshot.failedCount()));
     }

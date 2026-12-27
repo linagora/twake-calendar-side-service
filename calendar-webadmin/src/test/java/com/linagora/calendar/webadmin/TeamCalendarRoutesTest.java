@@ -108,7 +108,7 @@ class TeamCalendarRoutesTest {
         TaskManager taskManager = new MemoryTaskManager(new Hostname("foo"));
         webAdminServer = WebAdminUtils.createWebAdminServer(
                 new TeamCalendarRoutes(teamCalendarService,
-                    new DomainCalendarContentHandler(calDavClient, new CalendarImportService(calDavClient), taskManager),
+                    new DomainCalendarContentHandler(calDavClient, new CalendarImportService(calDavClient), new PendingImports(taskManager, WebAdminImportConfiguration.DEFAULT)),
                     new JsonTransformer()),
                 new TasksRoutes(taskManager, new JsonTransformer(),
                     new DTOConverter<>(ImmutableSet.<AdditionalInformationDTOModule<? extends TaskExecutionDetails.AdditionalInformation, ? extends AdditionalInformationDTO>>builder()

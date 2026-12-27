@@ -37,7 +37,6 @@ import jakarta.inject.Inject;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.james.task.TaskId;
-import org.apache.james.task.TaskManager;
 import org.apache.james.webadmin.Constants;
 import org.apache.james.webadmin.Routes;
 import org.apache.james.webadmin.utils.ErrorResponder;
@@ -50,7 +49,6 @@ import com.fasterxml.jackson.datatype.jdk8.Jdk8Module;
 import com.google.common.base.Preconditions;
 import com.linagora.calendar.dav.CalDavClient.PublicRight;
 import com.linagora.calendar.dav.CardDavClient;
-import com.linagora.calendar.dav.importer.ContactToImport;
 import com.linagora.calendar.storage.AddressBookURL;
 import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
@@ -115,15 +113,15 @@ public class UserAddressBookRoutes implements Routes {
     private final OpenPaaSUserDAO userDAO;
     private final CardDavClient cardDavClient;
     private final AddressBookImportService addressBookImportService;
-    private final TaskManager taskManager;
+    private final PendingImports pendingImports;
 
     @Inject
     public UserAddressBookRoutes(OpenPaaSUserDAO userDAO, CardDavClient cardDavClient,
-                                 AddressBookImportService addressBookImportService, TaskManager taskManager) {
+                                 AddressBookImportService addressBookImportService, PendingImports pendingImports) {
         this.userDAO = userDAO;
         this.cardDavClient = cardDavClient;
         this.addressBookImportService = addressBookImportService;
-        this.taskManager = taskManager;
+        this.pendingImports = pendingImports;
     }
 
     @Override
@@ -240,28 +238,11 @@ public class UserAddressBookRoutes implements Routes {
     private String importAddressBook(Request request, Response response) {
         OpenPaaSUser user = retrieveUser(request, userDAO);
         AddressBookURL addressBookURL = retrieveExistingAddressBook(request, user);
-        List<ContactToImport> contacts = parseContacts(request);
 
-        TaskId taskId = taskManager.submit(new AddressBookImportTask(addressBookImportService, user.username(), addressBookURL, contacts));
-
-        return createdTaskResponse(response, taskId);
-    }
-
-    private List<ContactToImport> parseContacts(Request request) {
-        List<ContactToImport> contacts;
-        try {
-            contacts = ContactToImport.parse(request.bodyAsBytes());
-        } catch (Exception e) {
-            throw invalidBody(e);
+        try (PendingImports.Place place = pendingImports.take()) {
+            TaskId taskId = place.submit(new AddressBookImportTask(addressBookImportService, user.username(), addressBookURL, place.readContacts(request)));
+            return createdTaskResponse(response, taskId);
         }
-        if (contacts.isEmpty()) {
-            throw ErrorResponder.builder()
-                .statusCode(HttpStatus.BAD_REQUEST_400)
-                .type(ErrorResponder.ErrorType.INVALID_ARGUMENT)
-                .message("Invalid request body: no contact to import")
-                .haltError();
-        }
-        return contacts;
     }
 
     private String updatePublicRight(Request request, Response response) {

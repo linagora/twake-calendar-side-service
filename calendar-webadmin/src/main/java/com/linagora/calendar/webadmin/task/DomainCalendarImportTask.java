@@ -21,7 +21,6 @@ package com.linagora.calendar.webadmin.task;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.List;
 import java.util.Optional;
 
 import org.apache.james.task.Task;
@@ -51,10 +50,10 @@ public class DomainCalendarImportTask implements Task {
 
     private final CalendarImportService importService;
     private final DomainCalendar calendar;
-    private final List<EventToImport> events;
+    private final ImportPayload<EventToImport> events;
     private final CalendarImportService.Context context;
 
-    public DomainCalendarImportTask(CalendarImportService importService, DomainCalendar calendar, List<EventToImport> events) {
+    public DomainCalendarImportTask(CalendarImportService importService, DomainCalendar calendar, ImportPayload<EventToImport> events) {
         this.importService = importService;
         this.calendar = calendar;
         this.events = events;
@@ -63,7 +62,7 @@ public class DomainCalendarImportTask implements Task {
 
     @Override
     public Result run() {
-        return importService.importEvents(calendar.domainId(), calendar.calendarURL(), events, context).block();
+        return importService.importEvents(calendar.domainId(), calendar.calendarURL(), events.take(), context).block();
     }
 
     @Override
@@ -79,7 +78,7 @@ public class DomainCalendarImportTask implements Task {
             calendar.domain().asString(),
             calendar.calendarType().value(),
             calendar.calendarURL().calendarId().value(),
-            events.size(),
+            events.count(),
             snapshot.importedCount(),
             snapshot.failedCount()));
     }

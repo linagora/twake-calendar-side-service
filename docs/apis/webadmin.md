@@ -732,7 +732,10 @@ The task details are available on `GET /tasks/{taskId}`:
 
 **Status codes**:
 - `201`: the import task was created
-- `400`: the body is not a valid ICS document, or holds no event to import
+- `400`: the body is not a valid ICS document, or holds no event to import, or more than `webadmin.import.max.items` events
+- `408`: the body was not received within 2 minutes
+- `413`: the body is over `webadmin.import.max.size`
+- `429`: `webadmin.import.max.pending` imports are already waiting or running: retry once one is over
 - `404`: the domain or the resource does not exist, or the resource is marked as deleted
 
 Resources marked as deleted keep their calendar: their content stays readable through the counting and
@@ -932,7 +935,10 @@ The task details are available on `GET /tasks/{taskId}`:
 
 **Status codes**:
 - `201`: the import task was created
-- `400`: the body is not a valid ICS document, or holds no event to import
+- `400`: the body is not a valid ICS document, or holds no event to import, or more than `webadmin.import.max.items` events
+- `408`: the body was not received within 2 minutes
+- `413`: the body is over `webadmin.import.max.size`
+- `429`: `webadmin.import.max.pending` imports are already waiting or running: retry once one is over
 - `404`: the domain or the team calendar does not exist
 
 ### Changing the public visibility of a team calendar
@@ -1492,7 +1498,10 @@ The task details are available on `GET /tasks/{taskId}`:
 
 **Status codes**:
 - `201`: the import task was created
-- `400`: the body is not a valid ICS document, or holds no event to import
+- `400`: the body is not a valid ICS document, or holds no event to import, or more than `webadmin.import.max.items` events
+- `408`: the body was not received within 2 minutes
+- `413`: the body is over `webadmin.import.max.size`
+- `429`: `webadmin.import.max.pending` imports are already waiting or running: retry once one is over
 - `404`: the user or the calendar does not exist
 
 ### Updating details of a calendar
@@ -1674,7 +1683,10 @@ The task details are available on `GET /tasks/{taskId}`:
 
 **Status codes**:
 - `201`: the import task was created
-- `400`: the domain is invalid, the body holds no contact to import, or the address book is `domain-members`
+- `400`: the domain is invalid, the body holds no contact to import, the address book is `domain-members`, or more than `webadmin.import.max.items` contacts
+- `408`: the body was not received within 2 minutes
+- `413`: the body is over `webadmin.import.max.size`
+- `429`: `webadmin.import.max.pending` imports are already waiting or running: retry once one is over
 - `404`: the domain does not exist, or the address book does not exist and is not `dab`
 - `500`: error while calling the DAV server
 
@@ -1921,7 +1933,9 @@ contacts are written under their UID, overwriting existing contacts of that UID.
 No separate team import task type is introduced.
 
 Missing or unsupported `action` values return `400`; `export` and `import` are case-sensitive.
-An import with no contact or an invalid vCard returns `400` without starting a task.
+An import with no contact, more than `webadmin.import.max.items` of them or an invalid vCard returns `400` without
+starting a task, `413` over `webadmin.import.max.size`, and `429` when `webadmin.import.max.pending` imports are already
+waiting or running.
 
 ### Changing the public visibility of a team address book
 
@@ -2165,7 +2179,10 @@ The task details are available on `GET /tasks/{taskId}`:
 
 **Status codes**:
 - `201`: the import task was created
-- `400`: the body holds no contact to import
+- `400`: the body holds no contact to import, or more than `webadmin.import.max.items` contacts
+- `408`: the body was not received within 2 minutes
+- `413`: the body is over `webadmin.import.max.size`
+- `429`: `webadmin.import.max.pending` imports are already waiting or running: retry once one is over
 - `404`: the user or the address book does not exist
 
 ### Changing the public visibility of an address book

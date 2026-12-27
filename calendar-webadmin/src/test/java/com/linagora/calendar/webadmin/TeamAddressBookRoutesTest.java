@@ -112,7 +112,7 @@ class TeamAddressBookRoutesTest {
 
         TaskManager taskManager = new MemoryTaskManager(new Hostname("foo"));
         webAdminServer = WebAdminUtils.createWebAdminServer(
-                new TeamAddressBookRoutes(service, cardDavClient, userDAO, new AddressBookImportService(cardDavClient), taskManager),
+                new TeamAddressBookRoutes(service, cardDavClient, userDAO, new AddressBookImportService(cardDavClient), new PendingImports(taskManager, WebAdminImportConfiguration.DEFAULT)),
                 new TasksRoutes(taskManager, new JsonTransformer(),
                     new DTOConverter<>(ImmutableSet.<AdditionalInformationDTOModule<? extends TaskExecutionDetails.AdditionalInformation, ? extends AdditionalInformationDTO>>builder()
                         .add(DomainAddressBookImportTaskAdditionalInformationDTO.module())
