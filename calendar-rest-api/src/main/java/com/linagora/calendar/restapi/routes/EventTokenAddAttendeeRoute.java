@@ -22,6 +22,7 @@ import static com.linagora.calendar.restapi.RestApiConstants.OBJECT_MAPPER_DEFAU
 
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import jakarta.inject.Inject;
 import jakarta.mail.internet.AddressException;
@@ -60,7 +61,7 @@ public class EventTokenAddAttendeeRoute extends PublicRoute {
             try {
                 return new MailAddress(mailAddress);
             } catch (AddressException e) {
-                throw new IllegalArgumentException("Invalid 'mailAddress': " + mailAddress, e);
+                throw new IllegalArgumentException("'mailAddress' must be a mail address");
             }
         }
 
@@ -69,7 +70,10 @@ public class EventTokenAddAttendeeRoute extends PublicRoute {
                 .map(value -> ALLOWED_PARTICIPATION_STATUSES.stream()
                     .filter(partStat -> partStat.getValue().equals(value))
                     .findAny()
-                    .orElseThrow(() -> new IllegalArgumentException("Invalid 'participationStatus': " + value)))
+                    .orElseThrow(() -> new IllegalArgumentException("'participationStatus' must be one of " + ALLOWED_PARTICIPATION_STATUSES.stream()
+                        .map(PartStat::getValue)
+                        .sorted()
+                        .collect(Collectors.joining(", ")))))
                 .orElse(PartStat.NEEDS_ACTION);
         }
 

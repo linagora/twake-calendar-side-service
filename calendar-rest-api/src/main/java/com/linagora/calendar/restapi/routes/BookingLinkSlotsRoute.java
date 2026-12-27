@@ -37,6 +37,7 @@ import org.slf4j.LoggerFactory;
 
 import com.linagora.calendar.api.CalendarUtil;
 import com.linagora.calendar.restapi.ErrorType;
+import com.linagora.calendar.restapi.LoggableError;
 import com.linagora.calendar.restapi.LoggableUri;
 import com.linagora.calendar.restapi.routes.response.BookingLinkSlotsResponse;
 import com.linagora.calendar.restapi.routes.response.BookingLinkSlotsResponse.ResourceDTO;
@@ -102,7 +103,7 @@ public class BookingLinkSlotsRoute extends PublicRoute {
                     yield ErrorResponseHandler.handle(response, HttpResponseStatus.BAD_REQUEST, ErrorType.INACTIVE_BOOKING_LINK, notActive);
                 }
                 case IllegalArgumentException illegalArgumentException -> {
-                    LOGGER.warn("Bad request for [{}]: {}", LoggableUri.of(request), illegalArgumentException.getMessage());
+                    LOGGER.warn("Bad request for [{}]: {}", LoggableUri.of(request), LoggableError.of(illegalArgumentException));
                     yield ErrorResponseHandler.handle(response, HttpResponseStatus.BAD_REQUEST, illegalArgumentException);
                 }
                 default -> {

@@ -38,6 +38,7 @@ import com.linagora.calendar.api.BookedEventTokenSigner.BookedEvent;
 import com.linagora.calendar.api.BookedEventTokenSigner.BookedEventTokenClaimException;
 import com.linagora.calendar.dav.CalDavClient;
 import com.linagora.calendar.dav.dto.VCalendarDto;
+import com.linagora.calendar.restapi.LoggableError;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
 
@@ -119,15 +120,15 @@ public class BookedEventGetRoute extends PublicRoute {
     private Mono<Void> handleError(HttpServerResponse response, Exception exception) {
         return switch (exception) {
             case BookedEventTokenClaimException e -> {
-                LOGGER.info("Invalid booked event token: {}", e.getMessage());
+                LOGGER.info("Invalid booked event token: {}", LoggableError.of(e));
                 yield ErrorResponseHandler.handle(response, HttpResponseStatus.UNAUTHORIZED, "bookingConfirmationToken is invalid");
             }
             case IllegalArgumentException e -> {
-                LOGGER.info("Bad request for booked event retrieval: {}", e.getMessage());
+                LOGGER.info("Bad request for booked event retrieval: {}", LoggableError.of(e));
                 yield ErrorResponseHandler.handle(response, HttpResponseStatus.BAD_REQUEST, e.getMessage());
             }
             case EventNotFoundException e -> {
-                LOGGER.warn("Booked event not found: {}", e.getMessage());
+                LOGGER.warn("Booked event not found: {}", LoggableError.of(e));
                 yield ErrorResponseHandler.handle(response, HttpResponseStatus.NOT_FOUND, "Booked event not found");
             }
             default -> {

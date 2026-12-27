@@ -39,6 +39,7 @@ import com.linagora.calendar.dav.CalDavClient;
 import com.linagora.calendar.dav.CalendarEventModifier;
 import com.linagora.calendar.dav.CalendarEventUpdatePatch;
 import com.linagora.calendar.dav.DavCalendarObject;
+import com.linagora.calendar.restapi.LoggableError;
 import com.linagora.calendar.storage.CalendarURL;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.OpenPaaSUser;
@@ -183,15 +184,15 @@ public class BookedEventCancelRoute extends PublicRoute {
     private Mono<Void> handleError(HttpServerResponse response, Exception exception) {
         return switch (exception) {
             case BookedEventTokenClaimException e -> {
-                LOGGER.info("Invalid booked event token: {}", e.getMessage());
+                LOGGER.info("Invalid booked event token: {}", LoggableError.of(e));
                 yield ErrorResponseHandler.handle(response, HttpResponseStatus.UNAUTHORIZED, "bookingConfirmationToken is invalid");
             }
             case PastBookedEventException e -> {
-                LOGGER.info("Attempt to cancel a past booked event: {}", e.getMessage());
+                LOGGER.info("Attempt to cancel a past booked event: {}", LoggableError.of(e));
                 yield ErrorResponseHandler.handle(response, HttpResponseStatus.UNPROCESSABLE_ENTITY, "Cannot cancel a booked event that already started");
             }
             case IllegalArgumentException e -> {
-                LOGGER.info("Bad request for booked event cancellation: {}", e.getMessage());
+                LOGGER.info("Bad request for booked event cancellation: {}", LoggableError.of(e));
                 yield ErrorResponseHandler.handle(response, HttpResponseStatus.BAD_REQUEST, e.getMessage());
             }
             default -> {

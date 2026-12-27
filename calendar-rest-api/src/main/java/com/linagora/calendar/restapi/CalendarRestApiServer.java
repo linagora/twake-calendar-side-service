@@ -85,7 +85,7 @@ public class CalendarRestApiServer implements Startable  {
                 .handleRequest(request, response))
                 .onErrorResume(e -> {
                     if (e instanceof IllegalArgumentException illegalArgumentException) {
-                        LOGGER.info("Invalid request {} {}", request.method(), LoggableUri.of(request), e);
+                        LOGGER.info("Invalid request {} {}: {}", request.method(), LoggableUri.of(request), LoggableError.of(e));
                         return response.status(BAD_REQUEST)
                             .header("Content-Type", "application/json; charset=utf-8")
                             .sendByteArray(Mono.fromCallable(() -> ErrorResponse.of(illegalArgumentException).serializeAsBytes()))
@@ -96,18 +96,18 @@ public class CalendarRestApiServer implements Startable  {
                         return ErrorResponseHandler.handle(response, REQUEST_ENTITY_TOO_LARGE, payloadTooLargeException);
                     }
                     if (e instanceof UnauthorizedException) {
-                        LOGGER.info("Wrong authentication", e);
+                        LOGGER.info("Wrong authentication: {}", LoggableError.of(e));
                         return response.status(UNAUTHORIZED).send();
                     }
                     if (e instanceof DomainNotProvisionedException domainNotProvisioned) {
-                        LOGGER.info("Rejected {} {}: {}", request.method(), LoggableUri.of(request), domainNotProvisioned.getMessage());
+                        LOGGER.info("Rejected {} {}: {}", request.method(), LoggableUri.of(request), LoggableError.of(domainNotProvisioned));
                         return response.status(FORBIDDEN)
                             .header("Content-Type", "application/json; charset=utf-8")
                             .sendByteArray(Mono.fromCallable(() -> domainNotProvisioned.asErrorResponse().serializeAsBytes()))
                             .then();
                     }
                     if (e instanceof ForbiddenException) {
-                        LOGGER.info("Forbidden request {} {}", request.method(), LoggableUri.of(request), e);
+                        LOGGER.info("Forbidden request {} {}: {}", request.method(), LoggableUri.of(request), LoggableError.of(e));
                         return response.status(FORBIDDEN).send();
                     }
                     if (e instanceof NotFoundException) {

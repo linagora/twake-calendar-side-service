@@ -33,7 +33,7 @@ public record EventTokenId(UUID value) {
         try {
             return new EventTokenId(UUID.fromString(value));
         } catch (IllegalArgumentException e) {
-            throw new IllegalArgumentException("'eventToken' must be a UUID", e);
+            throw new IllegalArgumentException("'eventToken' must be a UUID");
         }
     }
 

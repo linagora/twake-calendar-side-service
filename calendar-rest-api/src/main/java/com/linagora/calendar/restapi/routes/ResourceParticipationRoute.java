@@ -40,6 +40,7 @@ import com.linagora.calendar.api.JwtVerifier;
 import com.linagora.calendar.dav.CalDavEventRepository;
 import com.linagora.calendar.dav.CalendarEventNotFoundException;
 import com.linagora.calendar.restapi.ForbiddenException;
+import com.linagora.calendar.restapi.LoggableError;
 import com.linagora.calendar.restapi.LoggableUri;
 import com.linagora.calendar.storage.OpenPaaSDomainDAO;
 import com.linagora.calendar.storage.ResourceDAO;
@@ -110,19 +111,19 @@ public class ResourceParticipationRoute extends PublicRoute {
             .then(sendRedirectResponse(response))
             .onErrorResume(Exception.class, exception -> {
                 if (exception instanceof UnauthorizedException unauthorized) {
-                    LOGGER.warn("Unauthorized access for [{}]: {}", LoggableUri.of(request), unauthorized.getMessage());
+                    LOGGER.warn("Unauthorized access for [{}]: {}", LoggableUri.of(request), LoggableError.of(unauthorized));
                     return ErrorResponseHandler.handle(response, HttpResponseStatus.UNAUTHORIZED, unauthorized);
                 }
                 if (exception instanceof ForbiddenException forbidden) {
-                    LOGGER.warn("Forbidden for [{}]: {}", LoggableUri.of(request), forbidden.getMessage());
+                    LOGGER.warn("Forbidden for [{}]: {}", LoggableUri.of(request), LoggableError.of(forbidden));
                     return ErrorResponseHandler.handle(response, HttpResponseStatus.FORBIDDEN, forbidden);
                 }
                 if (exception instanceof ResourceNotFoundException || exception instanceof CalendarEventNotFoundException) {
-                    LOGGER.warn("Not found for [{}]: {}", LoggableUri.of(request), exception.getMessage());
+                    LOGGER.warn("Not found for [{}]: {}", LoggableUri.of(request), LoggableError.of(exception));
                     return ErrorResponseHandler.handle(response, HttpResponseStatus.NOT_FOUND, exception);
                 }
                 if (exception instanceof IllegalArgumentException illegalArg) {
-                    LOGGER.warn("Bad request for [{}]: {}", LoggableUri.of(request), illegalArg.getMessage());
+                    LOGGER.warn("Bad request for [{}]: {}", LoggableUri.of(request), LoggableError.of(illegalArg));
                     return ErrorResponseHandler.handle(response, HttpResponseStatus.BAD_REQUEST, illegalArg);
                 }
 
