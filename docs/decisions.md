@@ -758,3 +758,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
 - Why: the login is decoded from Base64 and logged before any authentication, even with `basic.auth.enabled=false`: anyone could write line breaks and terminal escapes into the log.
 - Scope: calendar-rest-api `BasicAuthenticationStrategy`.
+
+## 2026-12-27, [Functional] An external attendee only sees the occurrences they are invited to
+
+- Decision: a participation link used by an external attendee, and the link of a booked event, answer the event without the VEVENTs the attendee (the booker) takes no part in, and without the `SCHEDULE-*` parameters of the others. An occurrence left out is added to the EXDATE of the series. The booker is known from the `X-PUBLICLY-CREATOR` of the event: a booked event that lost it, or whose booker was removed, answers 404. An internal attendee still gets their own copy as is, and the iTIP REPLY to the organizer is unchanged.
+- Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
+- Why: an external attendee has no copy of the event, so it is read from the calendar of the organizer: they received occurrences held without them, with their title, notes and guests, which the invitation mails never show.
+- Scope: calendar-dav `VCalendarDto.visibleTo`; calendar-rest-api `EventParticipationRoute`, `BookedEventGetRoute`.

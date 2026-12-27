@@ -173,4 +173,66 @@ public class VCalendarDtoTest {
             .isInstanceOf(IllegalStateException.class)
             .hasMessageContaining("Missing or invalid 'data' field in 'dav:item'");
     }
+
+    private static final String SERIES = """
+        ["vevent", [
+          ["uid", {}, "text", "uid"],
+          ["rrule", {}, "recur", {"freq": "DAILY"}],
+          ["organizer", {"cn": "Owner"}, "cal-address", "mailto:owner@domain.tld"],
+          ["attendee", {"partstat": "ACCEPTED", "schedule-status": "1.1"}, "cal-address", "mailto:Bob@external.tld"],
+          ["attendee", {"schedule-status": "5.1"}, "cal-address", "mailto:alice@domain.tld"]
+        ], []]""";
+    private static final String OCCURRENCE_WITHOUT_BOB = """
+        ["vevent", [
+          ["uid", {}, "text", "uid"],
+          ["recurrence-id", {"tzid": "Europe/Paris"}, "date-time", "2026-12-28T10:00:00"],
+          ["summary", {}, "text", "Private"],
+          ["attendee", {}, "cal-address", "mailto:alice@domain.tld"]
+        ], []]""";
+    private static final String OCCURRENCE_WITH_BOB = """
+        ["vevent", [
+          ["uid", {}, "text", "uid"],
+          ["recurrence-id", {}, "date-time", "2026-12-29T10:00:00Z"],
+          ["attendee", {}, "cal-address", "MAILTO:bob@external.tld"]
+        ], []]""";
+
+    @Test
+    void visibleToShouldLeaveOutTheOccurrencesOfOthers() throws JsonProcessingException {
+        VCalendarDto dto = calendar(SERIES, OCCURRENCE_WITHOUT_BOB, OCCURRENCE_WITH_BOB);
+
+        assertThatJson(dto.visibleTo("bob@external.tld").orElseThrow().value()).isEqualTo(calendar("""
+            ["vevent", [
+              ["uid", {}, "text", "uid"],
+              ["rrule", {}, "recur", {"freq": "DAILY"}],
+              ["organizer", {"cn": "Owner"}, "cal-address", "mailto:owner@domain.tld"],
+              ["attendee", {"partstat": "ACCEPTED"}, "cal-address", "mailto:Bob@external.tld"],
+              ["attendee", {}, "cal-address", "mailto:alice@domain.tld"],
+              ["exdate", {"tzid": "Europe/Paris"}, "date-time", "2026-12-28T10:00:00"]
+            ], []]""", OCCURRENCE_WITH_BOB).value());
+        assertThatJson(dto.value()).isEqualTo(calendar(SERIES, OCCURRENCE_WITHOUT_BOB, OCCURRENCE_WITH_BOB).value());
+    }
+
+    @Test
+    void visibleToShouldLeaveOutTheSeriesOfOneInvitedToAnOccurrence() throws JsonProcessingException {
+        assertThatJson(calendar(OCCURRENCE_WITHOUT_BOB, OCCURRENCE_WITH_BOB).visibleTo("bob@external.tld").orElseThrow().value())
+            .isEqualTo(calendar(OCCURRENCE_WITH_BOB).value());
+    }
+
+    @Test
+    void visibleToShouldBeEmptyForOneWhoIsNotInvited() throws JsonProcessingException {
+        assertThat(calendar(SERIES, OCCURRENCE_WITH_BOB).visibleTo("eve@external.tld")).isEmpty();
+    }
+
+    @Test
+    void publicCreatorShouldBeTheOneOfTheEvent() throws JsonProcessingException {
+        assertThat(calendar(SERIES).publicCreator()).isEmpty();
+        assertThat(calendar("""
+            ["vevent", [["x-publicly-creator", {}, "unknown", "bob@external.tld"]], []]""").publicCreator()).contains("bob@external.tld");
+    }
+
+    private static VCalendarDto calendar(String... vEvents) throws JsonProcessingException {
+        return new VCalendarDto(new ObjectMapper().readTree("""
+            ["vcalendar", [["version", {}, "text", "2.0"]], [["vtimezone", [["tzid", {}, "text", "Europe/Paris"]], []], %s]]"""
+            .formatted(String.join(",", vEvents))));
+    }
 }
