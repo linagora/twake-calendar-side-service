@@ -40,6 +40,8 @@ import org.apache.james.metrics.tests.RecordingMetricFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import com.linagora.calendar.dav.CardDavClient;
 import com.linagora.calendar.dav.dto.ContactSearchResponse;
@@ -128,6 +130,43 @@ class ContactSearchLimitTest {
         verify(cardDavClient, times(300)).searchContacts(any(), any(), any(), anyInt());
     }
 
+    @ParameterizedTest
+    @CsvSource({"256, 0", "256, 744", "1, 999"})
+    void shouldAcceptAPageWithinTheBounds(int limit, int offset) {
+        start(ContactSearchConfiguration.DEFAULT);
+
+        assertThat(searchPage("/?limit=" + limit + "&offset=" + offset, "a")).isEqualTo(200);
+
+        verify(cardDavClient).searchContacts(USER, addressBook("a"), "alice", limit + offset);
+    }
+
+    @ParameterizedTest
+    @CsvSource({"257, 0", "100000, 0", "256, 745", "1, 1000", "1, 2147483647"})
+    void shouldNotCallDavForAPageBeyondTheBounds(int limit, int offset) {
+        start(ContactSearchConfiguration.DEFAULT);
+
+        assertThat(searchPage("/?limit=" + limit + "&offset=" + offset, "a")).isEqualTo(400);
+
+        verifyNoInteractions(cardDavClient);
+    }
+
+    @Test
+    void shouldApplyTheConfiguredPageBound() {
+        start(new ContactSearchConfiguration(1, 2000));
+
+        assertThat(searchPage("/?limit=200&offset=1800", "a")).isEqualTo(200);
+        assertThat(searchPage("/?limit=200&offset=1801", "a")).isEqualTo(400);
+    }
+
+    @Test
+    void shouldRefuseAnOverflowingPageWithoutPageBound() {
+        start(new ContactSearchConfiguration(1, ContactSearchConfiguration.UNLIMITED));
+
+        assertThat(searchPage("/?limit=1&offset=2147483647", "a")).isEqualTo(400);
+
+        verifyNoInteractions(cardDavClient);
+    }
+
     private void start(ContactSearchConfiguration configuration) {
         ContactSearchRoute route = new ContactSearchRoute(mock(Authenticator.class), new RecordingMetricFactory(), cardDavClient, configuration);
         server = HttpServer.create()
@@ -147,13 +186,17 @@ class ContactSearchLimitTest {
     }
 
     private int search(String... addressBookIds) {
+        return searchPage("/", addressBookIds);
+    }
+
+    private int searchPage(String uri, String... addressBookIds) {
         String addressBooks = List.of(addressBookIds).stream()
             .map("{\"userId\": \"user\", \"addressBookId\": \"%s\"}"::formatted)
             .collect(Collectors.joining(","));
         return HttpClient.create()
             .baseUrl("http://127.0.0.1:" + server.port())
             .post()
-            .uri("/")
+            .uri(uri)
             .send(Mono.fromCallable(() -> Unpooled.copiedBuffer("{\"query\": \"alice\", \"addressBooks\": [%s]}".formatted(addressBooks),
                 StandardCharsets.UTF_8)))
             .response()

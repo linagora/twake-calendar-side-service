@@ -21,8 +21,8 @@ Query parameters:
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `limit` | `30` | Maximum number of contacts returned. Must be greater than `0`. |
-| `offset` | `0` | Number of contacts skipped from the combined result. Must be `0` or greater. |
+| `limit` | `30` | Maximum number of contacts returned. Must be between `1` and `256`. |
+| `offset` | `0` | Number of contacts skipped from the combined result. Must be `0` or greater, and `offset + limit` at most `1000` by default (`contact.search.max.offset.plus.limit` in the [configuration](../configuration/configuration.md)): refine the query beyond. |
 
 Request body:
 

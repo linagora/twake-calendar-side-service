@@ -55,9 +55,37 @@ class ContactSearchConfigurationTest {
             .isInstanceOf(RuntimeException.class);
     }
 
+    @Test
+    void shouldAcceptAPageUpToTheDefaultBound() {
+        ContactSearchConfiguration configuration = ContactSearchConfiguration.parse(new PropertiesConfiguration());
+
+        assertThat(configuration.acceptsPage(1000)).isTrue();
+        assertThat(configuration.acceptsPage(1001)).isFalse();
+    }
+
+    @Test
+    void shouldReadTheConfiguredPageBound() {
+        ContactSearchConfiguration configuration = parse("contact.search.max.offset.plus.limit", "30");
+
+        assertThat(configuration.acceptsPage(30)).isTrue();
+        assertThat(configuration.acceptsPage(31)).isFalse();
+        assertThat(parse("contact.search.max.offset.plus.limit", "-1").acceptsPage(Integer.MAX_VALUE)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "-2", "29", "many"})
+    void shouldRejectAnInvalidPageBound(String bound) {
+        assertThatThrownBy(() -> parse("contact.search.max.offset.plus.limit", bound))
+            .isInstanceOf(RuntimeException.class);
+    }
+
     private static ContactSearchConfiguration parse(String limit) {
+        return parse("contact.search.max.address.books", limit);
+    }
+
+    private static ContactSearchConfiguration parse(String property, String value) {
         PropertiesConfiguration configuration = new PropertiesConfiguration();
-        configuration.addProperty("contact.search.max.address.books", limit);
+        configuration.addProperty(property, value);
         return ContactSearchConfiguration.parse(configuration);
     }
 }
