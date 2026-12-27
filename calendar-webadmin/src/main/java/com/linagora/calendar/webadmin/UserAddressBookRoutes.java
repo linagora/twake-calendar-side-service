@@ -19,6 +19,7 @@
 package com.linagora.calendar.webadmin;
 
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.NOT_A_JSON_OBJECT_MESSAGE;
+import static com.linagora.calendar.webadmin.WebAdminRouteUtils.action;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.createdTaskResponse;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.invalidBody;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.parseDtoBody;
@@ -29,7 +30,6 @@ import static org.apache.james.webadmin.Constants.SEPARATOR;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -210,9 +210,9 @@ public class UserAddressBookRoutes implements Routes {
     }
 
     private String exportOrImportAddressBook(Request request, Response response) {
-        String action = StringUtils.trimToEmpty(request.queryParams(ACTION_PARAMETER));
+        String action = action(request);
 
-        return switch (action.toLowerCase(Locale.US)) {
+        return switch (action) {
             case EXPORT_ACTION -> exportAddressBook(request, response);
             case IMPORT_ACTION -> importAddressBook(request, response);
             default -> throw ErrorResponder.builder()

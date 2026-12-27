@@ -693,7 +693,7 @@ described in [Exporting the content of a calendar](#exporting-the-content-of-a-c
 
 **Status codes**:
 - `200`: the ICS content of the resource calendar
-- `400`: the `action` query parameter is missing or is neither `export` nor `import` (the value is case-insensitive)
+- `400`: the `action` query parameter is missing or is neither `export` nor `import` (the value is case-sensitive)
 - `404`: the domain or the resource does not exist
 
 ### Importing events into a resource calendar
@@ -893,7 +893,7 @@ described in [Exporting the content of a calendar](#exporting-the-content-of-a-c
 
 **Status codes**:
 - `200`: the ICS content of the team calendar
-- `400`: the `action` query parameter is missing or is neither `export` nor `import` (the value is case-insensitive)
+- `400`: the `action` query parameter is missing or is neither `export` nor `import` (the value is case-sensitive)
 - `404`: the domain or the team calendar does not exist
 
 ### Importing events into a team calendar
@@ -1437,7 +1437,7 @@ Exporting a subscription to a public calendar returns the content of the source 
 
 **Status codes**:
 - `200`: the ICS content of the calendar
-- `400`: the `action` query parameter is missing or is neither `export` nor `import` (the value is case-insensitive)
+- `400`: the `action` query parameter is missing or is neither `export` nor `import` (the value is case-sensitive)
 - `404`: the user or the calendar does not exist
 
 ### Importing events into a calendar
@@ -1620,7 +1620,7 @@ The response body is empty when the address book holds no contact.
 
 **Status codes**:
 - `200`: the content of the address book is returned
-- `400`: the domain is invalid, or the `action` query parameter is missing or unsupported. Only `export` and `import` are supported, case-insensitively.
+- `400`: the domain is invalid, or the `action` query parameter is missing or unsupported. Only `export` and `import` are supported, case-sensitively.
 - `404`: the domain or the address book does not exist
 - `500`: error while calling the DAV server
 
@@ -1920,7 +1920,7 @@ contacts are written under their UID, overwriting existing contacts of that UID.
 `domain-addressbook-import` details, including the domain, team book id and imported/failed counts.
 No separate team import task type is introduced.
 
-Missing or unsupported `action` values return `400`; `export` and `import` are case-insensitive.
+Missing or unsupported `action` values return `400`; `export` and `import` are case-sensitive.
 An import with no contact or an invalid vCard returns `400` without starting a task.
 
 ### Changing the public visibility of a team address book
@@ -2116,7 +2116,7 @@ The response body is empty when the address book holds no contact.
 
 **Status codes**:
 - `200`: the content of the address book is returned
-- `400`: the `action` query parameter is missing or unsupported. Only `export` and `import` are supported, case-insensitively.
+- `400`: the `action` query parameter is missing or unsupported. Only `export` and `import` are supported, case-sensitively.
 - `404`: the user or the address book does not exist
 
 ### Importing contacts into an address book

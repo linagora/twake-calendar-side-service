@@ -18,6 +18,7 @@
 
 package com.linagora.calendar.webadmin;
 
+import static com.linagora.calendar.webadmin.WebAdminRouteUtils.action;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.createdTaskResponse;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.invalidBody;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.wrapDavErrors;
@@ -25,7 +26,6 @@ import static org.apache.james.webadmin.Constants.SEPARATOR;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -81,8 +81,7 @@ public class DomainAddressBookRoutes implements Routes {
     private static final String ACTION_PARAMETER = "action";
     private static final String EXPORT_ACTION = "export";
     private static final String IMPORT_ACTION = "import";
-    // Actions are matched case-insensitively, hence documented as 'copyFrom'
-    private static final String COPY_FROM_ACTION = "copyfrom";
+    private static final String COPY_FROM_ACTION = "copyFrom";
     private static final String SOURCE_DOMAIN_PARAMETER = "sourceDomain";
     private static final String LDAP_FILTER_PARAMETER = "ldapFilter";
     private static final String VCARD_CONTENT_TYPE = "text/vcard; charset=utf-8";
@@ -135,9 +134,9 @@ public class DomainAddressBookRoutes implements Routes {
     }
 
     private String applyAddressBookAction(Request request, Response response) throws Exception {
-        String action = StringUtils.trimToEmpty(request.queryParams(ACTION_PARAMETER));
+        String action = action(request);
 
-        return switch (action.toLowerCase(Locale.US)) {
+        return switch (action) {
             case EXPORT_ACTION -> exportAddressBook(request, response);
             case IMPORT_ACTION -> importAddressBook(request, response);
             case COPY_FROM_ACTION -> addressBookCopyService

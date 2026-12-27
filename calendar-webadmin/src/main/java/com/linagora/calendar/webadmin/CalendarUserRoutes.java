@@ -18,6 +18,8 @@
 
 package com.linagora.calendar.webadmin;
 
+import static com.linagora.calendar.webadmin.WebAdminRouteUtils.action;
+
 import java.util.Optional;
 
 import jakarta.inject.Inject;
@@ -100,7 +102,6 @@ public class CalendarUserRoutes implements Routes {
     }
 
     public static final String BASE_PATH = "/registeredUsers";
-    private static final String ACTION_PARAMETER = "action";
     private static final String ADD_MISSING_FIELDS_ACTION = "addMissingFields";
 
     private final OpenPaaSUserDAO userDAO;
@@ -159,7 +160,7 @@ public class CalendarUserRoutes implements Routes {
     }
 
     private Object post(Request request, Response response) throws JsonExtractException {
-        String action = request.queryParams(ACTION_PARAMETER);
+        String action = action(request);
 
         if (StringUtils.isEmpty(action)) {
             return addUser(request, response);

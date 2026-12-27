@@ -18,6 +18,7 @@
 
 package com.linagora.calendar.webadmin;
 
+import static com.linagora.calendar.webadmin.WebAdminRouteUtils.action;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.createdTaskResponse;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.davError;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.invalidBody;
@@ -26,7 +27,6 @@ import static org.apache.james.webadmin.Constants.SEPARATOR;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 
 import jakarta.inject.Inject;
@@ -184,7 +184,7 @@ public class TeamAddressBookRoutes implements Routes {
     }
 
     private String exportOrImport(Request request, Response response) {
-        String action = StringUtils.trimToEmpty(request.queryParams("action")).toLowerCase(Locale.US);
+        String action = action(request);
         return switch (action) {
             case "export" -> export(response, retrieve(request));
             case "import" -> importContacts(request, response);

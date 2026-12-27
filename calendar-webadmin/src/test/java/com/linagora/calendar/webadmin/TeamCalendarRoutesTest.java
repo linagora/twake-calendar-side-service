@@ -668,19 +668,6 @@ class TeamCalendarRoutesTest {
             .body("type", is("InvalidArgument"));
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"EXPORT", "Export", "eXpOrT"})
-    void actionShouldBeCaseInsensitive(String action) {
-        String calendarId = createDavTeamCalendar();
-
-        given()
-            .queryParam("action", action)
-        .when()
-            .post("/domains/{domain}/team-calendars/{calendarId}", DAV_DOMAIN.asString(), calendarId)
-        .then()
-            .statusCode(200);
-    }
-
     @Test
     void importShouldAddEventsToTheCalendar() {
         String calendarId = createDavTeamCalendar();
@@ -807,6 +794,34 @@ class TeamCalendarRoutesTest {
         .then()
             .statusCode(404)
             .body("message", is("Team calendar does not exist"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"action=Export", "action=EXPORT", "action=%20export", "action=export%20", "action=Import", "action=%20import", "action=export&action=import"})
+    void actionShouldBeMatchedExactly(String query) {
+        String calendarId = createDavTeamCalendar();
+
+        given()
+            .urlEncodingEnabled(false)
+        .when()
+            .post("/domains/" + DAV_DOMAIN.asString() + "/team-calendars/" + calendarId + "?" + query)
+        .then()
+            .statusCode(400)
+            .body("type", is("InvalidArgument"));
+    }
+
+    @Test
+    void actionShouldNotBeReadFromAFormBody() {
+        String calendarId = createDavTeamCalendar();
+
+        given()
+            .contentType("application/x-www-form-urlencoded")
+            .body("action=export")
+        .when()
+            .post("/domains/" + DAV_DOMAIN.asString() + "/team-calendars/" + calendarId)
+        .then()
+            .statusCode(400)
+            .body("type", is("InvalidArgument"));
     }
 
     private String createDavTeamCalendar() {
