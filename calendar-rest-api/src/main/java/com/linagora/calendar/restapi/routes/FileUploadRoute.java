@@ -21,7 +21,6 @@ package com.linagora.calendar.restapi.routes;
 import java.io.IOException;
 import java.time.Clock;
 import java.time.temporal.ChronoUnit;
-import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -30,7 +29,6 @@ import jakarta.inject.Inject;
 import org.apache.commons.fileupload.util.LimitedInputStream;
 import org.apache.commons.io.IOUtils;
 import org.apache.james.blob.api.ObjectStoreIOException;
-import org.apache.james.core.Username;
 import org.apache.james.jmap.Endpoint;
 import org.apache.james.jmap.http.Authenticator;
 import org.apache.james.mailbox.MailboxSession;
@@ -42,16 +40,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.Throwables;
 import com.linagora.calendar.storage.FileUploadConfiguration;
 import com.linagora.calendar.storage.OpenPaaSId;
+import com.linagora.calendar.storage.UploadQuota;
 import com.linagora.calendar.storage.UploadedFileDAO;
 import com.linagora.calendar.storage.model.Upload;
-import com.linagora.calendar.storage.model.UploadedFile;
 import com.linagora.calendar.storage.model.UploadedMimeType;
 
 import io.netty.handler.codec.DecoderException;
 import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.QueryStringDecoder;
 import io.netty.handler.codec.http.multipart.FileUpload;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
 import reactor.netty.http.server.HttpServerRequest;
@@ -72,29 +69,13 @@ public class FileUploadRoute extends CalendarRoute {
         }
     }
 
-    static class AccumulatedSize {
-        private long value;
-
-        public AccumulatedSize() {
-            this.value = 0;
-        }
-
-        public long getValue() {
-            return value;
-        }
-
-        public void add(long size) {
-            value += size;
-        }
-    }
-
     public static final String NAME_PARAM = "name";
     public static final String SIZE_PARAM = "size";
     public static final String MIME_TYPE_PARAM = "mimetype";
 
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
-    private final UploadedFileDAO fileDAO;
+    private final UploadQuota uploadQuota;
     private final Clock clock;
     private final Long userTotalLimitInBytes;
 
@@ -104,7 +85,7 @@ public class FileUploadRoute extends CalendarRoute {
     @Inject
     public FileUploadRoute(Authenticator authenticator, MetricFactory metricFactory, UploadedFileDAO fileDAO, Clock clock, FileUploadConfiguration configuration) {
         super(authenticator, metricFactory);
-        this.fileDAO = fileDAO;
+        this.uploadQuota = new UploadQuota(fileDAO, configuration);
         this.clock = clock;
         this.userTotalLimitInBytes = configuration.userTotalLimit();
     }
@@ -125,9 +106,8 @@ public class FileUploadRoute extends CalendarRoute {
             throw new IllegalArgumentException("File size exceeds user total upload limit");
         }
 
-        return ensureSpaceForUpload(session.getUser(), fileSize)
-            .then(getUploadedData(request, fileSize))
-            .flatMap(data -> fileDAO.saveFile(session.getUser(), new Upload(fileName, mimeType, clock.instant().truncatedTo(ChronoUnit.MILLIS), (long) data.length, data)))
+        return getUploadedData(request, fileSize)
+            .flatMap(data -> uploadQuota.saveFile(session.getUser(), new Upload(fileName, mimeType, clock.instant().truncatedTo(ChronoUnit.MILLIS), (long) data.length, data)))
             .map(UploadResponse::new)
             .map(this::toJsonBytes)
             .flatMap(bytes -> response.status(201)
@@ -255,41 +235,5 @@ public class FileUploadRoute extends CalendarRoute {
             .filter(s -> !s.isBlank())
             .map(UploadedMimeType::fromType)
             .orElseThrow(() -> new IllegalArgumentException("Missing mimetype param"));
-    }
-
-    private Mono<Void> ensureSpaceForUpload(Username username, long incomingFileSizeInBytes) {
-        return fileDAO.listFiles(username)
-            .collectList()
-            .flatMap(files -> {
-                long totalUsed = files.stream().mapToLong(UploadedFile::size).sum();
-                long required = incomingFileSizeInBytes - (userTotalLimitInBytes - totalUsed);
-
-                if (required <= 0) {
-                    return Mono.empty();
-                }
-
-                List<UploadedFile> sorted = files.stream()
-                    .sorted(Comparator.comparing(UploadedFile::created))
-                    .toList();
-
-                List<UploadedFile> toDelete = getDeletedList(sorted, required);
-
-                return Flux.fromIterable(toDelete)
-                    .flatMap(file -> fileDAO.deleteFile(username, file.id()))
-                    .then();
-            });
-    }
-
-    private List<UploadedFile> getDeletedList(List<UploadedFile> sorted, long required) {
-        AccumulatedSize accumulatedSize = new AccumulatedSize();
-
-        return sorted.stream()
-            .takeWhile(file -> {
-                if (accumulatedSize.getValue() >= required) {
-                    return false;
-                }
-                accumulatedSize.add(file.size());
-                return true;
-            }).toList();
     }
 }

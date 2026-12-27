@@ -21,7 +21,9 @@ package com.linagora.calendar.storage.mongodb;
 import static com.mongodb.client.model.Filters.and;
 import static com.mongodb.client.model.Filters.eq;
 import static com.mongodb.client.model.Indexes.ascending;
+import static com.mongodb.client.model.Projections.include;
 
+import java.util.Comparator;
 import java.util.Date;
 
 import jakarta.inject.Inject;
@@ -97,6 +99,16 @@ public class MongoDBUploadedFileDAO implements UploadedFileDAO {
         return Flux.from(
             collection.find(eq("username", username.asString()))
         ).map(this::toUploadedFile);
+    }
+
+    @Override
+    public Flux<UploadedFileSize> listFileSizes(Username username) {
+        return Flux.from(collection.find(eq("username", username.asString()))
+                .projection(include("size", "created")))
+            // By MongoDB, the sort could hold the content of the files. The id orders the files of a same millisecond, for all to agree
+            .sort(Comparator.comparing((Document doc) -> doc.getDate("created"))
+                .thenComparing(doc -> doc.getObjectId("_id")))
+            .map(doc -> new UploadedFileSize(new OpenPaaSId(doc.getObjectId("_id").toHexString()), doc.getLong("size")));
     }
 
     @Override

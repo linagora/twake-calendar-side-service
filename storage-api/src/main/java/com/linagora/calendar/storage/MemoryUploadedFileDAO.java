@@ -21,15 +21,18 @@ package com.linagora.calendar.storage;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.util.Map;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.UUID;
 
 import jakarta.inject.Inject;
 
 import org.apache.james.core.Username;
 
-import com.google.common.collect.HashBasedTable;
 import com.google.common.collect.Table;
+import com.google.common.collect.Tables;
 import com.linagora.calendar.storage.model.Upload;
 import com.linagora.calendar.storage.model.UploadedFile;
 
@@ -37,7 +40,7 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 public class MemoryUploadedFileDAO implements UploadedFileDAO {
-    private final Table<Username, OpenPaaSId, UploadedFile> table = HashBasedTable.create();
+    private final Table<Username, OpenPaaSId, UploadedFile> table = Tables.synchronizedTable(Tables.newCustomTable(new HashMap<>(), LinkedHashMap::new));
     private final Clock clock;
     private final Duration fileExpiration;
 
@@ -69,10 +72,25 @@ public class MemoryUploadedFileDAO implements UploadedFileDAO {
 
     @Override
     public Flux<UploadedFile> listFiles(Username username) {
-        Map<OpenPaaSId, UploadedFile> userFiles = table.row(username);
-        Instant now = clock.instant();
-        return Flux.fromIterable(userFiles.values())
-            .filter(uploadedFile -> notExpired(uploadedFile, now));
+        return Flux.defer(() -> {
+            Instant now = clock.instant();
+            return Flux.fromIterable(snapshot(username))
+                .filter(uploadedFile -> notExpired(uploadedFile, now));
+        });
+    }
+
+    @Override
+    public Flux<UploadedFileSize> listFileSizes(Username username) {
+        return listFiles(username)
+            .sort(Comparator.comparing(UploadedFile::created))
+            .map(uploadedFile -> new UploadedFileSize(uploadedFile.id(), uploadedFile.size()));
+    }
+
+    private List<UploadedFile> snapshot(Username username) {
+        // Synchronized tables have to be locked while iterated over
+        synchronized (table) {
+            return List.copyOf(table.row(username).values());
+        }
     }
 
     @Override

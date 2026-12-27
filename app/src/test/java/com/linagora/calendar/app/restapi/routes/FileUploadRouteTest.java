@@ -388,13 +388,13 @@ class FileUploadRouteTest {
         Instant now = Instant.now();
 
         OpenPaaSId old1Id = server.getProbe(CalendarDataProbe.class).saveUploadedFile(USERNAME,
-            new Upload("old1.txt", UploadedMimeType.TEXT_CALENDAR, now, (long) small.length, small));
+            new Upload("old1.txt", UploadedMimeType.TEXT_CALENDAR, now.minusSeconds(30), (long) small.length, small));
 
         OpenPaaSId old2Id = server.getProbe(CalendarDataProbe.class).saveUploadedFile(USERNAME,
-            new Upload("old2.txt", UploadedMimeType.TEXT_CALENDAR, now.plusSeconds(10), (long) small.length, small));
+            new Upload("old2.txt", UploadedMimeType.TEXT_CALENDAR, now.minusSeconds(20), (long) small.length, small));
 
         OpenPaaSId old3Id = server.getProbe(CalendarDataProbe.class).saveUploadedFile(USERNAME,
-            new Upload("old3.txt", UploadedMimeType.TEXT_CALENDAR, now.plusSeconds(20), (long) small.length, small));
+            new Upload("old3.txt", UploadedMimeType.TEXT_CALENDAR, now.minusSeconds(10), (long) small.length, small));
 
         byte[] newFile = new byte[2 * 1024 * 1024];  // 2MB
         Arrays.fill(newFile, (byte) 'c');

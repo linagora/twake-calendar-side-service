@@ -36,6 +36,14 @@ public interface UploadedFileDAO {
     Flux<UploadedFile> listFiles(Username username);
 
     /**
+     * The uploads of a user without their content, the first created ones first.
+     */
+    Flux<UploadedFileSize> listFileSizes(Username username);
+
+    record UploadedFileSize(OpenPaaSId id, long size) {
+    }
+
+    /**
      * Deletes every uploaded file of {@code username}. Uploads are short lived, pending an import.
      */
     Mono<Void> deleteFiles(Username username);
