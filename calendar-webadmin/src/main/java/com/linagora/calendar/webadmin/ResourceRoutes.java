@@ -19,6 +19,7 @@
 package com.linagora.calendar.webadmin;
 
 import static com.linagora.calendar.dav.ResourceService.ONLY_ACTIVE;
+import static com.linagora.calendar.webadmin.WebAdminRouteUtils.checkNoControlCharacter;
 
 import java.util.List;
 import java.util.Optional;
@@ -43,6 +44,7 @@ import org.slf4j.LoggerFactory;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.google.common.base.Preconditions;
+import com.linagora.calendar.dav.DavClientException;
 import com.linagora.calendar.dav.DavRight;
 import com.linagora.calendar.dav.ResourceAdministratorNotFoundException;
 import com.linagora.calendar.dav.ResourceService;
@@ -139,6 +141,7 @@ public class ResourceRoutes implements Routes {
 
     private static void validateName(String name) {
         Preconditions.checkArgument(StringUtils.isNotBlank(name), "Field 'name' is required");
+        checkNoControlCharacter("name", name);
     }
 
     /**
@@ -269,6 +272,7 @@ public class ResourceRoutes implements Routes {
             .onErrorMap(ResourceAdministratorNotFoundException.class, this::badRequest)
             .onErrorMap(IllegalArgumentException.class, this::badRequest)
             .onErrorMap(ResourceNotFoundException.class, exception -> resourceNotFound(resourceId))
+            .onErrorMap(DavClientException.class, WebAdminRouteUtils::davError)
             .block();
     }
 

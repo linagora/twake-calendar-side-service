@@ -828,3 +828,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier for the bounds, 2026-12-27 session. Agent, to be confirmed by Benoit Tellier: the default values, and 429 rather than 503.
 - Why: the parsed file waited in the unbounded queue of the `MemoryTaskManager`, where a few imports of 100 MB, what webadmin-proxy lets through, filled the heap shared by all tenants. The count is per node, as this queue is. It relies on the state of the tasks, as one cancelled while it waits never runs.
 - Scope: calendar-webadmin `PendingImports`, `WebAdminImportConfiguration`, `ImportPayload` and the import routes and tasks. The exports still hold the calendar.
+
+## 2026-12-27, [Tech] A name the DAV server refuses is answered 400 by the resource and team calendar routes
+
+- Decision: WebAdmin refuses control characters in the `name` of a resource and in the `name` and `displayName` of a team calendar with a 400, on creation as on update, before calling Sabre. Any other refusal of Sabre on these updates is answered as on the user calendar routes (`WebAdminRouteUtils.davError`), instead of a 500.
+- Decided by: Benoit Tellier, 2026-12-27 session. Agent, to be confirmed by Benoit Tellier: the same check on creation.
+- Why: these names are written in the XML sent to Sabre, where control characters are invalid. An invalid request must not look like a failure of the server.
+- Scope: calendar-webadmin `ResourceRoutes`, `TeamCalendarRoutes`.

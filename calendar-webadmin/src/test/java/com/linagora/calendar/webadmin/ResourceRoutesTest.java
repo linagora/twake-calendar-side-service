@@ -125,6 +125,24 @@ class ResourceRoutesTest {
         webAdminServer.destroy();
     }
 
+    // The second name holds no control character, and is only refused by the DAV server
+    @ParameterizedTest
+    @ValueSource(strings = {"a\\u0000b", "a\\uFFFEb"})
+    void patchShouldReturn400AndKeepTheNameWhenItCanNotBeWrittenInXml(String name) {
+        String resourceId = createDavResource();
+        String previousName = given().when().get("/domains/" + DOMAIN + "/resources/" + resourceId).jsonPath().getString("name");
+
+        given()
+            .body("{\"name\":\"" + name + "\"}")
+        .when()
+            .patch("/domains/" + DOMAIN + "/resources/" + resourceId)
+        .then()
+            .statusCode(400)
+            .body("type", is("InvalidArgument"));
+
+        assertThat(given().when().get("/domains/" + DOMAIN + "/resources/" + resourceId).jsonPath().getString("name")).isEqualTo(previousName);
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"action=Export", "action=EXPORT", "action=%20export", "action=export%20", "action=Import", "action=%20import", "action=export&action=import"})
     void actionShouldBeMatchedExactly(String query) {
