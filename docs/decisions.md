@@ -744,3 +744,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
 - Why: the route needs no account beyond the link, and each download held the whole calendar twice, for as long as its client took to read it.
 - Scope: calendar-dav `CalDavClient.export`; calendar-rest-api `DownloadCalendarRoute`.
+
+## 2026-12-27, [Product] A booking link has at most 100 availability rules, and slots of at least 5 minutes
+
+- Decision: creating or updating a booking link, WebAdmin included, is refused with a 400 beyond 100 `availabilityRules` or below a `durationMinutes` of 5. The links already stored keep working, and can be updated as long as the update leaves these fields out. Completes "Bounds of booking link fields" (2026-11-22).
+- Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
+- Why: the public slots route computes the slots of each rule over up to 60 days: 1-minute slots and thousands of overlapping rules made a single anonymous request compute hundreds of millions of slots. 100 rules is 14 for each day of the week.
+- Scope: storage-api `BookingLinkLimits`; `POST` and `PATCH /api/booking-links`, WebAdmin booking link routes.

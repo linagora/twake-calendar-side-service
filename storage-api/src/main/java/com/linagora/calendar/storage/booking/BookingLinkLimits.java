@@ -22,10 +22,13 @@ import java.time.Duration;
 import java.util.Optional;
 
 import com.google.common.base.Preconditions;
+import com.linagora.calendar.api.booking.AvailabilityRules;
 
 public class BookingLinkLimits {
     // The slots route refuses ranges over 60 days: a longer event can never be offered.
     public static final Duration MAX_EVENT_DURATION = Duration.ofDays(60);
+    public static final Duration MIN_EVENT_DURATION = Duration.ofMinutes(5);
+    public static final int MAX_AVAILABILITY_RULES = 100;
     public static final int MAX_NAME_LENGTH = 255;
     public static final int MAX_LOCATION_LENGTH = 255;
     public static final int MAX_DESCRIPTION_LENGTH = 2000;
@@ -34,8 +37,15 @@ public class BookingLinkLimits {
     }
 
     public static void checkEventDuration(Duration duration) {
+        Preconditions.checkArgument(duration.compareTo(MIN_EVENT_DURATION) >= 0,
+            "'durationMinutes' must be at least %s minutes", MIN_EVENT_DURATION.toMinutes());
         Preconditions.checkArgument(duration.compareTo(MAX_EVENT_DURATION) <= 0,
             "'durationMinutes' must not exceed %s minutes (%s days)", MAX_EVENT_DURATION.toMinutes(), MAX_EVENT_DURATION.toDays());
+    }
+
+    public static void checkAvailabilityRules(Optional<AvailabilityRules> rules) {
+        rules.ifPresent(value -> Preconditions.checkArgument(value.values().size() <= MAX_AVAILABILITY_RULES,
+            "'availabilityRules' must not exceed %s rules", MAX_AVAILABILITY_RULES));
     }
 
     public static void checkName(Optional<String> name) {

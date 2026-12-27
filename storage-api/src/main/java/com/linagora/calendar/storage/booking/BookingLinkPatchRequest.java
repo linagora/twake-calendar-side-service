@@ -66,6 +66,7 @@ public record BookingLinkPatchRequest(ValuePatch<CalendarURL> calendarUrl,
             Preconditions.checkArgument(!value.isNegative() && !value.isZero(), "'eventDuration' must be positive");
             BookingLinkLimits.checkEventDuration(value);
         }
+        BookingLinkLimits.checkAvailabilityRules(availabilityRules.toOptional());
         BookingLinkLimits.checkName(name.toOptional());
         BookingLinkLimits.checkDescription(description.toOptional());
         BookingLinkLimits.checkLocation(location.toOptional());

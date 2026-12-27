@@ -61,6 +61,7 @@ public record BookingLinkInsertRequest(CalendarURL calendarUrl,
         Preconditions.checkNotNull(resources, "'resources' must not be null");
         Preconditions.checkNotNull(alarm, "'alarm' must not be null");
         BookingLinkLimits.checkEventDuration(eventDuration);
+        BookingLinkLimits.checkAvailabilityRules(availabilityRules);
         BookingLinkLimits.checkName(name);
         BookingLinkLimits.checkDescription(description);
         BookingLinkLimits.checkLocation(location);
