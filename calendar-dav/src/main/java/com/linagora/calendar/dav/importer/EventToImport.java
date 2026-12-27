@@ -20,6 +20,7 @@ package com.linagora.calendar.dav.importer;
 
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 
 import com.linagora.calendar.api.CalendarUtil;
 import com.linagora.calendar.api.CalendarUtil.CustomizedTimeZoneRegistry;
@@ -39,7 +40,10 @@ public record EventToImport(String uid, String resourceName, List<VEvent> vEvent
         Calendar calendar = CalendarUtil.parseIcs(icsPayload, timeZoneRegistry);
         ImportedCalendar importedCalendar = ImportedCalendar.of(calendar, timeZoneRegistry);
 
-        return EventParseUtils.groupByUid(calendar)
+        Map<String, List<VEvent>> vEventsByUid = EventParseUtils.groupByUid(calendar);
+        importedCalendar.checkCopiedSize(vEventsByUid.values().stream());
+
+        return vEventsByUid
             .entrySet()
             .stream()
             .map(entry -> of(importedCalendar, entry.getKey(), entry.getValue()))

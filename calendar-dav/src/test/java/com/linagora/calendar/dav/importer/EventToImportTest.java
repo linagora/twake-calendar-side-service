@@ -19,6 +19,7 @@
 package com.linagora.calendar.dav.importer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.SoftAssertions.assertSoftly;
 
 import java.nio.charset.StandardCharsets;
@@ -26,6 +27,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -280,8 +282,9 @@ class EventToImportTest {
     }
 
     @Test
-    void importedIcsShouldKeepTheOtherComponentsOfTheFile() {
-        byte[] ics = calendar(vTimeZone("Unused", "+0100") + vTimeZone("Todo", "+0100") + """
+    void importedIcsShouldOnlyHoldTheEventAndWhatItNeeds() {
+        byte[] ics = calendar("PRODID:-//test//EN\nCALSCALE:GREGORIAN\nMETHOD:PUBLISH\nX-WR-CALNAME:Name\nX-LARGE:value\n"
+            + vTimeZone("Todo", "+0100") + """
             BEGIN:VEVENT
             UID:event-1
             DTSTART:20260601T100000Z
@@ -294,9 +297,33 @@ class EventToImportTest {
 
         Calendar imported = CalendarUtil.parseIcs(EventToImport.parse(ics).getFirst().ics());
 
-        assertThat(imported.getComponents().stream().map(Component::getName)).containsExactly("VTIMEZONE", "VTODO", "VEVENT");
-        assertThat(imported.getComponents(Component.VTIMEZONE).stream().map(timeZone -> timeZone.getRequiredProperty(Property.TZID).getValue()))
-            .containsExactly("Todo");
+        assertSoftly(softly -> {
+            softly.assertThat(imported.getComponents().stream().map(Component::getName)).containsExactly("VEVENT");
+            softly.assertThat(imported.getProperties().stream().map(Property::getName)).containsExactlyInAnyOrder("PRODID", "VERSION", "CALSCALE");
+        });
+    }
+
+    @Test
+    void importedIcsShouldNotMultiplyTheSizeOfTheFile() {
+        byte[] ics = calendar("X-LARGE:" + "a".repeat(100_000) + "\n" + events(100, "DTSTART:20260601T100000Z"));
+
+        assertThat(EventToImport.parse(ics).stream().mapToLong(event -> event.ics().length).sum()).isLessThan(ics.length);
+    }
+
+    @Test
+    void parseShouldRefuseAFileWhoseTimeZoneCopiesAreTooLarge() {
+        String largeZone = vTimeZone("Large", "+0100").replace("TZID:Large", "TZID:Large\nX-LARGE:" + "a".repeat(1024 * 1024));
+
+        assertThatThrownBy(() -> EventToImport.parse(calendar(largeZone + events(300, "DTSTART;TZID=Large:20260601T100000"))))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("too large to be copied");
+        assertThat(EventToImport.parse(calendar(largeZone + events(200, "DTSTART;TZID=Large:20260601T100000")))).hasSize(200);
+    }
+
+    private static String events(int count, String start) {
+        return IntStream.range(0, count)
+            .mapToObj(i -> "BEGIN:VEVENT\nUID:event-" + i + "\n" + start + "\nEND:VEVENT\n")
+            .collect(Collectors.joining());
     }
 
     private static byte[] calendar(String content) {

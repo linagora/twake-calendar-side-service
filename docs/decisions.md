@@ -702,3 +702,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
 - Why: vCard 3.0 escapes an embedded vCard again at each level of nesting, which doubles its backslashes: a file of about 1 KB with 30 levels asked for gigabytes when written back, and took the whole JVM down. vCard 4.0 no longer has AGENT, so dropping it loses nothing a client displays, where refusing the contact would.
 - Scope: calendar-dav `ContactToImport`.
+
+## 2026-12-27, [Tech] An imported event only holds a few properties of its file, and the copies are bounded
+
+- Decision: replaces the part of "Imported events only hold the time zones they refer to" (2026-12-19) on what is copied to each calendar object. Beside its VEVENTs, an object split out of an imported ICS file only holds the VTIMEZONEs it refers to and the `PRODID`, `VERSION`, `CALSCALE` and `X-WR-TIMEZONE` of the file. The other properties (`METHOD`, `X-WR-CALNAME`...) and components (VTODO, VJOURNAL...) of the file are not imported. A file whose copied time zones and properties would add up to more than 256 Mi characters is refused before its first event is written.
+- Decided by: Benoit Tellier, 2026-12-27 session
+- Why: everything was copied to each event, so an upload of 16 MB with one large property or VTODO and many small events became hundreds of GB written to Sabre. RFC 4791 allows a single component type per calendar object, and no METHOD. 256 Mi is 50,000 events with a time zone of 5 KB each.
+- Scope: calendar-dav `ImportedCalendar`, `EventToImport`, hence `POST /api/import` and the WebAdmin calendar imports.
