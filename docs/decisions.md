@@ -709,3 +709,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier, 2026-12-27 session
 - Why: everything was copied to each event, so an upload of 16 MB with one large property or VTODO and many small events became hundreds of GB written to Sabre. RFC 4791 allows a single component type per calendar object, and no METHOD. 256 Mi is 50,000 events with a time zone of 5 KB each.
 - Scope: calendar-dav `ImportedCalendar`, `EventToImport`, hence `POST /api/import` and the WebAdmin calendar imports.
+
+## 2026-12-27, [Tech] The upload quota is enforced once the file is stored
+
+- Decision: `POST /api/files` stores the file, then deletes the first created files of the user until they fit `upload.user.total.limit`. Only the ids and sizes are read for it. The files are ordered by their creation date, then by their id: ids alone are not ordered between nodes within a second, and could have deleted the file just stored. The user may be over the quota for the time of the request.
+- Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
+- Why: checked before storing, the quota let any number of concurrent uploads through, and summing the sizes loaded the content of every stored file in the heap. Checked after, the last upload stored sees the others, and concurrent uploads delete the same files. A usage counter kept beside the files would have to be repaired whenever a file expires or a request fails.
+- Scope: calendar-rest-api `FileUploadRoute`; storage-api `UploadQuota`, `UploadedFileDAO`, storage-mongodb `MongoDBUploadedFileDAO`.

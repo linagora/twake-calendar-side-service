@@ -31,6 +31,7 @@ import org.awaitility.Awaitility;
 import org.awaitility.core.ConditionFactory;
 import org.junit.jupiter.api.Test;
 
+import com.linagora.calendar.storage.UploadedFileDAO.UploadedFileSize;
 import com.linagora.calendar.storage.model.Upload;
 import com.linagora.calendar.storage.model.UploadedFile;
 import com.linagora.calendar.storage.model.UploadedMimeType;
@@ -92,6 +93,17 @@ public interface UploadedFileDAOContract {
             UploadedFile.fromUpload(USER_1, id1, upload1),
             UploadedFile.fromUpload(USER_1, id3, upload3)
         );
+    }
+
+    @Test
+    default void listFileSizesShouldReturnTheFilesOfTheUserInTheOrderTheyWereCreated() {
+        Instant now = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+        OpenPaaSId id1 = testee().saveFile(USER_1, new Upload("file1", UploadedMimeType.TEXT_CALENDAR, now, (long) DATA.length, DATA)).block();
+        testee().saveFile(USER_2, new Upload("file2", UploadedMimeType.TEXT_CALENDAR, now, (long) DATA.length, DATA)).block();
+        OpenPaaSId id3 = testee().saveFile(USER_1, new Upload("file3", UploadedMimeType.TEXT_CALENDAR, now.minusSeconds(10), (long) DATA_2.length, DATA_2)).block();
+
+        assertThat(testee().listFileSizes(USER_1).collectList().block())
+            .containsExactly(new UploadedFileSize(id3, DATA_2.length), new UploadedFileSize(id1, DATA.length));
     }
 
     @Test
