@@ -779,3 +779,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
 - Why: the `TicketManager` of tmail-backend retrieves a ticket, checks it, then deletes it: concurrent requests all read a single use ticket before the first one deleted it. The contract of `TicketStore` has no atomic operation, so the store is where this project can close it.
 - Scope: storage-mongodb `MongoDBTicketDAO`. The memory store of tmail-backend, used without MongoDB, is unchanged.
+
+## 2026-12-27, [Architecture] The slot of a booking link is claimed while it is booked
+
+- Decision: booking a slot first claims it, by the link and the start of the slot, in the new collection `twake_calendar_booking_slot_claims` (in memory without MongoDB). A concurrent booking of the same slot is refused at once with the 422 of a busy slot. The claim is released once the event is written, or the booking has failed or was given up by its client before writing it, and expires after 2 minutes otherwise. Two bookings that overlap without starting at the same time, or made through two links of the same owner, can still both pass.
+- Decided by: Benoit Tellier, 2026-12-27 session: a claim by slot rather than a lock by owner. Agent, to be confirmed by Benoit Tellier: the claim is released after the booking rather than kept.
+- Why: the free/busy check and the writing of the event are two requests to Sabre, on any node. A lock by owner would also cover the overlaps, but makes the second request wait. A claim kept after the booking would forbid booking again a slot whose event was cancelled.
+- Scope: storage-api `BookingSlotClaimDAO`, storage-mongodb `MongoDBBookingSlotClaimDAO`; calendar-rest-api `BookingLinkReservationService`.

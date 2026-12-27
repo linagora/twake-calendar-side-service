@@ -43,6 +43,7 @@ public class MongoDBCollectionFactory {
     public static final String DOMAIN_SETTINGS = MongoDBDomainSettingsDAO.COLLECTION;
     public static final String TEAM_CALENDAR = MongoDBTeamCalendarRepository.COLLECTION;
     public static final String TEAM_ADDRESS_BOOK = MongoDBTeamAddressBookRepository.COLLECTION;
+    public static final String BOOKING_SLOT_CLAIMS = MongoDBBookingSlotClaimDAO.COLLECTION;
     public static final String EVENT_TOKENS = MongoDBEventTokenDAO.COLLECTION;
     static final String SEARCH_INDEX_PREFIX = "search_";
     static final List<String> SEARCH_INDEXED_USER_FIELDS = List.of("accounts.emails", "firstname", "lastname", "firstnames");
@@ -54,6 +55,7 @@ public class MongoDBCollectionFactory {
         createAlarmEventLedgeCollection(database);
         createAuthTicketsCollection(database);
         createBookingLinksCollection(database);
+        createBookingSlotClaimsCollection(database);
         createDomainSettingsCollection(database);
         createTeamCalendarCollection(database);
         createTeamAddressBookCollection(database);
@@ -154,6 +156,13 @@ public class MongoDBCollectionFactory {
             Mono.from(database.createCollection(BOOKING_LINKS)).block();
         }
         MongoDBBookingLinkDAO.declareIndex(database.getCollection(BOOKING_LINKS)).block();
+    }
+
+    private static void createBookingSlotClaimsCollection(MongoDatabase database) {
+        if (!collectionExists(database, BOOKING_SLOT_CLAIMS)) {
+            Mono.from(database.createCollection(BOOKING_SLOT_CLAIMS)).block();
+        }
+        MongoDBBookingSlotClaimDAO.declareIndex(database.getCollection(BOOKING_SLOT_CLAIMS)).block();
     }
 
     private static void createDomainSettingsCollection(MongoDatabase database) {
