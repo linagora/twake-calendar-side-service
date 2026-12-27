@@ -168,8 +168,18 @@ public class EventParticipationRoute extends PublicRoute {
                     .flatMap(partStatUpdate -> notifyOrganizer(participationRequest, partStatUpdate, patch, isAttendeeInternalUser)
                         .thenReturn(partStatUpdate.report()))
                     .map(VCalendarDto::from)
+                    .map(dto -> isAttendeeInternalUser ? dto : visibleToAttendee(dto, attendeeUsername, eventUid))
                     .map(dto -> Pair.of(dto, isAttendeeInternalUser));
             });
+    }
+
+    /**
+     * An external attendee has no copy of the event: it is read from the calendar of the organizer, which holds more than what
+     * they are invited to.
+     */
+    private VCalendarDto visibleToAttendee(VCalendarDto organizerEvent, Username attendee, EventUid eventUid) {
+        return organizerEvent.visibleTo(attendee.asString())
+            .orElseThrow(() -> new IllegalStateException("The attendee takes no part in event " + eventUid.value()));
     }
 
     /**
