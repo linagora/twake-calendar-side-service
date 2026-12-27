@@ -64,8 +64,9 @@ public class ContactSearchRoute extends CalendarRoute {
     private static final String ENDPOINT_PATH = "/contacts/api/contacts/search";
     private static final String LIMIT_PARAM = "limit";
     private static final String OFFSET_PARAM = "offset";
-    private static final int DEFAULT_LIMIT = 30;
+    static final int DEFAULT_LIMIT = 30;
     private static final int DEFAULT_OFFSET = 0;
+    private static final int MAX_LIMIT = 256;
     private static final int MAX_QUERY_LENGTH = 255;
     private static final int MAX_CONCURRENT_BOOK_SEARCHES = 4;
     private static final Logger LOGGER = LoggerFactory.getLogger(ContactSearchRoute.class);
@@ -85,6 +86,9 @@ public class ContactSearchRoute extends CalendarRoute {
             }
             // Keep the first occurrence of each requested book and preserve book order.
             addressBooks = addressBooks.stream().distinct().toList();
+            if (limit > MAX_LIMIT) {
+                throw new IllegalArgumentException("limit must not exceed " + MAX_LIMIT);
+            }
             if ((long) offset + limit > Integer.MAX_VALUE) {
                 throw new IllegalArgumentException("Invalid pagination");
             }
@@ -100,6 +104,13 @@ public class ContactSearchRoute extends CalendarRoute {
             return this;
         }
 
+        private SearchRequest checkPage(ContactSearchConfiguration configuration) {
+            if (!configuration.acceptsPage(fetchLimit())) {
+                throw new IllegalArgumentException("offset + limit must not exceed " + configuration.maxOffsetPlusLimit());
+            }
+            return this;
+        }
+
         static Mono<SearchRequest> parse(HttpServerRequest request, ContactSearchConfiguration configuration) {
             return Mono.defer(() -> {
                 QueryStringDecoder parameters = new QueryStringDecoder(request.uri());
@@ -111,7 +122,7 @@ public class ContactSearchRoute extends CalendarRoute {
                     .flatMap(payload -> Mono.fromCallable(() -> OBJECT_MAPPER.readValue(payload, Body.class))
                         .onErrorMap(JsonProcessingException.class, error -> new IllegalArgumentException("Invalid request body", error)))
                     .map(body -> new SearchRequest(body.query(), body.addressBooks(), limit, offset))
-                    .map(searchRequest -> searchRequest.checkAddressBookCount(configuration));
+                    .map(searchRequest -> searchRequest.checkAddressBookCount(configuration).checkPage(configuration));
             });
         }
 

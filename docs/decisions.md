@@ -723,3 +723,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier, 2026-12-27 session
 - Why: an import goes on once the request is answered, holding the parsed file, and one upload could be imported any number of times during its hour of life: a few dozen requests filled the heap. A counter in the memory of each node was rejected, as we run a cluster. A random delay before checking the count was considered, but uploads checked before the first ones are written would still pass: checked after storing, before the id is returned, none does, without a transaction.
 - Scope: calendar-rest-api `ImportRoute`, `FileUploadRoute`; storage-api `UploadQuota`, `UploadedFileDAO`, `FileUploadConfiguration`; storage-mongodb `MongoDBUploadedFileDAO`.
+
+## 2026-12-27, [Functional] A contact search returns at most 256 contacts, among the first 1000 by default
+
+- Decision: `POST /contacts/api/contacts/search` answers 400 when `limit` is over 256 or `offset + limit` over `contact.search.max.offset.plus.limit` (default 1000, at least the default page of 30, `-1` for no limit). The bound of `limit` alone is not configurable.
+- Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier, who asked for the bound of `offset + limit` to be configurable
+- Why: each address book is asked for `offset + limit` contacts, all held in memory until they are merged: `limit=1000000`, or an offset as large, loaded whole address books. 256 is the bound of the people search. The contacts application asks for 30 contacts.
+- Scope: calendar-rest-api `ContactSearchRoute`, `ContactSearchConfiguration`. Completes "A contact search requests at most 256 address books" (2026-12-19).
