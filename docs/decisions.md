@@ -835,3 +835,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier, 2026-12-27 session. Agent, to be confirmed by Benoit Tellier: the same check on creation.
 - Why: these names are written in the XML sent to Sabre, where control characters are invalid. An invalid request must not look like a failure of the server.
 - Scope: calendar-webadmin `ResourceRoutes`, `TeamCalendarRoutes`.
+
+## 2026-12-27, [Functional] The link of a booked event stops working once the owner removes the booker, and only then
+
+- Decision: completes the entry "An external attendee only sees the occurrences they are invited to" of the same day. `GET` and `DELETE /api/booked-event` answer 404 when the event tells who booked it and that they are no longer an attendee. This replaces the 404 of that entry for an event that lost its `X-PUBLICLY-CREATOR`: it is answered whole, and can be cancelled, as before. The alarms of the owner are left out of what a booker or an external attendee is shown. The link keeps working after the event is over, and the other attendees, the notes and the video link stay visible.
+- Decided by: Benoit Tellier for the fix and for not breaking the links in use, 2026-12-27 session. Agent, to be confirmed by Benoit Tellier: how this is told apart, and what stays visible.
+- Why: the token never expires, and the owner may remove the booker and reuse the event. Calendar clients rewrite the events they edit and may drop `X-PUBLICLY-CREATOR`: refusing these would break the link of a legitimate booker. A limit in time would do the same to who opens their link late, for little: while invited, the mails already give them the same data.
+- Scope: calendar-dav `VCalendarDto`; calendar-rest-api `BookedEventGetRoute`, `BookedEventCancelRoute`. The token itself is unchanged.

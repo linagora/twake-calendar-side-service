@@ -66,6 +66,12 @@ public class BookedEventCancelRoute extends PublicRoute {
         }
     }
 
+    static class BookerNotInvitedException extends RuntimeException {
+        BookerNotInvitedException(String eventId) {
+            super("The booker takes no part in the event anymore: " + eventId);
+        }
+    }
+
     private static final Logger LOGGER = LoggerFactory.getLogger(BookedEventCancelRoute.class);
     private static final String BOOKING_CONFIRMATION_TOKEN_PARAM = "bookingConfirmationToken";
     private static final String X_PUBLICLY_CREATOR = "X-PUBLICLY-CREATOR";
@@ -114,7 +120,8 @@ public class BookedEventCancelRoute extends PublicRoute {
     private Mono<Void> cancelBookedEvent(OpenPaaSUser owner, CalendarURL calendarURL, String eventId) {
         // A missing or already cancelled event yields an empty Mono, keeping this route idempotent.
         return fetchCalendarEvent(owner.username(), calendarURL, eventId)
-            .flatMap(davCalendarObject -> rejectIfAlreadyStarted(davCalendarObject.calendarData(), eventId)
+            .flatMap(davCalendarObject -> rejectIfBookerRemoved(davCalendarObject.calendarData(), eventId)
+                .then(rejectIfAlreadyStarted(davCalendarObject.calendarData(), eventId))
                 .then(cancelCalendarEvent(owner.username(), davCalendarObject)
                     .flatMap(updatedCalendar -> notifyCancellation(owner, updatedCalendar))));
     }
@@ -122,6 +129,21 @@ public class BookedEventCancelRoute extends PublicRoute {
     private Mono<DavCalendarObject> fetchCalendarEvent(Username username, CalendarURL calendarURL, String eventId) {
         URI eventHref = URI.create(calendarURL.asUri() + "/" + eventId + CalDavClient.ICS_EXTENSION);
         return calDavClient.fetchCalendarEvent(username, eventHref);
+    }
+
+    private Mono<Void> rejectIfBookerRemoved(Calendar calendarData, String eventId) {
+        // The token outlives the invitation: the owner may have removed the booker, then reused the event.
+        // A calendar client may have dropped who booked the event: nothing tells then that they were removed.
+        return Mono.fromRunnable(() -> {
+            VEvent event = EventParseUtils.getFirstEvent(calendarData);
+            boolean removed = EventParseUtils.getPropertyValueIgnoreCase(event, X_PUBLICLY_CREATOR)
+                .filter(booker -> EventParseUtils.getAttendees(event).stream()
+                    .noneMatch(attendee -> attendee.email().asString().equalsIgnoreCase(booker)))
+                .isPresent();
+            if (removed) {
+                throw new BookerNotInvitedException(eventId);
+            }
+        });
     }
 
     private Mono<Void> rejectIfAlreadyStarted(Calendar calendarData, String eventId) {
@@ -190,6 +212,10 @@ public class BookedEventCancelRoute extends PublicRoute {
             case PastBookedEventException e -> {
                 LOGGER.info("Attempt to cancel a past booked event: {}", LoggableError.of(e));
                 yield ErrorResponseHandler.handle(response, HttpResponseStatus.UNPROCESSABLE_ENTITY, "Cannot cancel a booked event that already started");
+            }
+            case BookerNotInvitedException e -> {
+                LOGGER.info("Attempt to cancel a booked event without being invited anymore: {}", LoggableError.of(e));
+                yield ErrorResponseHandler.handle(response, HttpResponseStatus.NOT_FOUND, "Booked event not found");
             }
             case IllegalArgumentException e -> {
                 LOGGER.info("Bad request for booked event cancellation: {}", LoggableError.of(e));

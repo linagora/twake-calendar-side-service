@@ -224,6 +224,17 @@ public class VCalendarDtoTest {
     }
 
     @Test
+    void visibleToShouldLeaveOutTheAlarmsOfTheOwner() throws JsonProcessingException {
+        String event = """
+            ["vevent", [["attendee", {}, "cal-address", "mailto:bob@external.tld"]], [%s]]""";
+
+        assertThatJson(calendar(event.formatted("""
+            ["valarm", [["action", {}, "text", "EMAIL"], ["attendee", {}, "cal-address", "mailto:owner@domain.tld"]], []]"""))
+            .visibleTo("bob@external.tld").orElseThrow().value())
+            .isEqualTo(calendar(event.formatted("")).value());
+    }
+
+    @Test
     void publicCreatorShouldBeTheOneOfTheEvent() throws JsonProcessingException {
         assertThat(calendar(SERIES).publicCreator()).isEmpty();
         assertThat(calendar("""
