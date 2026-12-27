@@ -17,6 +17,8 @@
         </root>
 
         <logger name="org.apache.james" level="DEBUG" />
+        <!-- Writes the body of the WebAdmin answers, which hold booking links, mails and calendars -->
+        <logger name="org.apache.james.webadmin.mdc.LoggingResponseFilter" level="WARN" />
 
         <logger name="org.apache.james.util.AuditTrail" level="INFO" />
 

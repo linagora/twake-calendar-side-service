@@ -793,3 +793,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
 - Why: many of these messages quote the request, on public routes too, and a stack trace prints them again: anyone could write forged lines and terminal escapes into the log. Fixing each message alone would leave the next one open. A new route logging a client error uses `LoggableError` as well, as `LoggableUri` for its URI.
 - Scope: calendar-rest-api `LoggableError`, `CalendarRestApiServer` and the public routes; storage-api `EventTokenId`.
+
+## 2026-12-27, [Tech] WebAdmin logs neither the bodies nor the ids of booking links, unsent mails and imports
+
+- Decision: the requests on `/users/{user}/booking-links`, `/unsentMails` and those with `action=import` are logged without their body nor query, the public id of a booking link replaced by `***`, in the logging context (`action`) too. The shipped `logback.xml` files set the James `LoggingResponseFilter` to WARN, as it writes the body of each answer and has no other setting: a deployment with its own logback configuration has to do the same.
+- Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
+- Why: whoever reads the logs got the public ids of the booking links, enough to book, and the content of the calendars and mails that WebAdmin imports, exports and lists.
+- Scope: calendar-webadmin `SensitiveRequestLogger`; `logback.xml` of the app and of the docker sample.

@@ -17,6 +17,8 @@
         </root>
 
         <logger name="org.apache.james" level="INFO" />
+        <!-- Writes the body of the WebAdmin answers, which hold booking links, mails and calendars -->
+        <logger name="org.apache.james.webadmin.mdc.LoggingResponseFilter" level="WARN" />
         <logger name="org.apache.james.metrics" level="WARN" />
         <logger name="com.linagora.calendar.restapi" level="DEBUG" />
         <logger name="com.linagora" level="INFO" />
