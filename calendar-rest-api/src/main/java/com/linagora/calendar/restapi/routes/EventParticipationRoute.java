@@ -127,12 +127,12 @@ public class EventParticipationRoute extends PublicRoute {
                     LOGGER.warn("Invalid participation token", exception);
                     return doUnauthorized(response);
                 }
-                if (exception instanceof CalendarEventNotFoundException notFoundException) {
+                if (exception instanceof CalendarEventNotFoundException) {
                     LOGGER.warn("Participation token refers to a non-existing event", exception);
-                    return doNotFound(response, notFoundException);
+                    return doNotFound(response);
                 }
                 LOGGER.error("Unexpected error processing participation token", exception);
-                return doOnError(response, exception);
+                return ErrorResponseHandler.handle(response, HttpResponseStatus.INTERNAL_SERVER_ERROR, exception);
             });
     }
 
@@ -265,10 +265,10 @@ public class EventParticipationRoute extends PublicRoute {
             .then();
     }
 
-    private Mono<Void> doNotFound(HttpServerResponse response, CalendarEventNotFoundException exception) {
+    private Mono<Void> doNotFound(HttpServerResponse response) {
         return response.status(HttpResponseStatus.NOT_FOUND)
             .headers(JSON_HEADER)
-            .sendByteArray(Mono.fromCallable(() -> ErrorResponse.of(404, ErrorType.NOT_FOUND, "Not found", exception.getMessage())
+            .sendByteArray(Mono.fromCallable(() -> ErrorResponse.of(404, ErrorType.NOT_FOUND, "Not found", "The event does not exist")
                 .serializeAsBytes()))
             .then();
     }
@@ -277,14 +277,6 @@ public class EventParticipationRoute extends PublicRoute {
         return response.status(HttpResponseStatus.BAD_REQUEST)
             .headers(JSON_HEADER)
             .sendByteArray(Mono.fromCallable(() -> ErrorResponse.of(exception).serializeAsBytes()))
-            .then();
-    }
-
-    private Mono<Void> doOnError(HttpServerResponse response, Exception exception) {
-        return response.status(HttpResponseStatus.BAD_REQUEST)
-            .headers(JSON_HEADER)
-            .sendByteArray(Mono.fromCallable(() -> ErrorResponse.of(500, ErrorType.SERVER_ERROR, "Server Error", exception.getMessage())
-                .serializeAsBytes()))
             .then();
     }
 
