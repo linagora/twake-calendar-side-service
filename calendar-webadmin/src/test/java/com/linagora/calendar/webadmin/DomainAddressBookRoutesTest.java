@@ -142,7 +142,7 @@ public class DomainAddressBookRoutesTest {
                 new DomainAddressBookRoutes(domainDAO, cardDavClient, new AddressBookImportService(cardDavClient),
                     new DomainAddressBookClearService(cardDavClient),
                     addressBookCopyService,
-                    taskManager, new JsonTransformer()),
+                    taskManager, new PendingImports(taskManager, WebAdminImportConfiguration.DEFAULT), new JsonTransformer()),
                 new TasksRoutes(taskManager, new JsonTransformer(),
                     new DTOConverter<>(ImmutableSet.<AdditionalInformationDTOModule<? extends TaskExecutionDetails.AdditionalInformation, ? extends AdditionalInformationDTO>>builder()
                         .add(DomainAddressBookImportTaskAdditionalInformationDTO.module())

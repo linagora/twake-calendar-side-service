@@ -20,17 +20,24 @@ package com.linagora.calendar.webadmin;
 
 import static com.linagora.calendar.webadmin.CalendarUserTaskRoutes.USER_TASKS;
 
+import java.io.FileNotFoundException;
+
+import jakarta.inject.Singleton;
+
+import org.apache.commons.configuration2.ex.ConfigurationException;
 import org.apache.james.server.task.json.dto.AdditionalInformationDTO;
 import org.apache.james.server.task.json.dto.AdditionalInformationDTOModule;
 import org.apache.james.task.MemoryTaskManager;
 import org.apache.james.task.TaskExecutionDetails;
 import org.apache.james.task.TaskManager;
+import org.apache.james.utils.PropertiesProvider;
 import org.apache.james.webadmin.Routes;
 import org.apache.james.webadmin.dto.DTOModuleInjections;
 import org.apache.james.webadmin.mdc.RequestLogger;
 import org.apache.james.webadmin.tasks.TaskFromRequestRegistry;
 
 import com.google.inject.AbstractModule;
+import com.google.inject.Provides;
 import com.google.inject.Scopes;
 import com.google.inject.multibindings.Multibinder;
 import com.google.inject.multibindings.OptionalBinder;
@@ -100,6 +107,16 @@ public class CalendarRoutesModule extends AbstractModule {
 
         // Solely bound when relying on the LDAP users repository
         OptionalBinder.newOptionalBinder(binder(), DomainAddressBookCopyService.class);
+    }
+
+    @Provides
+    @Singleton
+    WebAdminImportConfiguration provideWebAdminImportConfiguration(PropertiesProvider propertiesProvider) throws ConfigurationException {
+        try {
+            return WebAdminImportConfiguration.parse(propertiesProvider.getConfiguration("configuration"));
+        } catch (FileNotFoundException e) {
+            return WebAdminImportConfiguration.DEFAULT;
+        }
     }
 
     @Named(DTOModuleInjections.WEBADMIN_DTO)

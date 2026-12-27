@@ -21,7 +21,6 @@ package com.linagora.calendar.webadmin;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.action;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.createdTaskResponse;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.davError;
-import static com.linagora.calendar.webadmin.WebAdminRouteUtils.invalidBody;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.parseDtoBody;
 import static org.apache.james.webadmin.Constants.SEPARATOR;
 
@@ -35,7 +34,6 @@ import org.apache.commons.lang3.StringUtils;
 import org.apache.james.core.Domain;
 import org.apache.james.core.Username;
 import org.apache.james.task.TaskId;
-import org.apache.james.task.TaskManager;
 import org.apache.james.webadmin.Constants;
 import org.apache.james.webadmin.Routes;
 import org.apache.james.webadmin.utils.ErrorResponder;
@@ -58,7 +56,6 @@ import com.linagora.calendar.dav.CardDavClient.AddressBookSharee;
 import com.linagora.calendar.dav.CardDavClient.AddressBookSharingUpdate;
 import com.linagora.calendar.dav.DavClientException;
 import com.linagora.calendar.dav.TeamAddressBookService;
-import com.linagora.calendar.dav.importer.ContactToImport;
 import com.linagora.calendar.storage.MailtoUri;
 import com.linagora.calendar.storage.OpenPaaSDomain;
 import com.linagora.calendar.storage.OpenPaaSId;
@@ -102,16 +99,16 @@ public class TeamAddressBookRoutes implements Routes {
     private final CardDavClient cardDavClient;
     private final OpenPaaSUserDAO userDAO;
     private final AddressBookImportService importService;
-    private final TaskManager taskManager;
+    private final PendingImports pendingImports;
 
     @Inject
     public TeamAddressBookRoutes(TeamAddressBookService teamAddressBookService, CardDavClient cardDavClient,
-                                 OpenPaaSUserDAO userDAO, AddressBookImportService importService, TaskManager taskManager) {
+                                 OpenPaaSUserDAO userDAO, AddressBookImportService importService, PendingImports pendingImports) {
         this.teamAddressBookService = teamAddressBookService;
         this.cardDavClient = cardDavClient;
         this.userDAO = userDAO;
         this.importService = importService;
-        this.taskManager = taskManager;
+        this.pendingImports = pendingImports;
     }
 
     @Override
@@ -207,19 +204,10 @@ public class TeamAddressBookRoutes implements Routes {
     private String importContacts(Request request, Response response) {
         Domain domain = parseDomain(request);
         TeamAddressBook book = teamAddressBookService.retrieve(domain, parseId(request)).block();
-        List<ContactToImport> contacts = parseContacts(request);
-        TaskId taskId = taskManager.submit(new DomainAddressBookImportTask(importService,
-            new OpenPaaSDomain(domain, book.domainId()), book.addressBookURL(), contacts));
-        return createdTaskResponse(response, taskId);
-    }
-
-    private List<ContactToImport> parseContacts(Request request) {
-        try {
-            List<ContactToImport> contacts = ContactToImport.parse(request.bodyAsBytes());
-            Preconditions.checkArgument(!contacts.isEmpty(), "no contact to import");
-            return contacts;
-        } catch (Exception e) {
-            throw invalidBody(e);
+        try (PendingImports.Place place = pendingImports.take()) {
+            TaskId taskId = place.submit(new DomainAddressBookImportTask(importService,
+                new OpenPaaSDomain(domain, book.domainId()), book.addressBookURL(), place.readContacts(request)));
+            return createdTaskResponse(response, taskId);
         }
     }
 

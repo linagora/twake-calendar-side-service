@@ -21,16 +21,13 @@ package com.linagora.calendar.webadmin;
 import static com.linagora.calendar.dav.ResourceService.ONLY_ACTIVE;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.action;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.createdTaskResponse;
-import static com.linagora.calendar.webadmin.WebAdminRouteUtils.invalidBody;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.wrapDavErrors;
 
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 
 import jakarta.inject.Inject;
 
 import org.apache.james.task.TaskId;
-import org.apache.james.task.TaskManager;
 import org.apache.james.webadmin.Constants;
 import org.apache.james.webadmin.utils.ErrorResponder;
 import org.eclipse.jetty.http.HttpHeader;
@@ -39,7 +36,6 @@ import org.eclipse.jetty.http.HttpStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.linagora.calendar.dav.CalDavClient;
 import com.linagora.calendar.dav.DavClientException;
-import com.linagora.calendar.dav.importer.EventToImport;
 import com.linagora.calendar.webadmin.service.CalendarImportService;
 import com.linagora.calendar.webadmin.service.DomainCalendar;
 import com.linagora.calendar.webadmin.task.DomainCalendarImportTask;
@@ -79,14 +75,14 @@ public class DomainCalendarContentHandler {
 
     private final CalDavClient calDavClient;
     private final CalendarImportService calendarImportService;
-    private final TaskManager taskManager;
+    private final PendingImports pendingImports;
 
     @Inject
     public DomainCalendarContentHandler(CalDavClient calDavClient, CalendarImportService calendarImportService,
-                                        TaskManager taskManager) {
+                                        PendingImports pendingImports) {
         this.calDavClient = calDavClient;
         this.calendarImportService = calendarImportService;
-        this.taskManager = taskManager;
+        this.pendingImports = pendingImports;
     }
 
     public String countEvents(Response response, DomainCalendar calendar) {
@@ -138,27 +134,9 @@ public class DomainCalendarContentHandler {
     }
 
     private String importCalendar(Request request, Response response, DomainCalendar calendar) {
-        List<EventToImport> events = parseEvents(request);
-
-        TaskId taskId = taskManager.submit(new DomainCalendarImportTask(calendarImportService, calendar, events));
-
-        return createdTaskResponse(response, taskId);
-    }
-
-    private List<EventToImport> parseEvents(Request request) {
-        List<EventToImport> events;
-        try {
-            events = EventToImport.parse(request.bodyAsBytes());
-        } catch (Exception e) {
-            throw invalidBody(e);
+        try (PendingImports.Place place = pendingImports.take()) {
+            TaskId taskId = place.submit(new DomainCalendarImportTask(calendarImportService, calendar, place.readEvents(request)));
+            return createdTaskResponse(response, taskId);
         }
-        if (events.isEmpty()) {
-            throw ErrorResponder.builder()
-                .statusCode(HttpStatus.BAD_REQUEST_400)
-                .type(ErrorResponder.ErrorType.INVALID_ARGUMENT)
-                .message("Invalid request body: no event to import")
-                .haltError();
-        }
-        return events;
     }
 }

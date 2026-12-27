@@ -821,3 +821,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier for the exact match, 2026-12-27 session. Agent, to be confirmed by Benoit Tellier: the query string alone, and a single action.
 - Why: webadmin-proxy compares the action of the query string exactly to authorize a request. A profile refused `export` obtained it with `Export` or `%20export`, and any other difference between the two readings gives the same bypass.
 - Scope: calendar-webadmin `WebAdminRouteUtils.action`, the routes above, `CalendarUserRoutes` and `BookingLinkUserRoutes`.
+
+## 2026-12-27, [Functional] The WebAdmin imports are bounded in size, count and number
+
+- Decision: the WebAdmin calendar and address book imports refuse a body over `webadmin.import.max.size` (default 20 MiB) with a 413, checked on its declared length then while reading it, more than `webadmin.import.max.items` events or contacts (default 50,000, each occurrence of a series being counted) with a 400, a body not received within 2 minutes with a 408, and a new import with a 429 when `webadmin.import.max.pending` (default 10) wait or run on the node. The limit is shared by all callers, and there is no value to turn them off. A waiting task only holds the raw file, parsed again once it runs; the request still parses it to refuse an invalid file at once, one request at a time. A cancelled import gives its place back once it leaves the queue.
+- Decided by: Benoit Tellier for the bounds, 2026-12-27 session. Agent, to be confirmed by Benoit Tellier: the default values, and 429 rather than 503.
+- Why: the parsed file waited in the unbounded queue of the `MemoryTaskManager`, where a few imports of 100 MB, what webadmin-proxy lets through, filled the heap shared by all tenants. The count is per node, as this queue is. It relies on the state of the tasks, as one cancelled while it waits never runs.
+- Scope: calendar-webadmin `PendingImports`, `WebAdminImportConfiguration`, `ImportPayload` and the import routes and tasks. The exports still hold the calendar.

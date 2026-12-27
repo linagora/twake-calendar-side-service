@@ -20,12 +20,10 @@ package com.linagora.calendar.webadmin;
 
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.action;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.createdTaskResponse;
-import static com.linagora.calendar.webadmin.WebAdminRouteUtils.invalidBody;
 import static com.linagora.calendar.webadmin.WebAdminRouteUtils.wrapDavErrors;
 import static org.apache.james.webadmin.Constants.SEPARATOR;
 
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -54,6 +52,7 @@ import com.linagora.calendar.webadmin.service.DomainAddressBookCopyService;
 import com.linagora.calendar.webadmin.task.DomainAddressBookClearTask;
 import com.linagora.calendar.webadmin.task.DomainAddressBookCopyTask;
 import com.linagora.calendar.webadmin.task.DomainAddressBookImportTask;
+import com.linagora.calendar.webadmin.task.ImportPayload;
 
 import spark.HaltException;
 import spark.Request;
@@ -94,6 +93,7 @@ public class DomainAddressBookRoutes implements Routes {
     // Solely bound when relying on the LDAP users repository
     private final Optional<DomainAddressBookCopyService> addressBookCopyService;
     private final TaskManager taskManager;
+    private final PendingImports pendingImports;
     private final JsonTransformer jsonTransformer;
 
     @Inject
@@ -101,6 +101,7 @@ public class DomainAddressBookRoutes implements Routes {
                                    AddressBookImportService addressBookImportService,
                                    DomainAddressBookClearService addressBookClearService,
                                    Optional<DomainAddressBookCopyService> addressBookCopyService, TaskManager taskManager,
+                                   PendingImports pendingImports,
                                    JsonTransformer jsonTransformer) {
         this.domainDAO = domainDAO;
         this.cardDavClient = cardDavClient;
@@ -108,6 +109,7 @@ public class DomainAddressBookRoutes implements Routes {
         this.addressBookClearService = addressBookClearService;
         this.addressBookCopyService = addressBookCopyService;
         this.taskManager = taskManager;
+        this.pendingImports = pendingImports;
         this.jsonTransformer = jsonTransformer;
     }
 
@@ -178,11 +180,14 @@ public class DomainAddressBookRoutes implements Routes {
 
     private String importAddressBook(Request request, Response response) throws Exception {
         OpenPaaSDomain domain = retrieveDomain(request);
-        List<ContactToImport> contacts = parseContacts(request);
-        AddressBookURL addressBookURL = retrieveImportableAddressBook(request, domain);
 
-        TaskId taskId = taskManager.submit(new DomainAddressBookImportTask(addressBookImportService, domain, addressBookURL, contacts));
-        return createdTaskResponse(response, taskId);
+        try (PendingImports.Place place = pendingImports.take()) {
+            ImportPayload<ContactToImport> contacts = place.readContacts(request);
+            AddressBookURL addressBookURL = retrieveImportableAddressBook(request, domain);
+
+            TaskId taskId = place.submit(new DomainAddressBookImportTask(addressBookImportService, domain, addressBookURL, contacts));
+            return createdTaskResponse(response, taskId);
+        }
     }
 
     private String clearContacts(Request request, Response response) {
@@ -279,23 +284,6 @@ public class DomainAddressBookRoutes implements Routes {
             throw addressBookNotFound();
         }
         return new AddressBookURL(domain.id(), addressBookId);
-    }
-
-    private List<ContactToImport> parseContacts(Request request) {
-        List<ContactToImport> contacts;
-        try {
-            contacts = ContactToImport.parse(request.bodyAsBytes());
-        } catch (Exception e) {
-            throw invalidBody(e);
-        }
-        if (contacts.isEmpty()) {
-            throw ErrorResponder.builder()
-                .statusCode(HttpStatus.BAD_REQUEST_400)
-                .type(ErrorResponder.ErrorType.INVALID_ARGUMENT)
-                .message("Invalid request body: no contact to import")
-                .haltError();
-        }
-        return contacts;
     }
 
     private OpenPaaSDomain retrieveDomain(Request request) {

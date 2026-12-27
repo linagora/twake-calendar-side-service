@@ -110,7 +110,7 @@ class ResourceRoutesTest {
         webAdminServer = WebAdminUtils.createWebAdminServer(
             new ResourceRoutes(domainDAO, userDAO,
                 new JsonTransformer(), resourceService,
-                new DomainCalendarContentHandler(calDavClient, new CalendarImportService(calDavClient), taskManager)),
+                new DomainCalendarContentHandler(calDavClient, new CalendarImportService(calDavClient), new PendingImports(taskManager, WebAdminImportConfiguration.DEFAULT))),
             new TasksRoutes(taskManager, new JsonTransformer(),
                 new DTOConverter<>(ImmutableSet.<AdditionalInformationDTOModule<? extends TaskExecutionDetails.AdditionalInformation, ? extends AdditionalInformationDTO>>builder()
                     .add(DomainCalendarImportTaskAdditionalInformationDTO.module())
