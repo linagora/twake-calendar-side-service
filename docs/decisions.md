@@ -730,3 +730,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier, who asked for the bound of `offset + limit` to be configurable
 - Why: each address book is asked for `offset + limit` contacts, all held in memory until they are merged: `limit=1000000`, or an offset as large, loaded whole address books. 256 is the bound of the people search. The contacts application asks for 30 contacts.
 - Scope: calendar-rest-api `ContactSearchRoute`, `ContactSearchConfiguration`. Completes "A contact search requests at most 256 address books" (2026-12-19).
+
+## 2026-12-27, [Functional] A user has at most 50 websocket connections, each holding at most 1024 pending messages
+
+- Decision: a node closes a new websocket connection with the status 1008 when its user already has `websocket.user.max.connections.per.node` open on it (default 50, `-1` for no limit). A connection whose client leaves 1024 messages unread is closed. Neither is refused before the upgrade.
+- Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier, who chose the name of the property
+- Why: connections were not counted, and each kept every notification its client did not read, so one user could fill the heap. 50 leaves room for many tabs and devices. Dropping messages instead of closing would leave the client believing it is up to date, where a client that connects again synchronizes. A browser does not show the status of a refused upgrade, where it gives the close code. The limit is per node, unlike the one of the uploaded files: a connection only takes the memory of the node holding it, and a count shared by the nodes would have to be repaired after each crash.
+- Scope: calendar-rest-api `WebsocketRoute`, `WebsocketConnectionConfiguration`. Completes "A websocket connection registers to at most 512 calendars and address books" (2026-12-19).

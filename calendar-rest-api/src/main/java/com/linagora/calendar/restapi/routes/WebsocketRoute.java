@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Collectors;
 
@@ -82,6 +83,7 @@ import com.linagora.tmail.james.jmap.ticket.TicketAuthenticationStrategy;
 import io.netty.handler.codec.http.HttpMethod;
 import io.netty.handler.codec.http.websocketx.PingWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
+import io.netty.handler.codec.http.websocketx.WebSocketCloseStatus;
 import io.netty.handler.codec.http.websocketx.WebSocketFrame;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -90,6 +92,8 @@ import reactor.core.publisher.Sinks.EmitFailureHandler;
 import reactor.core.scheduler.Schedulers;
 import reactor.netty.http.server.HttpServerRequest;
 import reactor.netty.http.server.HttpServerResponse;
+import reactor.netty.http.websocket.WebsocketInbound;
+import reactor.netty.http.websocket.WebsocketOutbound;
 
 public class WebsocketRoute extends CalendarRoute {
     public static final ObjectMapper MAPPER = new ObjectMapper();
@@ -97,6 +101,8 @@ public class WebsocketRoute extends CalendarRoute {
     private static final Logger LOGGER = LoggerFactory.getLogger(WebsocketRoute.class);
     private static final String WEBSOCKET_PING_INTERVAL_PROPERTY = "websocket.ping.interval";
     private static final Duration WEBSOCKET_PING_INTERVAL_DEFAULT = Duration.ofSeconds(5);
+    // Messages waiting for a client that does not read them fast enough, beyond which its connection is closed
+    static final int MAX_PENDING_MESSAGES = 1024;
 
     private interface ResponseMessage {
         String MESSAGE_CALENDAR_LIST_REGISTERED = "{\"calendarListRegistered\":true}";
@@ -111,6 +117,7 @@ public class WebsocketRoute extends CalendarRoute {
         String ERROR_TOO_MANY_ENTRIES = "register and unregister cannot contain more than %d entries";
         String ERROR_TOO_MANY_SUBSCRIPTIONS = "A connection cannot be registered to more than %d calendars and address books";
         String ERROR_UNSUPPORTED_SUBSCRIPTION_KEY_TYPE = "Unsupported subscription key type";
+        String ERROR_TOO_MANY_CONNECTIONS = "Too many connections";
         String ERROR_SERIALIZE_RESPONSE = "Failed to serialize response";
     }
 
@@ -119,6 +126,7 @@ public class WebsocketRoute extends CalendarRoute {
     private final EventBus eventBus;
     private final CalDavClient calDavClient;
     private final CardDavClient cardDavClient;
+    private final UserConcurrencyLimit connections;
     private final Set<ClientContext> connectedClients = ConcurrentHashMap.newKeySet();
 
     @Inject
@@ -142,6 +150,7 @@ public class WebsocketRoute extends CalendarRoute {
             })
             .orElse(WEBSOCKET_PING_INTERVAL_DEFAULT);
         this.subscriptionConfiguration = WebsocketSubscriptionConfiguration.parse(configuration);
+        this.connections = new UserConcurrencyLimit(WebsocketConnectionConfiguration.parse(configuration)::accepts);
     }
 
     @Override
@@ -151,26 +160,42 @@ public class WebsocketRoute extends CalendarRoute {
 
     @Override
     Mono<Void> handleRequest(HttpServerRequest request, HttpServerResponse response, MailboxSession session) {
-        Sinks.Many<WebsocketMessage> outboundSink = Sinks.many().unicast().onBackpressureBuffer();
+        return response.sendWebsocket((in, out) -> connections.tryAcquire(session.getUser())
+            .map(permit -> handleConnection(in, out, session)
+                .doFinally(signal -> permit.release()))
+            .orElseGet(() -> {
+                LOGGER.warn("{} has too many websocket connections", session.getUser());
+                return out.sendClose(WebSocketCloseStatus.POLICY_VIOLATION.code(), ResponseMessage.ERROR_TOO_MANY_CONNECTIONS);
+            }));
+    }
+
+    private Mono<Void> handleConnection(WebsocketInbound in, WebsocketOutbound out, MailboxSession session) {
+        Sinks.Many<WebsocketMessage> outboundSink = boundedSink();
         ClientContext context = ClientContext.create(outboundSink, session);
+        connectedClients.add(context);
 
-        return response.sendWebsocket((in, out) -> {
-            connectedClients.add(context);
-            Flux<WebSocketFrame> inboundFlux = in.aggregateFrames()
-                .receiveFrames()
-                .filter(frame -> frame instanceof TextWebSocketFrame)
-                // Read here, as a frame is released once emitted
-                .map(frame -> ((TextWebSocketFrame) frame).text())
-                // One message at a time, so that a message sees the subscriptions of the previous ones
-                .concatMap(message -> handleClientMessage(message, context)
-                    .map(TextWebSocketFrame::new));
+        Flux<WebSocketFrame> inboundFlux = in.aggregateFrames()
+            .receiveFrames()
+            .filter(frame -> frame instanceof TextWebSocketFrame)
+            // Read here, as a frame is released once emitted
+            .map(frame -> ((TextWebSocketFrame) frame).text())
+            // One message at a time, so that a message sees the subscriptions of the previous ones
+            .concatMap(message -> handleClientMessage(message, context)
+                .map(TextWebSocketFrame::new));
 
-            Flux<WebSocketFrame> outboundFlux = outboundSink.asFlux().map(Throwing.function(WebsocketMessage::asWebSocketFrame));
+        Flux<WebSocketFrame> outboundFlux = outboundSink.asFlux().map(Throwing.function(WebsocketMessage::asWebSocketFrame));
 
-            return registerDefaultSubscriptions(context)
-                .then(out.sendObject(Flux.merge(outboundFlux, inboundFlux, pingInterval())).then())
-                .doFinally(signal -> cleanupWebsocketSession(context));
-        });
+        return registerDefaultSubscriptions(context)
+            .then(out.sendObject(Flux.merge(outboundFlux, inboundFlux, pingInterval())).then())
+            .doFinally(signal -> cleanupWebsocketSession(context));
+    }
+
+    /**
+     * Emitting a message beyond the bound fails the sink, which ends the connection once the waiting messages are sent. For a
+     * client that does not read them at all, the pings do, as they cannot be sent either.
+     */
+    static Sinks.Many<WebsocketMessage> boundedSink() {
+        return Sinks.many().unicast().onBackpressureBuffer(new ArrayBlockingQueue<>(MAX_PENDING_MESSAGES));
     }
 
     private Mono<String> handleClientMessage(String message,
@@ -441,7 +466,10 @@ public class WebsocketRoute extends CalendarRoute {
                 .flatMap(Registration::unregister)
                 .doFinally(signal -> {
                     subscriptionMap.clear();
-                    outbound.emitComplete(EmitFailureHandler.FAIL_FAST);
+                    // As the listeners do: a notification may still be emitted
+                    synchronized (outbound) {
+                        outbound.emitComplete(EmitFailureHandler.FAIL_FAST);
+                    }
                 })
                 .onErrorResume(error -> {
                     LOGGER.warn("Error during WebSocket cleanup", error);
