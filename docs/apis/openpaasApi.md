@@ -381,6 +381,9 @@ This sets the whole configuration object. At most 500 settings can be stored by 
 [configuration](../configuration/configuration.md)): beyond, the request is refused with a `400` and nothing is stored,
 unless the user already stores as many settings.
 
+The settings managed by Twake Workplace (`core.language` with `twp.settings.enabled`), and `core.language_version` in any case,
+are read-only: they are kept when left out, and changing them is refused with a `400`.
+
 Status code: 201
 
 ### PATCH /api/configurations
@@ -405,6 +408,8 @@ untouched.
 
 The limit of `PUT /api/configurations` applies to the settings stored once updated. A user already beyond it can still
 update the settings it stores, but not add any.
+
+A read-only setting is refused with a `400`.
 
 
 ### GET /calendar/api/calendars/{calendarHomeId}/{calendarId}/secret-link

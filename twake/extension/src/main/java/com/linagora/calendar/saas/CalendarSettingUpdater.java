@@ -20,6 +20,7 @@ package com.linagora.calendar.saas;
 
 import static com.linagora.calendar.storage.configuration.ConfigurationEntryUtils.EMPTY_CONFIGURATION_ENTRIES;
 import static com.linagora.calendar.storage.configuration.EntryIdentifier.LANGUAGE_IDENTIFIER;
+import static com.linagora.calendar.storage.configuration.EntryIdentifier.TWP_SETTINGS_VERSION_IDENTIFIER;
 
 import java.util.Optional;
 import java.util.Set;
@@ -34,7 +35,6 @@ import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.databind.node.LongNode;
 import com.fasterxml.jackson.databind.node.TextNode;
-import com.google.common.base.Preconditions;
 import com.linagora.calendar.storage.OpenPaaSDomainDAO;
 import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
@@ -53,9 +53,6 @@ import reactor.core.publisher.Mono;
 public class CalendarSettingUpdater implements TWPSettingsUpdater {
     private static final Logger LOGGER = LoggerFactory.getLogger(CalendarSettingUpdater.class);
 
-    // Version of the TWP settings last applied. Historically only tracked the language, hence its stored key.
-    public static final EntryIdentifier TWP_SETTINGS_VERSION_IDENTIFIER =
-        new EntryIdentifier(new ModuleName("core"), new ConfigurationKey("language_version"));
     public static final EntryIdentifier THEME_IDENTIFIER =
         new EntryIdentifier(new ModuleName("core"), new ConfigurationKey("theme"));
 
@@ -162,10 +159,9 @@ public class CalendarSettingUpdater implements TWPSettingsUpdater {
         return entries.stream()
             .filter(entry -> entry.moduleName().equals(TWP_SETTINGS_VERSION_IDENTIFIER.moduleName())
                 && entry.configurationKey().equals(TWP_SETTINGS_VERSION_IDENTIFIER.configurationKey()))
-            .map(versionEntry -> {
-                Preconditions.checkArgument(versionEntry.node().isNumber(), "version is not number");
-                return versionEntry.node().asLong();
-            })
+            // Users could once write it: anything else than a version is overwritten by the next one
+            .filter(versionEntry -> versionEntry.node().isIntegralNumber() && versionEntry.node().canConvertToLong())
+            .map(versionEntry -> versionEntry.node().asLong())
             .findFirst();
     }
 }

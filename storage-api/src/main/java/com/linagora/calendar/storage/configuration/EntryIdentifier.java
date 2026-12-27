@@ -27,6 +27,12 @@ public record EntryIdentifier(ModuleName moduleName, ConfigurationKey configurat
 
     public static final EntryIdentifier LANGUAGE_IDENTIFIER = new EntryIdentifier(new ModuleName("core"), new ConfigurationKey("language"));
 
+    /**
+     * Version of the Twake Workplace settings last applied, written by the server only. Historically only tracked the language,
+     * hence its stored key.
+     */
+    public static final EntryIdentifier TWP_SETTINGS_VERSION_IDENTIFIER = new EntryIdentifier(new ModuleName("core"), new ConfigurationKey("language_version"));
+
     @Override
     public int compareTo(EntryIdentifier other) {
         return ORDER.compare(this, other);

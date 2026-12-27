@@ -93,14 +93,16 @@ public class UserConfigurationsRoute extends CalendarRoute {
     private final UserConfigurationDAO userConfigurationDAO;
     private final ObjectMapper objectMapper;
     private final UserSettingsConfiguration configuration;
+    private final ReadOnlySettings readOnlySettings;
 
     @Inject
     public UserConfigurationsRoute(Authenticator authenticator, MetricFactory metricFactory, UserConfigurationDAO userConfigurationDAO,
-                                   UserSettingsConfiguration configuration) {
+                                   UserSettingsConfiguration configuration, ReadOnlySettings readOnlySettings) {
         super(authenticator, metricFactory);
         this.userConfigurationDAO = userConfigurationDAO;
         this.objectMapper = new ObjectMapper();
         this.configuration = configuration;
+        this.readOnlySettings = readOnlySettings;
     }
 
     @Override
@@ -120,19 +122,19 @@ public class UserConfigurationsRoute extends CalendarRoute {
             .flatMap(bodyAsBytes -> Mono.fromCallable(() -> serializeBodyRequest().apply(bodyAsBytes))
                 .doOnError(e -> LOGGER.error("Failed to deserialize body request of {} bytes. User: {}", bodyAsBytes.length, session.getUser().asString())))
             .map(toConfigurationEntries())
-            .flatMap(configurationEntries -> checkCount(configurationEntries, session)
-                .then(Mono.defer(() -> userConfigurationDAO.persistConfiguration(configurationEntries, session))))
+            .flatMap(configurationEntries -> replaceStoredConfiguration(configurationEntries, session))
+            .flatMap(configurationEntries -> userConfigurationDAO.persistConfiguration(configurationEntries, session))
             .then(response.status(204).send());
     }
 
-    private Mono<Void> checkCount(Set<ConfigurationEntry> configurationEntries, MailboxSession session) {
-        if (configuration.accepts(configurationEntries.size())) {
-            return Mono.empty();
-        }
+    private Mono<Set<ConfigurationEntry>> replaceStoredConfiguration(Set<ConfigurationEntry> configurationEntries, MailboxSession session) {
         return userConfigurationDAO.retrieveConfiguration(session)
-            .count()
-            .doOnNext(storedCount -> configuration.checkStoredCount(configurationEntries.size(), Math.toIntExact(storedCount)))
-            .then();
+            .collect(ConfigurationEntryUtils.toEntrySet())
+            .map(storedEntries -> {
+                Set<ConfigurationEntry> result = readOnlySettings.replaceAll(configurationEntries, storedEntries);
+                configuration.checkStoredCount(result.size(), storedEntries.size());
+                return result;
+            });
     }
 
     private String extractScopeParam(HttpServerRequest request) {

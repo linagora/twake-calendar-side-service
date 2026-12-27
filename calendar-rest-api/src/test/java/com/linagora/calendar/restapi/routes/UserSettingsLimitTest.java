@@ -42,6 +42,7 @@ import org.junit.jupiter.api.Test;
 import com.fasterxml.jackson.databind.node.TextNode;
 import com.google.common.collect.ImmutableTable;
 import com.linagora.calendar.storage.configuration.ConfigurationEntry;
+import com.linagora.calendar.storage.configuration.EntryIdentifier;
 import com.linagora.calendar.storage.configuration.UserConfigurationDAO;
 import com.linagora.calendar.storage.configuration.resolver.ConfigurationDocument;
 import com.linagora.calendar.storage.configuration.resolver.ConfigurationResolver;
@@ -88,6 +89,7 @@ class UserSettingsLimitTest {
         }
     }
 
+    private Set<EntryIdentifier> readOnly = Set.of();
     private StoredSettings settings;
     private MailboxSession session;
     private DisposableServer server;
@@ -174,6 +176,50 @@ class UserSettingsLimitTest {
     }
 
     @Test
+    void putShouldRefuseToWriteReadOnlySettings() {
+        readOnly = Set.of(EntryIdentifier.LANGUAGE_IDENTIFIER);
+        settings.store("a=1", "language=fr", "language_version=7");
+        start(putRoute(new UserSettingsConfiguration(UserSettingsConfiguration.UNLIMITED)));
+
+        assertThat(save("a=2", "language=en")).isEqualTo(400);
+        assertThat(save("a=2", "language_version=8")).isEqualTo(400);
+
+        assertThat(settings.stored()).containsExactlyInAnyOrder("a=1", "language=fr", "language_version=7");
+    }
+
+    @Test
+    void putShouldKeepReadOnlySettingsLeftOutOrSentBack() {
+        readOnly = Set.of(EntryIdentifier.LANGUAGE_IDENTIFIER);
+        settings.store("a=1", "b=1", "language=fr", "language_version=7");
+        start(putRoute(new UserSettingsConfiguration(UserSettingsConfiguration.UNLIMITED)));
+
+        assertThat(save("a=2", "language=fr")).isEqualTo(204);
+
+        assertThat(settings.stored()).containsExactlyInAnyOrder("a=2", "language=fr", "language_version=7");
+    }
+
+    @Test
+    void putShouldIgnoreReadOnlySettingsThatAreNotStored() {
+        readOnly = Set.of(EntryIdentifier.LANGUAGE_IDENTIFIER);
+        settings.store("a=1");
+        start(putRoute(new UserSettingsConfiguration(UserSettingsConfiguration.UNLIMITED)));
+
+        assertThat(save("a=2", "language=en", "language_version=8")).isEqualTo(204);
+
+        assertThat(settings.stored()).containsExactly("a=2");
+    }
+
+    @Test
+    void patchShouldRefuseToWriteTheVersionOfTheSettings() {
+        settings.store("language_version=7");
+        start(patchRoute(LIMIT_OF_3));
+
+        assertThat(save("language_version=8")).isEqualTo(400);
+
+        assertThat(settings.stored()).containsExactly("language_version=7");
+    }
+
+    @Test
     void lookupShouldCountARepeatedKeyOnce() {
         ConfigurationResolver resolver = mock(ConfigurationResolver.class);
         when(resolver.resolve(any(), any())).thenReturn(Mono.just(new ConfigurationDocument(ImmutableTable.of())));
@@ -193,11 +239,11 @@ class UserSettingsLimitTest {
     }
 
     private UserConfigurationPatchRoute patchRoute(UserSettingsConfiguration configuration) {
-        return new UserConfigurationPatchRoute(mock(Authenticator.class), new RecordingMetricFactory(), settings, Set::of, configuration);
+        return new UserConfigurationPatchRoute(mock(Authenticator.class), new RecordingMetricFactory(), settings, new ReadOnlySettings(Set::of), configuration);
     }
 
     private UserConfigurationsRoute putRoute(UserSettingsConfiguration configuration) {
-        return new UserConfigurationsRoute(mock(Authenticator.class), new RecordingMetricFactory(), settings, configuration);
+        return new UserConfigurationsRoute(mock(Authenticator.class), new RecordingMetricFactory(), settings, configuration, new ReadOnlySettings(() -> readOnly));
     }
 
     private void start(CalendarRoute route) {
