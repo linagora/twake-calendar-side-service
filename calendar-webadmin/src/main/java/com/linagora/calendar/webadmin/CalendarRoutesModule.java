@@ -27,6 +27,7 @@ import org.apache.james.task.TaskExecutionDetails;
 import org.apache.james.task.TaskManager;
 import org.apache.james.webadmin.Routes;
 import org.apache.james.webadmin.dto.DTOModuleInjections;
+import org.apache.james.webadmin.mdc.RequestLogger;
 import org.apache.james.webadmin.tasks.TaskFromRequestRegistry;
 
 import com.google.inject.AbstractModule;
@@ -76,6 +77,8 @@ public class CalendarRoutesModule extends AbstractModule {
         routesMultibinder.addBinding().to(BookingLinkUserRoutes.class);
         routesMultibinder.addBinding().to(UnsentMailRoutes.class);
         routesMultibinder.addBinding().to(SyncChangeLogRoutes.class);
+
+        Multibinder.newSetBinder(binder(), RequestLogger.class).addBinding().to(SensitiveRequestLogger.class);
 
         bind(MemoryTaskManager.class).in(Scopes.SINGLETON);
         bind(TaskManager.class).to(MemoryTaskManager.class);
