@@ -751,3 +751,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
 - Why: the public slots route computes the slots of each rule over up to 60 days: 1-minute slots and thousands of overlapping rules made a single anonymous request compute hundreds of millions of slots. 100 rules is 14 for each day of the week.
 - Scope: storage-api `BookingLinkLimits`; `POST` and `PATCH /api/booking-links`, WebAdmin booking link routes.
+
+## 2026-12-27, [Tech] An invalid basic auth username is answered 401, and never quoted
+
+- Decision: extends the 2026-11-26 decision "A token verification error never carries the token nor the JWT library message" to the basic authentication: a login that is not a valid username fails with the fixed message `Invalid username in basic auth credentials`, without its cause. The answer becomes a 401, where it was a 400 quoting the login.
+- Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
+- Why: the login is decoded from Base64 and logged before any authentication, even with `basic.auth.enabled=false`: anyone could write line breaks and terminal escapes into the log.
+- Scope: calendar-rest-api `BasicAuthenticationStrategy`.

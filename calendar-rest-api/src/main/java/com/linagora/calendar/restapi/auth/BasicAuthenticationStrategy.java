@@ -75,7 +75,16 @@ public class BasicAuthenticationStrategy implements AuthenticationStrategy {
 
     private static Optional<UserCredentials> parseUserCredentials(String authHeader) {
         return parseRawCredentials(authHeader)
-            .map(credentials -> new UserCredentials(Username.of(credentials.login()), credentials.password()));
+            .map(credentials -> new UserCredentials(parseUsername(credentials.login()), credentials.password()));
+    }
+
+    private static Username parseUsername(String login) {
+        try {
+            return Username.of(login);
+        } catch (IllegalArgumentException e) {
+            // The message of the cause quotes the login, chosen by anyone and written to the log
+            throw new UnauthorizedException("Invalid username in basic auth credentials");
+        }
     }
 
     private final RestApiConfiguration restApiConfiguration;
