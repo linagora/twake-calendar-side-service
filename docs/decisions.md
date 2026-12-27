@@ -772,3 +772,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
 - Why: the route is public, and the messages of the DAV client hold the internal URL of Sabre, the calendar path and the body of its answer.
 - Scope: calendar-rest-api `EventParticipationRoute`.
+
+## 2026-12-27, [Tech] Reading a websocket ticket from MongoDB takes it out of the store
+
+- Decision: `MongoDBTicketDAO.retrieve` finds and deletes the ticket in a single operation. The later `delete` of the ticket manager has nothing left to delete. A ticket read from another address, once expired, or by another user trying to revoke it, is consumed too: whoever does so already holds its value.
+- Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
+- Why: the `TicketManager` of tmail-backend retrieves a ticket, checks it, then deletes it: concurrent requests all read a single use ticket before the first one deleted it. The contract of `TicketStore` has no atomic operation, so the store is where this project can close it.
+- Scope: storage-mongodb `MongoDBTicketDAO`. The memory store of tmail-backend, used without MongoDB, is unchanged.
