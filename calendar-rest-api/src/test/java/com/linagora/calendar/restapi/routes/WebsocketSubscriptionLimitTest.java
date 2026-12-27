@@ -29,12 +29,14 @@ import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import org.apache.commons.configuration2.PropertiesConfiguration;
 import org.apache.james.core.Username;
+import org.apache.james.events.Event;
 import org.apache.james.events.EventBus;
 import org.apache.james.events.EventListener;
 import org.apache.james.events.Registration;
@@ -42,6 +44,7 @@ import org.apache.james.events.RegistrationKey;
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.metrics.tests.RecordingMetricFactory;
 import org.apache.james.utils.PropertiesProvider;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,12 +53,15 @@ import com.linagora.calendar.dav.CalDavClient;
 import com.linagora.calendar.dav.CalendarNotFoundException;
 import com.linagora.calendar.dav.CardDavClient;
 import com.linagora.calendar.dav.SyncToken;
+import com.linagora.calendar.storage.CalendarChangeEvent;
 import com.linagora.calendar.storage.CalendarURL;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.tmail.james.jmap.ticket.TicketAuthenticationStrategy;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.publisher.Sinks;
+import reactor.netty.Connection;
 import reactor.netty.DisposableServer;
 import reactor.netty.http.client.HttpClient;
 import reactor.netty.http.server.HttpServer;
@@ -65,6 +71,7 @@ class WebsocketSubscriptionLimitTest {
 
     private CalDavClient calDavClient;
     private MailboxSession session;
+    private final List<EventListener.ReactiveEventListener> listeners = new CopyOnWriteArrayList<>();
     private DisposableServer server;
 
     @BeforeEach
@@ -150,15 +157,80 @@ class WebsocketSubscriptionLimitTest {
         verify(calDavClient, times(600)).retrieveSyncToken(any(Username.class), any(CalendarURL.class));
     }
 
+    @Test
+    void shouldCloseTheConnectionsOfAUserBeyondTheLimitUntilOneIsClosed() throws Exception {
+        start("512", "2", "5s");
+        Connection first = connect();
+        Connection second = connect();
+
+        assertThat(closeStatus()).isEqualTo(1008);
+
+        first.disposeNow();
+        Awaitility.await().atMost(Duration.ofSeconds(10))
+            .untilAsserted(() -> assertThat(exchange(message(List.of("a"), List.of()))).hasSize(1));
+        second.disposeNow();
+    }
+
+    @Test
+    void shouldCloseTheConnectionOfAClientThatDoesNotReadItsMessages() throws Exception {
+        when(calDavClient.retrieveSyncToken(any(Username.class), any(CalendarURL.class))).thenReturn(Mono.just(new SyncToken("a".repeat(100_000))));
+        start("512", "1", "50ms");
+        Connection stalled = connect();
+        stalled.outbound().sendString(Mono.just(message(List.of("a"), List.of()))).then().block(Duration.ofSeconds(10));
+        Awaitility.await().atMost(Duration.ofSeconds(10)).until(() -> listeners.size() == 2);
+        stalled.channel().config().setAutoRead(false);
+
+        CalendarChangeEvent event = new CalendarChangeEvent(Event.EventId.random(), calendar("a"));
+        for (int i = 0; i < 3 * WebsocketRoute.MAX_PENDING_MESSAGES; i++) {
+            Mono.from(listeners.getLast().reactiveEvent(event)).block();
+        }
+
+        // The user has a single connection: another one is only served once the stalled one is given up
+        Awaitility.await().atMost(Duration.ofSeconds(20))
+            .untilAsserted(() -> assertThat(exchange(message(List.of("b"), List.of()))).hasSize(1));
+        stalled.disposeNow();
+    }
+
+    private Connection connect() {
+        Sinks.One<Boolean> registered = Sinks.one();
+        Connection connection = HttpClient.create()
+            .websocket()
+            .uri("ws://127.0.0.1:" + server.port() + "/ws")
+            .connect()
+            .block(Duration.ofSeconds(10));
+        connection.inbound().receive().asString()
+            .subscribe(any -> registered.tryEmitValue(true));
+        registered.asMono().block(Duration.ofSeconds(10));
+        return connection;
+    }
+
+    private int closeStatus() {
+        return HttpClient.create()
+            .websocket()
+            .uri("ws://127.0.0.1:" + server.port() + "/ws")
+            .handle((in, out) -> in.receive().then().then(in.receiveCloseStatus()))
+            .blockLast(Duration.ofSeconds(10))
+            .code();
+    }
+
     private void start(String limit) throws Exception {
+        start(limit, "50", "5s");
+    }
+
+    private void start(String limit, String maxConnections, String pingInterval) throws Exception {
         PropertiesConfiguration configuration = new PropertiesConfiguration();
         configuration.addProperty("websocket.max.subscriptions", limit);
+        configuration.addProperty("websocket.user.max.connections.per.node", maxConnections);
+        configuration.addProperty("websocket.ping.interval", pingInterval);
         PropertiesProvider propertiesProvider = mock(PropertiesProvider.class);
         when(propertiesProvider.getConfiguration("configuration")).thenReturn(configuration);
         Registration registration = mock(Registration.class);
         when(registration.unregister()).thenReturn(Mono.empty());
         EventBus eventBus = mock(EventBus.class);
-        when(eventBus.register(any(EventListener.ReactiveEventListener.class), any(RegistrationKey.class))).thenReturn(Mono.just(registration));
+        when(eventBus.register(any(EventListener.ReactiveEventListener.class), any(RegistrationKey.class))).thenAnswer(invocation -> {
+            listeners.add(invocation.getArgument(0));
+            return Mono.just(registration);
+        });
         WebsocketRoute route = new WebsocketRoute(mock(TicketAuthenticationStrategy.class), new RecordingMetricFactory(), eventBus,
             calDavClient, mock(CardDavClient.class), propertiesProvider);
         server = HttpServer.create()

@@ -95,6 +95,10 @@ or
 
 The messages of a connection are handled one after the other, in order.
 
+A user can have 50 connections open at once on a node by default (`websocket.user.max.connections.per.node`). A new one is accepted,
+then closed with the status `1008`. A connection whose client does not read its messages is closed once 1024 of them are waiting:
+the client has to connect again, register again and synchronize.
+
 #### Enable/Disable Display Notification
 The client can enable or disable display alarm notifications. When enabled, the client will receive alarm notifications for events with `ACTION=DISPLAY` alarms.
 
