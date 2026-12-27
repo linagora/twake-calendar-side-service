@@ -34,6 +34,7 @@ import io.netty.handler.ssl.SslContextBuilder;
 import io.netty.handler.ssl.util.InsecureTrustManagerFactory;
 import reactor.core.publisher.Mono;
 import reactor.netty.http.client.HttpClient;
+import reactor.netty.resources.ConnectionProvider;
 
 public abstract class DavClient {
     protected static final Duration DEFAULT_RESPONSE_TIMEOUT = Duration.ofSeconds(10);
@@ -55,10 +56,21 @@ public abstract class DavClient {
     }
 
     protected HttpClient createHttpClient(boolean trustAllSslCerts, String userAgent) throws SSLException {
-        HttpClient client = config.connectionPool()
+        return configure(config.connectionPool()
             .map(DavConnectionPoolConfiguration::asConnectionProvider)
             .map(HttpClient::create)
-            .orElseGet(HttpClient::create)
+            .orElseGet(HttpClient::create), trustAllSslCerts, userAgent);
+    }
+
+    /**
+     * Same as the default client, with connections of its own.
+     */
+    protected HttpClient createHttpClient(ConnectionProvider connectionProvider) throws SSLException {
+        return configure(HttpClient.create(connectionProvider), config.trustAllSslCerts().orElse(false), USER_AGENT);
+    }
+
+    private HttpClient configure(HttpClient httpClient, boolean trustAllSslCerts, String userAgent) throws SSLException {
+        HttpClient client = httpClient
             .baseUrl(config.baseUrl().toString())
             .responseTimeout(config.responseTimeout().orElse(DEFAULT_RESPONSE_TIMEOUT))
             .headers(headers -> headers.set(HttpHeaderNames.USER_AGENT, userAgent));
@@ -76,7 +88,11 @@ public abstract class DavClient {
     }
 
     protected HttpClient httpClientWithImpersonation(Username username) {
-        return client.headers(headers ->
+        return withImpersonation(client, username);
+    }
+
+    protected HttpClient withImpersonation(HttpClient httpClient, Username username) {
+        return httpClient.headers(headers ->
             headers.add(HttpHeaderNames.AUTHORIZATION, authenticationToken(username.asString())));
     }
 

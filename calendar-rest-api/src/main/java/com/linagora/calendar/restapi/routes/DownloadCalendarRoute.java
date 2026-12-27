@@ -123,6 +123,10 @@ public class DownloadCalendarRoute implements JMAPRoutes {
                 }
                 default -> {
                     LOGGER.error("Unexpected error for [{}]", LoggableUri.of(request), exception);
+                    if (response.hasSentHeaders()) {
+                        // Closes the connection, so that the client does not take a truncated calendar for a whole one
+                        yield Mono.error(exception);
+                    }
                     yield doOnError(response);
                 }
             });
@@ -130,12 +134,10 @@ public class DownloadCalendarRoute implements JMAPRoutes {
 
     Mono<Void> downloadCalendar(MailboxSession session, CalendarURL calendarURL, HttpServerResponse response) {
         return resolveDownloadCalendarURI(session.getUser(), calendarURL)
-            .flatMap(exportUri -> calDavClient.export(session.getUser(), exportUri))
-            .flatMap(data -> response.status(HttpResponseStatus.OK)
+            .flatMap(exportUri -> calDavClient.export(session.getUser(), exportUri, content -> response.status(HttpResponseStatus.OK)
                 .header("Content-Type", CONTENT_TYPE_ICS)
                 .header("Content-Disposition", CONTENT_DISPOSITION)
-                .sendByteArray(Mono.just(data))
-                .then());
+                .send(content.retain())));
     }
 
     Mono<URI> resolveDownloadCalendarURI(Username username, CalendarURL requestCalendarURL) {

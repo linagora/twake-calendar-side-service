@@ -20,12 +20,15 @@ package com.linagora.calendar.dav;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import javax.net.ssl.SSLException;
@@ -36,6 +39,7 @@ import org.apache.http.client.utils.URIBuilder;
 import org.apache.james.core.Username;
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.util.ReactorUtils;
+import org.reactivestreams.Publisher;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -77,8 +81,10 @@ import io.netty.util.AsciiString;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
+import reactor.netty.ByteBufFlux;
 import reactor.netty.ByteBufMono;
 import reactor.netty.http.client.HttpClient;
+import reactor.netty.resources.ConnectionProvider;
 
 public class CalDavClient extends DavClient {
 
@@ -185,8 +191,17 @@ public class CalDavClient extends DavClient {
         }
     }
 
+    private static final int MAX_STREAMED_EXPORTS = 50;
+    private static final Duration STREAMED_EXPORT_READ_TIMEOUT = Duration.ofMinutes(1);
+
+    private final HttpClient streamingClient;
+
     public CalDavClient(DavConfiguration config, TechnicalTokenService technicalTokenService) throws SSLException {
         super(config, technicalTokenService);
+        this.streamingClient = createHttpClient(ConnectionProvider.builder("dav-streamed-exports")
+                .maxConnections(MAX_STREAMED_EXPORTS)
+                .build())
+            .responseTimeout(Collections.max(List.of(STREAMED_EXPORT_READ_TIMEOUT, config.responseTimeout().orElse(DEFAULT_RESPONSE_TIMEOUT))));
     }
 
     public Mono<byte[]> export(CalendarURL calendarURL, MailboxSession session) {
@@ -209,23 +224,41 @@ public class CalDavClient extends DavClient {
         return export(httpClientWithTechnicalToken(domainId), calendarURL.asUri(), domainId.value());
     }
 
+    /**
+     * Exports a calendar without holding it in memory: the exported content is read as fast as {@code consumer} asks for it.
+     *
+     * <p>A consumer can thus hold its connection to the DAV server for long: these exports have their own connections, for the
+     * other requests not to wait for them, and a longer timeout, as it also runs while the consumer asks for nothing.
+     *
+     * @param consumer receives the content once the calendar is known to be exported. The buffers are released once consumed.
+     */
+    public Mono<Void> export(Username username, URI calendarURI, Function<ByteBufFlux, Publisher<Void>> consumer) {
+        return export(Mono.just(withImpersonation(streamingClient, username)), calendarURI, username.asString(), consumer)
+            .then();
+    }
+
     private Mono<byte[]> export(Mono<HttpClient> httpClientPublisher, URI calendarURI, String requester) {
-        return httpClientPublisher.flatMap(client -> client.headers(headers ->
+        return export(httpClientPublisher, calendarURI, requester, content -> content.aggregate().asByteArray())
+            .next();
+    }
+
+    private <T> Flux<T> export(Mono<HttpClient> httpClientPublisher, URI calendarURI, String requester,
+                               Function<ByteBufFlux, Publisher<T>> consumer) {
+        return httpClientPublisher.flatMapMany(client -> client.headers(headers ->
                 headers.add(HttpHeaderNames.ACCEPT, CONTENT_TYPE_XML))
             .request(HttpMethod.GET)
             .uri(calendarURI.toString() + "?export")
-            .responseSingle((response, byteBufMono) -> {
+            .response((response, content) -> {
                 if (response.status().code() == HttpStatus.SC_OK) {
-                    return byteBufMono.asByteArray();
-                } else {
-                    if (response.status().code() == HttpStatus.SC_NOT_IMPLEMENTED) {
-                        LOGGER.info("Could not export for {} calendar {}", requester, calendarURI.toASCIIString());
-                        return Mono.empty();
-                    }
-                    return byteBufMono
-                        .asString(StandardCharsets.UTF_8)
-                        .flatMap(errorBody -> Mono.error(new CalDavExportException(calendarURI, requester, "Response status: " + response.status().code() + " - " + errorBody)));
+                    return consumer.apply(content);
                 }
+                if (response.status().code() == HttpStatus.SC_NOT_IMPLEMENTED) {
+                    LOGGER.info("Could not export for {} calendar {}", requester, calendarURI.toASCIIString());
+                    return Flux.empty();
+                }
+                return content.aggregate()
+                    .asString(StandardCharsets.UTF_8)
+                    .flatMapMany(errorBody -> Flux.error(new CalDavExportException(calendarURI, requester, "Response status: " + response.status().code() + " - " + errorBody)));
             }));
     }
 
