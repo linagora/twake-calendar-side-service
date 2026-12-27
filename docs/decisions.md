@@ -765,3 +765,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
 - Why: an external attendee has no copy of the event, so it is read from the calendar of the organizer: they received occurrences held without them, with their title, notes and guests, which the invitation mails never show.
 - Scope: calendar-dav `VCalendarDto.visibleTo`; calendar-rest-api `EventParticipationRoute`, `BookedEventGetRoute`.
+
+## 2026-12-27, [Tech] A participation link never answers the message of an internal error
+
+- Decision: an unexpected failure of `/calendar/api/calendars/event/participation` answers a real 500 with the generic `Something went wrong.`, where it answered a 400 holding a body of code 500 and the message of the exception. An event that no longer exists answers a fixed message. The details stay in the log.
+- Decided by: agent (fix of a security review finding), to be confirmed by Benoit Tellier
+- Why: the route is public, and the messages of the DAV client hold the internal URL of Sabre, the calendar path and the body of its answer.
+- Scope: calendar-rest-api `EventParticipationRoute`.
