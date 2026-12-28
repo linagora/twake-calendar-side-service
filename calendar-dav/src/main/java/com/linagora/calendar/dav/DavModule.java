@@ -35,6 +35,10 @@ import com.linagora.calendar.storage.TechnicalTokenService;
 public class DavModule extends AbstractModule {
     @Override
     protected void configure() {
+        bind(ContactSearchSourceResolver.class)
+            .to(SabreContactSearchSourceResolver.class)
+            .in(Singleton.class);
+
         Multibinder<DeleteUserDataTaskStep> multibinder = Multibinder.newSetBinder(binder(), DeleteUserDataTaskStep.class);
         multibinder.addBinding().to(DavCalendarDeletionTaskStep.class);
         multibinder.addBinding().to(DavContactDeletionTaskStep.class);
