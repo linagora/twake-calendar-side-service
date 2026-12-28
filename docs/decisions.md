@@ -849,3 +849,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent, to be confirmed by Benoit Tellier
 - Why: a work number or an extension changed in the admin panel reaches Contacts without waiting for the next LDAP synchronization. Reading LDAP keeps the card right when events arrive twice or out of order.
 - Scope: twake-extension `TWPCalendarMemberUpdateModule`, `TWPMemberUpdate*`.
+
+## 2026-12-28, [Tech] A WebAdmin import body found too large while read is discarded before the 413
+
+- Decision: completes "The WebAdmin imports are bounded in size, count and number" (2026-12-27): once a body read without a declared length goes over `webadmin.import.max.size`, `PendingImports` reads and discards the rest of it, within the read timeout of the import (2 minutes), before answering 413. A body refused on its declared length (413) or for want of a place (429) is still not read: a client sending a large file learns the refusal for sure only by sending `Expect: 100-continue` (which curl does above 1 MiB).
+- Decided by: agent (flaky `WebAdminImportLimitTest#shouldAnswerTheClientsSendingALargeFile`, seen on PR #1809), to be confirmed by Benoit Tellier
+- Why: Jetty 9.4 aborts a connection whose body is left unread, and the bytes the client still sends make the kernel reset it, which can drop the answer before the client reads it (`HTTP/1.1 header parser received no bytes`). Discarding takes no memory, and the place the request holds keeps bounding how many do so; reading a body refused before any read would instead let any number of clients hold threads.
+- Scope: calendar-webadmin `PendingImports`.
