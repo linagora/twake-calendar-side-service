@@ -100,6 +100,7 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
             .build();
 
     private static final int MAX_RETRY_ON_CONFLICT = 3;
+    private static final int MAX_BULK_ERROR_DETAILS = 5;
     private static final float NAME_MATCH_BOOST = 2.0f;
     private static final Duration INDEX_REFRESH_INTERVAL = Duration.ofSeconds(1);
     private static final Time SCROLL_TIMEOUT = new Time.Builder().time("1m").build();
@@ -256,13 +257,18 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
 
     private Mono<Void> checkBulkResponse(BulkResponse response) {
         if (response.errors()) {
+            long failureCount = response.items().stream()
+                .filter(item -> item.error() != null)
+                .count();
             String failures = response.items().stream()
                 .filter(item -> item.error() != null)
+                .limit(MAX_BULK_ERROR_DETAILS)
                 .map(item -> "documentId=%s, status=%s, type=%s, reason=%s".formatted(
                     item.id(), item.status(), item.error().type(), item.error().reason()))
                 .collect(Collectors.joining("; "));
             return Mono.error(new IllegalStateException(
-                "Contact identifier bulk write failed: " + failures));
+                "Contact identifier bulk write failed: %s items failed; first %s errors: %s".formatted(
+                    failureCount, Math.min(failureCount, MAX_BULK_ERROR_DETAILS), failures)));
         }
         return Mono.empty();
     }
