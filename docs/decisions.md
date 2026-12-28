@@ -856,3 +856,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: agent (flaky `WebAdminImportLimitTest#shouldAnswerTheClientsSendingALargeFile`, seen on PR #1809), to be confirmed by Benoit Tellier
 - Why: Jetty 9.4 aborts a connection whose body is left unread, and the bytes the client still sends make the kernel reset it, which can drop the answer before the client reads it (`HTTP/1.1 header parser received no bytes`). Discarding takes no memory, and the place the request holds keeps bounding how many do so; reading a body refused before any read would instead let any number of clients hold threads.
 - Scope: calendar-webadmin `PendingImports`.
+
+## 2026-12-28, [Tech] The download of a secret link lasts at most 5 minutes
+
+- Decision: completes "The calendar of a secret link is streamed" (2026-12-27). `GET /api/calendars/{homeId}/{calendarId}/calendar.ics` is given up 5 minutes after it started, however steadily its client reads: the export to Sabre is cancelled, which frees its connection, and the connection of the client is closed. The 50 connections per node and the timeout of a minute without reading are unchanged. No limit of concurrent downloads per link, per owner or per IP address is added: rate limiting is out of scope, to be addressed generically. Small calendars are not sent through the aggregated path, for simplicity.
+- Decided by: chibenwa, [issue #1806](https://github.com/linagora/twake-calendar-side-service/issues/1806); 5 minutes chosen by agent (PR for #1806), to be confirmed by Benoit Tellier
+- Why: a client reading a few tens of KB per minute never triggered the timeout without reading, and held a connection of the pool for as long as the calendar lasted: a handful of slow readers of one large calendar blocked the secret-link downloads of every tenant of the node.
+- Scope: calendar-rest-api `DownloadCalendarRoute`.

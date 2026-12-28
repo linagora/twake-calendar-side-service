@@ -34,6 +34,7 @@ import java.util.function.Function;
 import org.apache.james.core.Username;
 import org.apache.james.mailbox.MailboxSession;
 import org.apache.james.metrics.tests.RecordingMetricFactory;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -48,6 +49,7 @@ import com.linagora.calendar.storage.secretlink.SecretLinkStore;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
+import reactor.core.Disposable;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.netty.ByteBufFlux;
@@ -60,6 +62,9 @@ class DownloadCalendarStreamingTest {
     private static final CalendarURL CALENDAR = new CalendarURL(new OpenPaaSId("user"), new OpenPaaSId("cal"));
     private static final int CHUNK_SIZE = 1024 * 1024;
 
+    private static final Duration LONG_DEADLINE = Duration.ofMinutes(5);
+    private static final Duration SHORT_DEADLINE = Duration.ofSeconds(1);
+
     private CalDavClient calDavClient;
     private DisposableServer server;
 
@@ -67,11 +72,15 @@ class DownloadCalendarStreamingTest {
     void setUp() {
         calDavClient = mock(CalDavClient.class);
         when(calDavClient.fetchCalendarMetadata(USER, CALENDAR)).thenReturn(Mono.just(JsonNodeFactory.instance.objectNode()));
+        server = startServer(LONG_DEADLINE);
+    }
+
+    private DisposableServer startServer(Duration downloadDeadline) {
         MailboxSession session = mock(MailboxSession.class);
         when(session.getUser()).thenReturn(USER);
         DownloadCalendarRoute route = new DownloadCalendarRoute(new RecordingMetricFactory(), mock(SecretLinkStore.class), calDavClient,
-            mock(SimpleSessionProvider.class));
-        server = HttpServer.create()
+            mock(SimpleSessionProvider.class), downloadDeadline);
+        return HttpServer.create()
             .host("127.0.0.1")
             .port(0)
             .handle((request, response) -> route.downloadCalendar(session, CALENDAR, response))
@@ -116,6 +125,26 @@ class DownloadCalendarStreamingTest {
 
         assertThatThrownBy(() -> client().responseContent().aggregate().asByteArray().block(Duration.ofSeconds(10)))
             .hasMessageContaining("Connection prematurely closed");
+    }
+
+    @Test
+    void shouldGiveUpADownloadThatOutlastsTheDeadline() {
+        server.disposeNow();
+        server = startServer(SHORT_DEADLINE);
+        AtomicBoolean exportCancelled = new AtomicBoolean();
+        exporting(Flux.range(0, 500)
+            .map(i -> Unpooled.wrappedBuffer(new byte[CHUNK_SIZE]))
+            .doOnCancel(() -> exportCancelled.set(true)));
+
+        Disposable slowReader = client().responseContent()
+            .delayElements(Duration.ofMillis(100))
+            .subscribe(any -> { }, error -> { });
+
+        try {
+            Awaitility.await().atMost(Duration.ofSeconds(10)).untilTrue(exportCancelled);
+        } finally {
+            slowReader.dispose();
+        }
     }
 
     private void exporting(Flux<ByteBuf> content) {
