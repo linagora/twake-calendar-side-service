@@ -399,9 +399,11 @@ public class OpensearchCalendarSearchService implements CalendarSearchService {
             .toQuery();
     }
 
-    // The PRIVATE / CONFIDENTIAL events of the calendars hiding them must never match, not even the free text
+    // Only the PUBLIC events of the calendars hiding private events may match: every other CLASS (PRIVATE,
+    // CONFIDENTIAL, X-PERSONAL...) is private, as in esn-sabre. They must never match, not even the free text
     // query: a hit count alone would tell their content. They are left out within the query, so that paging holds.
-    // Documents indexed before the classification field existed carry none, and are left out too until reindexed.
+    // The indexer writes PUBLIC for a missing or empty CLASS. Documents indexed before the classification field
+    // existed carry none, and are left out too until reindexed.
     private Query buildCalendarFilter(List<CalendarURL> calendars, Set<CalendarURL> calendarsHidingPrivateEvents) {
         List<CalendarURL> hidingCalendars = calendars.stream()
             .filter(calendarsHidingPrivateEvents::contains)
@@ -416,15 +418,9 @@ public class OpensearchCalendarSearchService implements CalendarSearchService {
         BoolQuery.Builder calendarFilter = new BoolQuery.Builder()
             .should(QueryBuilders.bool()
                 .must(buildCalendarFilter(hidingCalendars))
-                .must(QueryBuilders.exists().field(CalendarFields.CLASSIFICATION).build().toQuery())
-                .mustNot(QueryBuilders.terms()
+                .must(QueryBuilders.term()
                     .field(CalendarFields.CLASSIFICATION)
-                    .terms(new TermsQueryField.Builder()
-                        .value(EventSearchQuery.PRIVATE_CLASSIFICATIONS.stream()
-                            .sorted()
-                            .map(FieldValue::of)
-                            .toList())
-                        .build())
+                    .value(FieldValue.of(EventSearchQuery.PUBLIC_CLASSIFICATION))
                     .build()
                     .toQuery())
                 .build()

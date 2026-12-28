@@ -2214,7 +2214,7 @@ public interface CalendarSearchServiceContract {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"PRIVATE", "CONFIDENTIAL", "private", "Confidential"})
+    @ValueSource(strings = {"PRIVATE", "CONFIDENTIAL", "private", "Confidential", "X-PERSONAL", "x-personal", "UNKNOWN"})
     default void searchShouldLeaveOutPrivateEventsOfCalendarsHidingThem(String clazz) {
         CalendarURL calendarURL = generateCalendarURL();
         EventFields privateEvent = EventFields.builder()
@@ -2272,6 +2272,27 @@ public interface CalendarSearchServiceContract {
         EventFields event = EventFields.builder()
             .uid(generateEventUid())
             .summary("Unclassified appointment")
+            .calendarURL(calendarURL)
+            .build();
+        indexEvents(event);
+
+        CALMLY_AWAIT.untilAsserted(() -> assertThat(testee().search(EventSearchQuery.builder()
+                .query("appointment")
+                .calendars(calendarURL)
+                .calendarsHidingPrivateEvents(Set.of(calendarURL))
+                .build())
+            .collectList().block())
+            .containsExactly(event));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"PUBLIC", "public", " Public ", "", " "})
+    default void searchShouldKeepPublicEventsOfCalendarsHidingPrivateEvents(String clazz) {
+        CalendarURL calendarURL = generateCalendarURL();
+        EventFields event = EventFields.builder()
+            .uid(generateEventUid())
+            .summary("Public appointment")
+            .clazz(clazz)
             .calendarURL(calendarURL)
             .build();
         indexEvents(event);
