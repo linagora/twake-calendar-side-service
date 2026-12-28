@@ -176,13 +176,14 @@ class WebAdminImportLimitTest {
     void shouldAnswerTheClientsSendingALargeFile() throws Exception {
         byte[] large = document("ics", 1, 40 * 1024 * 1024);
 
+        // Refused on its declared length, before any read: only a client waiting for 100 Continue is sure to get the answer
         for (int i = 0; i < 5; i++) {
-            assertThat(post(USER_CALENDAR, BodyPublishers.ofByteArray(large)).statusCode()).isEqualTo(413);
+            assertThat(postExpectingContinue(USER_CALENDAR, BodyPublishers.ofByteArray(large)).statusCode()).isEqualTo(413);
             assertThat(post(USER_CALENDAR, chunked(large)).statusCode()).isEqualTo(413);
         }
         fillPlaces();
         for (int i = 0; i < 5; i++) {
-            assertThat(post(USER_CALENDAR, BodyPublishers.ofByteArray(large)).statusCode()).isEqualTo(429);
+            assertThat(postExpectingContinue(USER_CALENDAR, BodyPublishers.ofByteArray(large)).statusCode()).isEqualTo(429);
         }
     }
 
@@ -294,8 +295,17 @@ class WebAdminImportLimitTest {
     }
 
     private HttpResponse<String> post(String path, BodyPublisher body) throws Exception {
+        return post(path, body, false);
+    }
+
+    private HttpResponse<String> postExpectingContinue(String path, BodyPublisher body) throws Exception {
+        return post(path, body, true);
+    }
+
+    private HttpResponse<String> post(String path, BodyPublisher body, boolean expectContinue) throws Exception {
         try (HttpClient client = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
             return client.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.getPort().getValue() + path + "?action=import"))
+                .expectContinue(expectContinue)
                 .POST(body)
                 .build(), HttpResponse.BodyHandlers.ofString());
         }

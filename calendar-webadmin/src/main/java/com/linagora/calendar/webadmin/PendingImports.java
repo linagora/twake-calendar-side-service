@@ -177,14 +177,34 @@ public class PendingImports {
         for (int read = stream.read(buffer); read >= 0; read = stream.read(buffer)) {
             body.write(buffer, 0, read);
             if (body.size() > configuration.maxSize()) {
+                discardTheRest(stream, buffer, stopwatch);
                 throw tooLarge();
             }
-            if (stopwatch.elapsed().compareTo(readTimeout) > 0) {
+            if (!withinReadTimeout(stopwatch)) {
                 throw refusal(HttpStatus.REQUEST_TIMEOUT_408, ErrorResponder.ErrorType.INVALID_ARGUMENT,
                     "Request body not received within %d seconds".formatted(readTimeout.toSeconds()));
             }
         }
         return body.toByteArray();
+    }
+
+    /**
+     * Jetty resets a connection whose body is left unread, which can drop the answer before the client reads it. The place bounds
+     * the requests doing so, and the read timeout their duration.
+     */
+    private void discardTheRest(InputStream stream, byte[] buffer, Stopwatch stopwatch) {
+        try {
+            boolean more = true;
+            while (more && withinReadTimeout(stopwatch)) {
+                more = stream.read(buffer) >= 0;
+            }
+        } catch (IOException e) {
+            // The client is gone: there is no one left to answer
+        }
+    }
+
+    private boolean withinReadTimeout(Stopwatch stopwatch) {
+        return stopwatch.elapsed().compareTo(readTimeout) <= 0;
     }
 
     /**
