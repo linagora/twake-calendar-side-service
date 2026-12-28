@@ -25,6 +25,7 @@ import static io.restassured.config.RestAssuredConfig.newConfig;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.apache.james.backends.rabbitmq.RabbitMQExtension.IsolationPolicy.WEAK;
 import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.hasSize;
 
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
@@ -78,6 +79,7 @@ class CommonContactsSearchRouteTest {
             .userChoice(TwakeCalendarConfiguration.UserChoice.MEMORY)
             .dbChoice(TwakeCalendarConfiguration.DbChoice.MEMORY),
         AppTestHelper.BY_PASS_MODULE.apply(rabbitMQExtension),
+        AppTestHelper.PERSONAL_CONTACT_SEARCH_MODULE,
         binder -> binder.bind(CommonContactsApiConfiguration.class)
             .toInstance(new CommonContactsApiConfiguration(Optional.of(CommonContactsApiConfiguration.RANDOM_PORT),
                 Set.of(new Secret(SECRET_1), new Secret(SECRET_2)))));
@@ -204,6 +206,38 @@ class CommonContactsSearchRouteTest {
                     emailAddresses: [ { value: "sakura@domain.tld", type: "Work" } ]
                   }
                 ]""");
+    }
+
+    @Test
+    void shouldReturnNoContactsForUnknownUser() {
+        given()
+            .body("""
+                {"user":"missing@open-paas.ltd", "q":"", "limit":10}
+                """)
+        .when()
+            .post()
+        .then()
+            .statusCode(200)
+            .body("", hasSize(0));
+    }
+
+    @Test
+    void shouldPreservePaginationBeyond256Suggestions(TwakeCalendarGuiceServer server) {
+        for (int i = 0; i < 1000; i++) {
+            addContact(server, BOB, "person%03d@example.org".formatted(i), "Person", "%03d".formatted(i));
+        }
+
+        given()
+            .body("""
+                {"user":"bob@open-paas.ltd", "q":"Person", "limit":10, "offset":990}
+                """)
+        .when()
+            .post()
+        .then()
+            .statusCode(200)
+            .body("", hasSize(10))
+            .body("[0].emailAddresses[0].value", equalTo("person990@example.org"))
+            .body("[9].emailAddresses[0].value", equalTo("person999@example.org"));
     }
 
     @Test

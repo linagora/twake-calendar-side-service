@@ -26,8 +26,11 @@ import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -35,6 +38,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import org.apache.http.HttpStatus;
 import org.apache.james.backends.redis.RedisConfiguration;
 import org.apache.james.backends.redis.StandaloneRedisConfiguration;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -46,6 +50,9 @@ import com.google.inject.AbstractModule;
 import com.google.inject.Provides;
 import com.google.inject.Singleton;
 import com.linagora.calendar.app.modules.CalendarDataProbe;
+import com.linagora.calendar.commoncontacts.api.CommonContactsApiConfiguration;
+import com.linagora.calendar.commoncontacts.api.CommonContactsApiConfiguration.Secret;
+import com.linagora.calendar.commoncontacts.api.CommonContactsApiServerProbe;
 import com.linagora.calendar.dav.CardDavClient;
 import com.linagora.calendar.dav.DavModuleTestHelper;
 import com.linagora.calendar.dav.DavTestHelper;
@@ -57,12 +64,14 @@ import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.redis.DockerRedisExtension;
 
 import io.restassured.RestAssured;
+import io.restassured.http.ContentType;
 import io.restassured.path.json.JsonPath;
 import okhttp3.WebSocket;
 
 class ContactDavToWebsocketFlowIntegrationTest {
 
     private static final String PASSWORD = "secret";
+    private static final String COMMON_CONTACTS_SECRET = "contact-indexing-test";
     private static final String SABRE_SYNC_TOKEN_PREFIX = "http://sabre.io/ns/sync/";
 
     @RegisterExtension
@@ -83,6 +92,9 @@ class ContactDavToWebsocketFlowIntegrationTest {
             .enableRedis(),
         AppTestHelper.OIDC_BY_PASS_MODULE,
         DavModuleTestHelper.FROM_SABRE_EXTENSION.apply(sabreDavExtension),
+        binder -> binder.bind(CommonContactsApiConfiguration.class)
+            .toInstance(new CommonContactsApiConfiguration(Optional.of(CommonContactsApiConfiguration.RANDOM_PORT),
+                Set.of(new Secret(COMMON_CONTACTS_SECRET)))),
         new AbstractModule() {
             @Provides
             @Singleton
@@ -100,6 +112,7 @@ class ContactDavToWebsocketFlowIntegrationTest {
     private DavTestHelper davTestHelper;
     private OpenPaaSUser bob;
     private int restApiPort;
+    private int commonContactsApiPort;
     private WebSocket webSocket;
 
     @BeforeEach
@@ -111,6 +124,7 @@ class ContactDavToWebsocketFlowIntegrationTest {
         calendarDataProbe.addUserToRepository(bob.username(), PASSWORD);
 
         restApiPort = server.getProbe(RestApiServerProbe.class).getPort().getValue();
+        commonContactsApiPort = server.getProbe(CommonContactsApiServerProbe.class).getPort().getValue();
         cardDavClient = new CardDavClient(sabreDavExtension.dockerSabreDavSetup().davConfiguration(), TECHNICAL_TOKEN_SERVICE_TESTING);
         davTestHelper = new DavTestHelper(sabreDavExtension.dockerSabreDavSetup().davConfiguration(), TECHNICAL_TOKEN_SERVICE_TESTING);
     }
@@ -243,6 +257,46 @@ class ContactDavToWebsocketFlowIntegrationTest {
         // THEN: The report returns the deleted contact and the WebSocket token
         assertThat(reportResponse)
             .contains(addressBookUri + "/" + vcardUid + ".vcf", SABRE_SYNC_TOKEN_PREFIX + deletedToken.value());
+    }
+
+    @Test
+    void contactChangesShouldUpdateBothPeopleSearchApis() {
+        AddressBookURL addressBookURL = new AddressBookURL(bob.id(), "contacts");
+        String vcardUid = UUID.randomUUID().toString();
+
+        cardDavClient.upsertContact(bob.username(), addressBookURL, vcardUid, buildVCard(vcardUid, "John Doe")).block();
+        awaitPeopleSearchNames("John Doe");
+
+        cardDavClient.upsertContact(bob.username(), addressBookURL, vcardUid, buildVCard(vcardUid, "Jane Doe")).block();
+        awaitPeopleSearchNames("Jane Doe");
+
+        cardDavClient.deleteContact(bob.username(), addressBookURL, vcardUid).block();
+        awaitPeopleSearchNames();
+    }
+
+    private void awaitPeopleSearchNames(String... expectedNames) {
+        String request = """
+            {"user":"%s", "q":"john.doe@example.com", "objectTypes":["contact"], "limit":10}
+            """.formatted(bob.username().asString());
+        Awaitility.await().atMost(Duration.ofSeconds(30)).untilAsserted(() -> {
+            List<String> appNames = given()
+                .auth().preemptive().basic(bob.username().asString(), PASSWORD)
+                .contentType(ContentType.JSON)
+                .body(request)
+                .post("http://localhost:" + restApiPort + "/api/people/search")
+                .then().statusCode(HttpStatus.SC_OK)
+                .extract().jsonPath().getList("names.displayName.flatten()", String.class);
+            assertThat(appNames).containsExactly(expectedNames);
+
+            List<String> commonNames = given()
+                .auth().oauth2(COMMON_CONTACTS_SECRET)
+                .contentType(ContentType.JSON)
+                .body(request)
+                .post("http://localhost:" + commonContactsApiPort + "/api/people/search")
+                .then().statusCode(HttpStatus.SC_OK)
+                .extract().jsonPath().getList("names.displayName.flatten()", String.class);
+            assertThat(commonNames).containsExactly(expectedNames);
+        });
     }
 
     private void registerAddressBook(BlockingQueue<String> messages, String addressBookUri) {

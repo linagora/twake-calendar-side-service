@@ -18,11 +18,12 @@
 
 package com.linagora.calendar.amqp;
 
+import jakarta.inject.Inject;
+
 import org.apache.james.events.EventBus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.google.inject.Inject;
 import com.linagora.calendar.amqp.AddressBookListNotificationConsumer.AddressBookListChangesMessage;
 import com.linagora.calendar.amqp.AddressBookListNotificationConsumer.AddressBookListExchange;
 import com.linagora.calendar.dav.CardDavClient;
@@ -51,16 +52,10 @@ public class AddressBookListNotificationHandler {
     private final OpenPaaSDomainDAO domainDAO;
     private final ResourceDAO resourceDAO;
     private final CardDavClient cardDavClient;
-    private ContactCollectionResolver contactCollectionResolver;
-    private ContactAutocompleteService contactAutocompleteService;
+    private final ContactCollectionResolver contactCollectionResolver;
+    private final ContactAutocompleteService contactAutocompleteService;
 
     @Inject
-    public AddressBookListNotificationHandler(EventBus eventBus, OpenPaaSUserDAO userDAO,
-                                              OpenPaaSDomainDAO domainDAO, ResourceDAO resourceDAO,
-                                              CardDavClient cardDavClient) {
-        this(eventBus, userDAO, domainDAO, resourceDAO, cardDavClient, null, null);
-    }
-
     public AddressBookListNotificationHandler(EventBus eventBus, OpenPaaSUserDAO userDAO,
                                               OpenPaaSDomainDAO domainDAO, ResourceDAO resourceDAO,
                                               CardDavClient cardDavClient,
@@ -71,13 +66,6 @@ public class AddressBookListNotificationHandler {
         this.domainDAO = domainDAO;
         this.resourceDAO = resourceDAO;
         this.cardDavClient = cardDavClient;
-        this.contactCollectionResolver = contactCollectionResolver;
-        this.contactAutocompleteService = contactAutocompleteService;
-    }
-
-    @Inject(optional = true)
-    public void setContactAutocompleteDependencies(ContactCollectionResolver contactCollectionResolver,
-                                                   ContactAutocompleteService contactAutocompleteService) {
         this.contactCollectionResolver = contactCollectionResolver;
         this.contactAutocompleteService = contactAutocompleteService;
     }
@@ -96,8 +84,7 @@ public class AddressBookListNotificationHandler {
     }
 
     private Mono<Void> purgeDeletedCanonicalCollection(AddressBookListExchange exchange, AddressBookURL addressBookURL) {
-        if (exchange != AddressBookListExchange.ADDRESS_BOOK_DELETED
-            || contactCollectionResolver == null || contactAutocompleteService == null) {
+        if (exchange != AddressBookListExchange.ADDRESS_BOOK_DELETED) {
             return Mono.empty();
         }
         return contactCollectionResolver.resolve(addressBookURL)

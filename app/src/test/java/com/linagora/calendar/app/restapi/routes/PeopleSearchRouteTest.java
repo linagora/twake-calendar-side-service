@@ -111,6 +111,7 @@ class PeopleSearchRouteTest {
             .userChoice(TwakeCalendarConfiguration.UserChoice.MEMORY)
             .dbChoice(TwakeCalendarConfiguration.DbChoice.MEMORY),
         AppTestHelper.BY_PASS_MODULE.apply(rabbitMQExtension),
+        AppTestHelper.PERSONAL_CONTACT_SEARCH_MODULE,
         binder -> {
             Multibinder<GuiceProbe> guiceProbeMultibinder = Multibinder.newSetBinder(binder, GuiceProbe.class);
             guiceProbeMultibinder.addBinding().to(ResourceProbe.class);
