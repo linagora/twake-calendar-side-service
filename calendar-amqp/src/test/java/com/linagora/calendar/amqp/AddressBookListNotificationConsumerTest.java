@@ -285,6 +285,8 @@ class AddressBookListNotificationConsumerTest {
         ContactAutocompleteDocument contact = new ContactAutocompleteDocument(collection, new ContactId("team-contact.vcf"),
             Optional.of("Team contact"), Set.of(new MailAddress("team-contact@external.example")), Set.of(), Set.of());
         contactAutocompleteService.reindex(contact).block();
+        awaitAtMost.untilAsserted(() -> assertThat(contactAutocompleteService.list(collection).collectList().block())
+            .containsExactly(contact));
         teamAddressBookRepository.delete(teamAddressBook.id()).block();
 
         handler.handle(AddressBookListExchange.ADDRESS_BOOK_DELETED,
