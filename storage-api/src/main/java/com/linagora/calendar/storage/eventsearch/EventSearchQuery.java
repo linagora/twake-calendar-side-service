@@ -47,10 +47,19 @@ public record EventSearchQuery(String query,
         return new Builder();
     }
 
-    public static final Set<String> PRIVATE_CLASSIFICATIONS = Set.of("PRIVATE", "CONFIDENTIAL");
+    /**
+     * As in esn-sabre ({@code Utils::isPrivateClassification}) and RFC 5545 section 3.8.1.3: every CLASS other than
+     * PUBLIC is private, PRIVATE and CONFIDENTIAL as well as any experimental or IANA value such as X-PERSONAL. An
+     * empty or missing CLASS is PUBLIC.
+     */
+    public static final String PUBLIC_CLASSIFICATION = "PUBLIC";
 
     public static boolean isPrivateClassification(String clazz) {
-        return clazz != null && PRIVATE_CLASSIFICATIONS.contains(clazz.trim().toUpperCase(Locale.ROOT));
+        return Optional.ofNullable(clazz)
+            .map(String::trim)
+            .filter(value -> !value.isEmpty())
+            .map(value -> !PUBLIC_CLASSIFICATION.equals(value.toUpperCase(Locale.ROOT)))
+            .orElse(false);
     }
 
     public EventSearchQuery(String query,
@@ -131,7 +140,7 @@ public record EventSearchQuery(String query,
         }
 
         /**
-         * Calendars whose PRIVATE / CONFIDENTIAL events are left out of the results, for a requester who only
+         * Calendars whose private events (any CLASS but PUBLIC) are left out of the results, for a requester who only
          * sees them as busy blocks through DAV.
          */
         public Builder calendarsHidingPrivateEvents(Set<CalendarURL> calendarsHidingPrivateEvents) {

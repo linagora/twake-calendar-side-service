@@ -863,3 +863,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, [issue #1806](https://github.com/linagora/twake-calendar-side-service/issues/1806); 5 minutes chosen by agent (PR for #1806), to be confirmed by Benoit Tellier; configurable as asked by vttranlina on PR #1807
 - Why: a client reading a few tens of KB per minute never triggered the timeout without reading, and held a connection of the pool for as long as the calendar lasted: a handful of slow readers of one large calendar blocked the secret-link downloads of every tenant of the node.
 - Scope: calendar-rest-api `DownloadCalendarRoute`, `SecretLinkDownloadConfiguration`.
+
+## 2026-12-28, [Functional] Every CLASS but PUBLIC is private for the search and the event tokens
+
+- Decision: the event search of the calendars hiding private events (delegated, shared, subscribed) keeps only the events indexed with the `PUBLIC` classification, which the indexer writes for a missing or empty `CLASS`. Every other value, `PRIVATE`, `CONFIDENTIAL` but also `X-PERSONAL` or any unknown value, in any case, is private. The event token routes apply the same rule. This replaces the list of private values (`PRIVATE`, `CONFIDENTIAL`) of the side service with a list of public values.
+- Decided by: chibenwa, [issue #1808](https://github.com/linagora/twake-calendar-side-service/issues/1808). Agent, to be confirmed by chibenwa: the same rule for the event tokens.
+- Why: esn-sabre treats every `CLASS` but `PUBLIC` or empty as private since linagora/esn-sabre#1043 (RFC 5545 section 3.8.1.3), and masks these events as busy to delegates, sharees and subscribers; the side-service search still returned them in full and matched their free text.
+- Scope: storage-api `EventSearchQuery`, `MemoryCalendarSearchService`; storage-opensearch `OpensearchCalendarSearchService`; calendar-rest-api `EventTokenSharing`.

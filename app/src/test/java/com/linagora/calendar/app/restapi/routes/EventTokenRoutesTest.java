@@ -551,12 +551,13 @@ class EventTokenRoutesTest {
                 .statusCode(HttpStatus.SC_CREATED);
         }
 
-        @Test
-        void shouldReturn403WhenADelegateAsksForATokenOfAPrivateEventItCanOnlySeeReduced() {
-            // Given a private meeting of the owner, which a delegate only reads reduced to its time slot
+        @ParameterizedTest
+        @ValueSource(strings = {"PRIVATE", "X-PERSONAL"})
+        void shouldReturn403WhenADelegateAsksForATokenOfAPrivateEventItCanOnlySeeReduced(String classification) {
+            // Given a private meeting of the owner (any CLASS but PUBLIC), which a delegate only reads reduced to its time slot
             String privateEventId = "sabredav-" + UUID.randomUUID();
             davTestHelper.upsertCalendar(owner, eventIcs(privateEventId, "CONFIRMED",
-                "CLASS:PRIVATE\nDESCRIPTION:Secret agenda\nORGANIZER;CN=Owner:mailto:" + owner.username().asString() + "\n"), privateEventId);
+                "CLASS:" + classification + "\nDESCRIPTION:Secret agenda\nORGANIZER;CN=Owner:mailto:" + owner.username().asString() + "\n"), privateEventId);
             CalendarURL delegatedCalendar = delegateOwnerCalendar(otherUser, "dav:read");
 
             // When the delegate asks for a token of it through its instance of the calendar

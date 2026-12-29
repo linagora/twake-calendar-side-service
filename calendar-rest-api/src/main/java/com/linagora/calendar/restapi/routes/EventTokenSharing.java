@@ -20,7 +20,6 @@ package com.linagora.calendar.restapi.routes;
 
 import java.net.URI;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 
@@ -45,6 +44,7 @@ import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
 import com.linagora.calendar.storage.TeamCalendarRepository;
 import com.linagora.calendar.storage.event.EventParseUtils;
+import com.linagora.calendar.storage.eventsearch.EventSearchQuery;
 import com.linagora.calendar.storage.eventtoken.EventTokenId;
 import com.linagora.calendar.storage.eventtoken.EventTokenRight;
 import com.linagora.calendar.storage.model.TeamCalendarId;
@@ -65,7 +65,6 @@ public class EventTokenSharing {
 
     public static final String EVENT_TOKEN_PARAM = "eventToken";
 
-    private static final Set<String> PRIVATE_CLASSIFICATIONS = Set.of("PRIVATE", "CONFIDENTIAL");
     private static final Set<TeamCalendarRole> WRITE_ENABLED_TEAM_CALENDAR_ROLES = Set.of(TeamCalendarRole.MEMBER, TeamCalendarRole.MANAGER);
 
     /**
@@ -216,14 +215,15 @@ public class EventTokenSharing {
     }
 
     /**
-     * Any VEVENT: a private occurrence of a public series is private too. The reduced copy the DAV server hands to
-     * whoever may not read the details of the event is still PRIVATE.
+     * Any VEVENT: a private occurrence of a public series is private too. Any CLASS but PUBLIC is private, as in the
+     * DAV server. The reduced copy the DAV server hands to whoever may not read the details of the event is still
+     * PRIVATE.
      */
     private static boolean isPrivate(Calendar calendar) {
         return calendar.<VEvent>getComponents(Component.VEVENT).stream()
             .flatMap(vEvent -> vEvent.getProperty(Property.CLASS).stream())
-            .map(clazz -> clazz.getValue().toUpperCase(Locale.US))
-            .anyMatch(PRIVATE_CLASSIFICATIONS::contains);
+            .map(Property::getValue)
+            .anyMatch(EventSearchQuery::isPrivateClassification);
     }
 
     private static Optional<Username> organizer(Calendar calendar) {

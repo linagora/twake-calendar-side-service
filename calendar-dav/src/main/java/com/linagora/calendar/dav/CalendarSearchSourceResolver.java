@@ -42,7 +42,7 @@ import reactor.core.publisher.Mono;
 
 public class CalendarSearchSourceResolver {
     /**
-     * A source calendar to search, and whether its PRIVATE / CONFIDENTIAL events must stay hidden from the
+     * A source calendar to search, and whether its private events (any CLASS but PUBLIC) must stay hidden from the
      * requester, as esn-sabre reduces them to busy blocks for anyone but their owner.
      */
     public record SearchSource(CalendarURL calendar, boolean hidesPrivateEvents) {
@@ -66,7 +66,7 @@ public class CalendarSearchSourceResolver {
 
     /**
      * Resolves the requested calendars like {@link #resolve(OpenPaaSUser, List)}, and tells for each source
-     * whether the requester may read its PRIVATE / CONFIDENTIAL events. As in esn-sabre
+     * whether the requester may read its private events (any CLASS but PUBLIC). As in esn-sabre
      * ({@code Utils::hidesPrivateEventsFrom}) only the owner of the source calendar may, and the members of a
      * team calendar, who read it through the instance it is shared to them with. Delegates, subscribers and
      * resource administrators may not.

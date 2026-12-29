@@ -76,7 +76,7 @@ public class CalendarEventIndexMappingFactory {
         String ALL_DAY = "allDay";
         String IS_RECURRENT_MASTER = "isRecurrentMaster";
         String CLAZZ = "clazz";
-        // CLASS upper-cased, PUBLIC when absent: lets a search leave out PRIVATE / CONFIDENTIAL events.
+        // CLASS upper-cased, PUBLIC when absent: lets a search keep only PUBLIC events, any other CLASS being private.
         String CLASSIFICATION = "classification";
         String VIDEOCONFERENCE_URL = "videoconferenceUrl";
         String BOOKING_LINK_ID = "bookingLinkId";
