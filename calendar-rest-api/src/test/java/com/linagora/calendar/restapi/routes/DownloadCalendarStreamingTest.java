@@ -79,7 +79,7 @@ class DownloadCalendarStreamingTest {
         MailboxSession session = mock(MailboxSession.class);
         when(session.getUser()).thenReturn(USER);
         DownloadCalendarRoute route = new DownloadCalendarRoute(new RecordingMetricFactory(), mock(SecretLinkStore.class), calDavClient,
-            mock(SimpleSessionProvider.class), downloadDeadline);
+            mock(SimpleSessionProvider.class), new SecretLinkDownloadConfiguration(downloadDeadline));
         return HttpServer.create()
             .host("127.0.0.1")
             .port(0)

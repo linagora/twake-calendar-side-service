@@ -41,7 +41,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.CharMatcher;
 import com.google.common.base.Preconditions;
 import com.linagora.calendar.dav.CalDavClient;
@@ -67,7 +66,6 @@ import reactor.netty.http.server.HttpServerResponse;
 public class DownloadCalendarRoute implements JMAPRoutes {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(DownloadCalendarRoute.class);
-    private static final Duration DEFAULT_DOWNLOAD_DEADLINE = Duration.ofMinutes(5);
 
     private static final String TOKEN_PARAM = "token";
     private static final String CONTENT_TYPE_ICS = "text/calendar; charset=utf-8";
@@ -87,20 +85,13 @@ public class DownloadCalendarRoute implements JMAPRoutes {
     @Inject
     public DownloadCalendarRoute(MetricFactory metricFactory,
                                  SecretLinkStore secretLinkStore,
-                                 CalDavClient calDavClient, SimpleSessionProvider sessionProvider) {
-        this(metricFactory, secretLinkStore, calDavClient, sessionProvider, DEFAULT_DOWNLOAD_DEADLINE);
-    }
-
-    @VisibleForTesting
-    DownloadCalendarRoute(MetricFactory metricFactory,
-                          SecretLinkStore secretLinkStore,
-                          CalDavClient calDavClient, SimpleSessionProvider sessionProvider,
-                          Duration downloadDeadline) {
+                                 CalDavClient calDavClient, SimpleSessionProvider sessionProvider,
+                                 SecretLinkDownloadConfiguration configuration) {
         this.metricFactory = metricFactory;
         this.secretLinkStore = secretLinkStore;
         this.calDavClient = calDavClient;
         this.sessionProvider = sessionProvider;
-        this.downloadDeadline = downloadDeadline;
+        this.downloadDeadline = configuration.maxDuration();
     }
 
     Endpoint endpoint() {
