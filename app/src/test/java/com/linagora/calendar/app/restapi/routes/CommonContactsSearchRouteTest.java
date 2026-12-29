@@ -77,7 +77,8 @@ class CommonContactsSearchRouteTest {
         TwakeCalendarConfiguration.builder()
             .configurationFromClasspath()
             .userChoice(TwakeCalendarConfiguration.UserChoice.MEMORY)
-            .dbChoice(TwakeCalendarConfiguration.DbChoice.MEMORY),
+            .dbChoice(TwakeCalendarConfiguration.DbChoice.MEMORY)
+            .addressBookContactSearch(true),
         AppTestHelper.BY_PASS_MODULE.apply(rabbitMQExtension),
         AppTestHelper.PERSONAL_CONTACT_SEARCH_MODULE,
         binder -> binder.bind(CommonContactsApiConfiguration.class)
@@ -108,7 +109,7 @@ class CommonContactsSearchRouteTest {
 
     private void addContact(TwakeCalendarGuiceServer server, Username owner, String email, String firstName, String lastName) {
         server.getProbe(MemoryAutoCompleteModule.Probe.class)
-            .add(owner.asString(), email, firstName, lastName);
+            .addAddressBookContact(owner.asString(), email, firstName, lastName);
     }
 
     @Test

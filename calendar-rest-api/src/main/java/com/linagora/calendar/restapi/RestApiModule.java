@@ -138,6 +138,7 @@ import com.linagora.calendar.restapi.routes.WebsocketRoute;
 import com.linagora.calendar.restapi.routes.configuration.FileConfigurationEntryResolver;
 import com.linagora.calendar.restapi.routes.configuration.StoredConfigurationEntryResolver;
 import com.linagora.calendar.restapi.routes.people.search.AddressBookContactSearchProvider;
+import com.linagora.calendar.restapi.routes.people.search.ContactSearchProvider;
 import com.linagora.calendar.restapi.routes.people.search.PeopleSearchProvider;
 import com.linagora.calendar.restapi.routes.people.search.ResourceSearchProvider;
 import com.linagora.calendar.restapi.routes.people.search.TeamCalendarSearchProvider;
@@ -160,6 +161,16 @@ public class RestApiModule extends AbstractModule {
 
     private static final boolean TICKET_IP_VALIDATION_DISABLED = false;
     private static final String TICKET_AUTHENTICATION_CHALLENGE_REALM = "ws";
+
+    private final boolean addressBookContactSearchEnabled;
+
+    public RestApiModule() {
+        this(false);
+    }
+
+    public RestApiModule(boolean addressBookContactSearchEnabled) {
+        this.addressBookContactSearchEnabled = addressBookContactSearchEnabled;
+    }
 
     public interface Audiences {
         List<Aud> get();
@@ -245,7 +256,11 @@ public class RestApiModule extends AbstractModule {
         bind(BookedEventTokenSigner.class).to(BookedEventTokenSigner.Default.class);
 
         Multibinder<PeopleSearchProvider> peopleSearchProviderMultibinder = Multibinder.newSetBinder(binder(), PeopleSearchProvider.class);
-        peopleSearchProviderMultibinder.addBinding().to(AddressBookContactSearchProvider.class);
+        if (addressBookContactSearchEnabled) {
+            peopleSearchProviderMultibinder.addBinding().to(AddressBookContactSearchProvider.class);
+        } else {
+            peopleSearchProviderMultibinder.addBinding().to(ContactSearchProvider.class);
+        }
         peopleSearchProviderMultibinder.addBinding().to(ResourceSearchProvider.class);
         peopleSearchProviderMultibinder.addBinding().to(UserSearchProvider.class);
         peopleSearchProviderMultibinder.addBinding().to(TeamCalendarSearchProvider.class);

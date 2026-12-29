@@ -56,7 +56,7 @@ import reactor.core.scheduler.Schedulers;
 import reactor.rabbitmq.AcknowledgableDelivery;
 
 /**
- * Indexes canonical contact changes for collection-aware autocomplete.
+ * Indexes canonical contact changes for the address-book autocomplete index.
  *
  * <p>Indexing tokens are forwarded to storage's per-identifier version protection. This does not provide
  * collection-wide ordering: reordered changes introducing different identifiers can still leave stale rows.</p>

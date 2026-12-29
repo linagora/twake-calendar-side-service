@@ -219,6 +219,20 @@ mail.sender=no-reply@{domain}
 
 Without placeholder, the value is used as is for every domain.
 
+## Contact search strategy
+
+People search uses the legacy TMail-backed contact index by default. Set the following property to opt into the
+address-book-backed contact index after it has been backfilled:
+
+```text
+contact.search.strategy=address-book
+```
+
+Valid values are `legacy` (the default) and `address-book`; any other value prevents startup. This setting applies to
+both the app and Common Contacts people-search APIs, not the contact-listing search endpoint.
+Changing this property requires a service restart. Set it back to `legacy` and restart to roll back.
+The OpenSearch/Memory backend selection remains independent and is still determined by the OpenSearch configuration.
+
 ## Contact autocomplete indexer (JVM property)
 
 Limit indexed identifiers per contact on CREATE/UPDATE and WebAdmin reindexing with this JVM property (default: 50; positive integer):
@@ -227,7 +241,9 @@ Limit indexed identifiers per contact on CREATE/UPDATE and WebAdmin reindexing w
 -Dtcalendar.contact.autocomplete.max.indexed.identifiers=50
 ```
 
-DELETE is unaffected. The standalone `ContactIndexerConsumer` is not yet wired in production.
+DELETE is unaffected. The contact indexer consumes Sabre contact events in both strategies so the address-book index can
+be prepared before switching the reader. To backfill existing contacts, submit `POST /contacts/autocomplete?task=reindex`
+(or use the user/domain-scoped variants) before setting `contact.search.strategy=address-book`.
 
 ## Notes on JWT key generation
 

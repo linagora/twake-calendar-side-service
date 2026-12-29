@@ -23,6 +23,7 @@ import java.util.Set;
 
 import org.apache.james.core.MailAddress;
 import org.apache.james.core.Username;
+import org.apache.james.jmap.api.model.AccountId;
 import org.apache.james.utils.GuiceProbe;
 
 import com.google.inject.AbstractModule;
@@ -46,18 +47,30 @@ import reactor.core.publisher.Mono;
 
 public class MemoryAutoCompleteModule extends AbstractModule {
     public static class Probe implements GuiceProbe {
+        private final EmailAddressContactSearchEngine legacyEngine;
         private final ContactAutocompleteService service;
         private final OpenPaaSUserDAO users;
         private final OpenPaaSDomainDAO domains;
 
         @Inject
-        public Probe(ContactAutocompleteService service, OpenPaaSUserDAO users, OpenPaaSDomainDAO domains) {
+        public Probe(EmailAddressContactSearchEngine legacyEngine, ContactAutocompleteService service,
+                     OpenPaaSUserDAO users, OpenPaaSDomainDAO domains) {
+            this.legacyEngine = legacyEngine;
             this.service = service;
             this.users = users;
             this.domains = domains;
         }
 
         public void add(String user, String email, String firstName, String lastName) {
+            try {
+                Mono.from(legacyEngine.index(AccountId.fromString(user), new ContactFields(new MailAddress(email), firstName, lastName)))
+                    .block();
+            } catch (Exception e) {
+                throw new RuntimeException(e);
+            }
+        }
+
+        public void addAddressBookContact(String user, String email, String firstName, String lastName) {
             try {
                 ContactFields fields = new ContactFields(new MailAddress(email), firstName, lastName);
                 users.retrieve(Username.of(user))
