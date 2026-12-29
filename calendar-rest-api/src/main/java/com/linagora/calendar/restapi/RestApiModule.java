@@ -122,6 +122,7 @@ import com.linagora.calendar.restapi.routes.PublicAgendaProposalNotifier;
 import com.linagora.calendar.restapi.routes.ResourceIconRoute;
 import com.linagora.calendar.restapi.routes.ResourceParticipationRoute;
 import com.linagora.calendar.restapi.routes.ResourceRoute;
+import com.linagora.calendar.restapi.routes.SecretLinkDownloadConfiguration;
 import com.linagora.calendar.restapi.routes.SecretLinkResetRoute;
 import com.linagora.calendar.restapi.routes.SecretLinkRoute;
 import com.linagora.calendar.restapi.routes.TeamCalendarRoute;
@@ -280,6 +281,16 @@ public class RestApiModule extends AbstractModule {
             return EventTokenConfiguration.parse(propertiesProvider.getConfiguration("configuration"));
         } catch (FileNotFoundException e) {
             return EventTokenConfiguration.DEFAULT;
+        }
+    }
+
+    @Provides
+    @Singleton
+    SecretLinkDownloadConfiguration provideSecretLinkDownloadConfiguration(PropertiesProvider propertiesProvider) throws ConfigurationException {
+        try {
+            return SecretLinkDownloadConfiguration.parse(propertiesProvider.getConfiguration("configuration"));
+        } catch (FileNotFoundException e) {
+            return SecretLinkDownloadConfiguration.DEFAULT;
         }
     }
 

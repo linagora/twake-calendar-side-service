@@ -22,8 +22,10 @@ import static com.linagora.calendar.restapi.routes.AbstractSecretLinkRoute.CALEN
 import static com.linagora.calendar.restapi.routes.AbstractSecretLinkRoute.CALENDAR_ID_PARAM;
 
 import java.net.URI;
+import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 
 import jakarta.inject.Inject;
@@ -78,15 +80,18 @@ public class DownloadCalendarRoute implements JMAPRoutes {
     private final SecretLinkStore secretLinkStore;
     private final CalDavClient calDavClient;
     private final SimpleSessionProvider sessionProvider;
+    private final Duration downloadDeadline;
 
     @Inject
     public DownloadCalendarRoute(MetricFactory metricFactory,
                                  SecretLinkStore secretLinkStore,
-                                 CalDavClient calDavClient, SimpleSessionProvider sessionProvider) {
+                                 CalDavClient calDavClient, SimpleSessionProvider sessionProvider,
+                                 SecretLinkDownloadConfiguration configuration) {
         this.metricFactory = metricFactory;
         this.secretLinkStore = secretLinkStore;
         this.calDavClient = calDavClient;
         this.sessionProvider = sessionProvider;
+        this.downloadDeadline = configuration.maxDuration();
     }
 
     Endpoint endpoint() {
@@ -122,23 +127,36 @@ public class DownloadCalendarRoute implements JMAPRoutes {
                     LOGGER.warn("Not found for [{}]", LoggableUri.of(request));
                     yield ErrorResponseHandler.handle(response, HttpResponseStatus.NOT_FOUND, notfound);
                 }
+                case TimeoutException timeout -> {
+                    LOGGER.warn("Download of [{}] given up: not over after {}", LoggableUri.of(request), downloadDeadline);
+                    yield abort(response, timeout);
+                }
                 default -> {
                     LOGGER.error("Unexpected error for [{}]", LoggableUri.of(request), exception);
-                    if (response.hasSentHeaders()) {
-                        // Closes the connection, so that the client does not take a truncated calendar for a whole one
-                        yield Mono.error(exception);
-                    }
-                    yield doOnError(response);
+                    yield abort(response, exception);
                 }
             });
     }
 
+    private Mono<Void> abort(HttpServerResponse response, Throwable exception) {
+        if (response.hasSentHeaders()) {
+            // Closes the connection, so that the client does not take a truncated calendar for a whole one
+            return Mono.error(exception);
+        }
+        return doOnError(response);
+    }
+
+    /**
+     * The export holds one of the few connections to the DAV server dedicated to streamed exports for as long as the client
+     * reads it: the whole download is thus given up after {@code downloadDeadline}, however slowly the client reads it.
+     */
     Mono<Void> downloadCalendar(MailboxSession session, CalendarURL calendarURL, HttpServerResponse response) {
         return resolveDownloadCalendarURI(session.getUser(), calendarURL)
             .flatMap(exportUri -> calDavClient.export(session.getUser(), exportUri, content -> response.status(HttpResponseStatus.OK)
                 .header("Content-Type", CONTENT_TYPE_ICS)
                 .header("Content-Disposition", CONTENT_DISPOSITION)
-                .send(content.retain())));
+                .send(content.retain())))
+            .timeout(downloadDeadline);
     }
 
     Mono<URI> resolveDownloadCalendarURI(Username username, CalendarURL requestCalendarURL) {
