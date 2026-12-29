@@ -168,7 +168,7 @@ public class ContactIndexerConsumer implements Closeable, Startable {
             return Mono.empty();
         }
         return Mono.from(metricFactory.decoratePublisherWithTimerMetric(METRIC_NAME,
-            collectionResolver.resolve(message.addressBookURL())
+            collectionResolver.resolveActive(message.addressBookURL())
                 .flatMap(collection -> apply(message, collection, queue.action))))
             .then(ReactorUtils.logAsMono(() -> LOGGER.debug("Applied {} of contact {} to autocomplete (syncToken: {}, etag: {})",
                 queue.action, message.contactPath(), message.syncToken().orElse(null), message.etag().orElse(null))));

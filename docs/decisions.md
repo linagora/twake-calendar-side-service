@@ -870,3 +870,9 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, [issue #1808](https://github.com/linagora/twake-calendar-side-service/issues/1808). Agent, to be confirmed by chibenwa: the same rule for the event tokens.
 - Why: esn-sabre treats every `CLASS` but `PUBLIC` or empty as private since linagora/esn-sabre#1043 (RFC 5545 section 3.8.1.3), and masks these events as busy to delegates, sharees and subscribers; the side-service search still returned them in full and matched their free text.
 - Scope: storage-api `EventSearchQuery`, `MemoryCalendarSearchService`; storage-opensearch `OpensearchCalendarSearchService`; calendar-rest-api `EventTokenSharing`.
+## 2026-12-29, [Tech] A deleted team address book keeps metadata until autocomplete cleanup
+
+- Decision: deleting a team address book removes its DAV book and marks its side-service metadata as a tombstone instead of deleting the MongoDB record. The tombstone is excluded from WebAdmin operations and autocomplete reindex listings, but retains the team address-book ID and `domainId` until MongoDB's 30-day TTL removes it. When the unchanged `sabre:addressbook:deleted` event arrives, the AMQP handler uses that metadata to resolve and purge the routed autocomplete collection. A purge failure is propagated so the message is retried and the metadata remains available.
+- Decided by: Tung, issue #1810; soft-delete metadata selected by the requester.
+- Why: the Sabre deletion event carries the address-book path and owner but no `domainId`. Hard-deleting metadata first makes the efficient routed OpenSearch deletion impossible and would require an expensive un-routed `delete_by_query` across all shards.
+- Scope: `storage-api`, `storage-mongodb` and `calendar-dav` team address-book metadata; `calendar-amqp` address-book deletion handling. The Sabre event contract is unchanged.

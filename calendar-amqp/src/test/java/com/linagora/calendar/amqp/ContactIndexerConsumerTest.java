@@ -65,6 +65,7 @@ class ContactIndexerConsumerTest {
     private ContactAutocompleteService service;
     private ReactorRabbitMQChannelPool channelPool;
     private ContactCollectionResolver resolver;
+    private MemoryTeamAddressBookRepository teams;
     private AddressBookURL addressBook;
     private AddressBookContactCollection collection;
     private ContactIndexerConsumer testee;
@@ -75,7 +76,8 @@ class ContactIndexerConsumerTest {
         OpenPaaSId domainId = domains.add(Domain.of("owner.example")).block().id();
         addressBook = new AddressBookURL(domainId, "dab");
         collection = new AddressBookContactCollection(domainId, addressBook);
-        resolver = spy(new ContactCollectionResolver(new MemoryOpenPaaSUserDAO(), domains, new MemoryTeamAddressBookRepository()));
+        teams = new MemoryTeamAddressBookRepository();
+        resolver = spy(new ContactCollectionResolver(new MemoryOpenPaaSUserDAO(), domains, teams));
         channelPool = mock(ReactorRabbitMQChannelPool.class);
         service = new MemoryContactAutocompleteService();
         testee = newConsumer(service);
@@ -145,6 +147,26 @@ class ContactIndexerConsumerTest {
         assertThat(testee.handle(message, ContactIndexerConsumer.Queue.UPDATE).block()).isNull();
 
         assertThat(service.list(collection).collectList().block()).containsExactly(current);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ContactIndexerConsumer.Queue.class, names = {"CREATE", "UPDATE"})
+    void delayedIndexEventShouldNotRecreatePurgedTeamContacts(ContactIndexerConsumer.Queue queue) {
+        var team = teams.create(collection.domainId(), "Project team").block();
+        addressBook = team.addressBookURL();
+        collection = new AddressBookContactCollection(team.domainId(), addressBook);
+        ContactIndexingMessage message = message(Optional.of(CURRENT_CARD), Optional.of(PREVIOUS_CARD), Optional.of(42L));
+        testee.handle(message, ContactIndexerConsumer.Queue.CREATE).block();
+        assertThat(service.list(collection).collectList().block()).hasSize(1);
+
+        teams.delete(team.id()).block();
+        service.deleteAll(resolver.resolve(addressBook).block()).block();
+        assertThat(service.list(collection).collectList().block()).isEmpty();
+
+        testee.handle(message, queue).block();
+
+        assertThat(service.list(collection).collectList().block()).isEmpty();
+        assertThat(teams.retrieve(team.id()).block().deleted()).isTrue();
     }
 
     @ParameterizedTest

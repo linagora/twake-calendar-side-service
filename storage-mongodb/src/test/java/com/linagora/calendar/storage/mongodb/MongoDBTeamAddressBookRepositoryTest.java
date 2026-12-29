@@ -69,6 +69,21 @@ public class MongoDBTeamAddressBookRepositoryTest implements TeamAddressBookRepo
     }
 
     @Test
+    void deleteShouldAddTheDeletedFlagAndTimestamp() {
+        TeamAddressBook book = repository.create(DOMAIN_ID, DISPLAY_NAME).block();
+
+        repository.delete(book.id()).block();
+
+        Document stored = Mono.from(mongo.getDb().getCollection(MongoDBTeamAddressBookRepository.COLLECTION).find().first()).block();
+
+        assertThat(stored).isEqualTo(new Document("_id", new ObjectId(book.id().value()))
+            .append("domainId", new ObjectId(DOMAIN_ID.value()))
+            .append("displayName", DISPLAY_NAME)
+            .append("deleted", true)
+            .append("deletedAt", stored.getDate("deletedAt")));
+    }
+
+    @Test
     void updateShouldPreserveTheExactBsonShape() {
         TeamAddressBook book = repository.create(DOMAIN_ID, DISPLAY_NAME).block();
         repository.updateDisplayName(book.id(), "Updated").block();
@@ -85,9 +100,10 @@ public class MongoDBTeamAddressBookRepositoryTest implements TeamAddressBookRepo
         List<Document> indexes = Flux.from(mongo.getDb().getCollection(MongoDBTeamAddressBookRepository.COLLECTION).listIndexes())
             .collectList().block();
 
-        assertThat(indexes).extracting(index -> index.getString("name")).containsExactlyInAnyOrder("_id_", "domainId_1");
+        assertThat(indexes).extracting(index -> index.getString("name")).containsExactlyInAnyOrder(
+            "_id_", "domainId_1", "team_addressbooks_deleted_at_ttl");
         assertThat(indexes).extracting(index -> index.get("key", Document.class))
-            .containsExactlyInAnyOrder(new Document("_id", 1), new Document("domainId", 1));
+            .containsExactlyInAnyOrder(new Document("_id", 1), new Document("domainId", 1), new Document("deletedAt", 1));
     }
 
     @Test
@@ -97,6 +113,7 @@ public class MongoDBTeamAddressBookRepositoryTest implements TeamAddressBookRepo
 
         assertThat(repository.retrieve(invalidId).blockOptional()).isEmpty();
         assertThat(repository.listByDomain(invalidId).collectList().block()).isEmpty();
+        assertThatCode(() -> repository.delete(invalidId).block()).doesNotThrowAnyException();
         assertThatCode(() -> repository.delete(invalidId).block()).doesNotThrowAnyException();
         assertThatThrownBy(() -> repository.updateDisplayName(invalidId, "Updated").block())
             .isInstanceOfSatisfying(TeamAddressBookNotFoundException.class, e -> assertThat(e.id()).isEqualTo(invalidId));

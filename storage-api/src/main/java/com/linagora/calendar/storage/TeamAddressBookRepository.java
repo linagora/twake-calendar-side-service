@@ -32,5 +32,8 @@ public interface TeamAddressBookRepository {
 
     Mono<TeamAddressBook> updateDisplayName(OpenPaaSId id, String displayName);
 
+    /**
+     * Soft-deletes the address book. The tombstone is retained temporarily for asynchronous cleanup.
+     */
     Mono<Void> delete(OpenPaaSId id);
 }

@@ -127,6 +127,38 @@ class ContactCollectionResolverTest {
 
         assertThat(testee.resolve(team.addressBookURL()).block())
             .isEqualTo(new AddressBookContactCollection(domain.id(), team.addressBookURL()));
+        assertThat(testee.resolveActive(team.addressBookURL()).block())
+            .isEqualTo(new AddressBookContactCollection(domain.id(), team.addressBookURL()));
+    }
+
+    @Test
+    void shouldKeepDeletedTeamResolvableOnlyForCleanup() {
+        TeamAddressBook team = teamRepository.create(domain.id(), "Project team").block();
+
+        teamRepository.delete(team.id()).block();
+
+        assertThat(testee.resolve(team.addressBookURL()).block())
+            .isEqualTo(new AddressBookContactCollection(domain.id(), team.addressBookURL()));
+        assertThat(testee.resolveActive(team.addressBookURL()).blockOptional()).isEmpty();
+    }
+
+    @Test
+    void activeResolutionShouldFailWhenOwnerIsUnknown() {
+        AddressBookURL url = new AddressBookURL(UNKNOWN_ID, "contacts");
+
+        assertThatThrownBy(() -> testee.resolveActive(url).block())
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Unknown address book owner: " + url);
+    }
+
+    @Test
+    void activeResolutionShouldPropagateRepositoryFailure() {
+        TeamAddressBook team = teamRepository.create(domain.id(), "Project team").block();
+        IllegalStateException failure = new IllegalStateException("team lookup unavailable");
+        doReturn(Mono.error(failure)).when(teamRepository).retrieve(team.id());
+
+        assertThatThrownBy(() -> testee.resolveActive(team.addressBookURL()).block())
+            .isSameAs(failure);
     }
 
     @Test
