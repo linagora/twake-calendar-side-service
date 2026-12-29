@@ -21,6 +21,7 @@ package com.linagora.calendar.restapi.routes;
 import static com.linagora.calendar.restapi.routes.WebsocketRoute.MAPPER;
 
 import java.net.URI;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import java.util.stream.Collectors;
@@ -35,7 +36,9 @@ import org.slf4j.LoggerFactory;
 import com.fasterxml.jackson.annotation.JsonAnyGetter;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.linagora.calendar.dav.AddressBookNotFoundException;
 import com.linagora.calendar.dav.CalDavClient;
+import com.linagora.calendar.dav.CalendarNotFoundException;
 import com.linagora.calendar.dav.CardDavClient;
 import com.linagora.calendar.dav.SyncToken;
 import com.linagora.calendar.storage.AddressBookChangeEvent;
@@ -50,6 +53,7 @@ import io.netty.handler.codec.http.websocketx.TextWebSocketFrame;
 import io.netty.handler.codec.http.websocketx.WebSocketFrame;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.Sinks;
+import reactor.util.retry.Retry;
 
 public record WebSocketNotificationListener(Sinks.Many<WebsocketRoute.WebsocketMessage> outbound,
                                             CalDavClient calDavClient,
@@ -57,7 +61,9 @@ public record WebSocketNotificationListener(Sinks.Many<WebsocketRoute.WebsocketM
                                             Username username) implements EventListener.ReactiveEventListener {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(WebSocketNotificationListener.class);
-
+    // A notification is sent once: giving up on the first failure of the DAV server would leave the client out of date
+    private static final Retry SYNC_TOKEN_RETRY = Retry.backoff(3, Duration.ofMillis(100))
+        .filter(error -> !(error instanceof CalendarNotFoundException || error instanceof AddressBookNotFoundException));
 
     @Override
     public boolean isHandling(Event event) {
@@ -110,12 +116,14 @@ public record WebSocketNotificationListener(Sinks.Many<WebsocketRoute.WebsocketM
 
     private Mono<SyncToken> retrieveSyncToken(Username username, CalendarURL calendarURL) {
         return calDavClient.retrieveSyncToken(username, calendarURL)
+            .retryWhen(SYNC_TOKEN_RETRY)
             .doOnError(error -> LOGGER.error("Failed to retrieve SyncToken for {}", calendarURL.asUri(), error))
             .onErrorResume(error -> Mono.empty());
     }
 
     private Mono<SyncToken> retrieveAddressBookSyncToken(Username username, AddressBookURL addressBookURL) {
         return cardDavClient.retrieveSyncToken(username, addressBookURL)
+            .retryWhen(SYNC_TOKEN_RETRY)
             .doOnError(error -> LOGGER.error("Failed to retrieve SyncToken for {}", addressBookURL.asUri(), error))
             .onErrorResume(_ -> Mono.empty());
     }
