@@ -23,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
+import java.time.Instant;
 
 import org.apache.james.util.concurrency.ConcurrentTestRunner;
 import org.junit.jupiter.api.Test;
@@ -202,15 +203,47 @@ public interface TeamAddressBookRepositoryContract {
     }
 
     @Test
-    default void deleteShouldRemoveOnlyTheSpecifiedBook() {
+    default void deleteShouldKeepMetadataForCleanupButHideTheBookFromDomainLists() {
         TeamAddressBook book = testee().create(DOMAIN_ID, DISPLAY_NAME).block();
         TeamAddressBook otherBook = testee().create(DOMAIN_ID, DISPLAY_NAME).block();
         TeamAddressBook externalBook = testee().create(OTHER_DOMAIN_ID, DISPLAY_NAME).block();
 
         testee().delete(book.id()).block();
 
-        assertThat(testee().retrieve(book.id()).blockOptional())
-            .isEmpty();
+        TeamAddressBook deleted = testee().retrieve(book.id()).block();
+        assertThat(deleted.deleted()).isTrue();
+        assertThat(deleted.deletedAt()).isNotNull();
+        assertThat(deleted.id()).isEqualTo(book.id());
+        assertThat(deleted.domainId()).isEqualTo(book.domainId());
+        assertThat(deleted.displayName()).isEqualTo(book.displayName());
+        assertThat(testee().listByDomain(DOMAIN_ID).collectList().block())
+            .containsExactly(otherBook);
+        assertThat(testee().listByDomain(OTHER_DOMAIN_ID).collectList().block())
+            .containsExactly(externalBook);
+    }
+
+    @Test
+    default void deleteShouldBeIdempotentAndIgnoreMissingIds() {
+        TeamAddressBook book = testee().create(DOMAIN_ID, DISPLAY_NAME).block();
+
+        testee().delete(book.id()).block();
+        Instant deletedAt = testee().retrieve(book.id()).block().deletedAt();
+        assertThatCode(() -> testee().delete(book.id()).block())
+            .doesNotThrowAnyException();
+        assertThatCode(() -> testee().delete(MISSING_ID).block())
+            .doesNotThrowAnyException();
+        assertThat(testee().retrieve(book.id()).block().deletedAt()).isEqualTo(deletedAt);
+    }
+
+    @Test
+    default void deleteShouldKeepOnlyTheSpecifiedTombstone() {
+        TeamAddressBook book = testee().create(DOMAIN_ID, DISPLAY_NAME).block();
+        TeamAddressBook otherBook = testee().create(DOMAIN_ID, DISPLAY_NAME).block();
+        TeamAddressBook externalBook = testee().create(OTHER_DOMAIN_ID, DISPLAY_NAME).block();
+
+        testee().delete(book.id()).block();
+
+        assertThat(testee().retrieve(book.id()).block().deleted()).isTrue();
         assertThat(testee().listByDomain(DOMAIN_ID).collectList().block())
             .containsExactly(otherBook);
         assertThat(testee().listByDomain(OTHER_DOMAIN_ID).collectList().block())
@@ -231,14 +264,13 @@ public interface TeamAddressBookRepositoryContract {
     }
 
     @Test
-    default void deleteShouldBeIdempotent() {
+    default void deleteShouldBeIdempotentAndKeepTheTombstone() {
         TeamAddressBook book = testee().create(DOMAIN_ID, DISPLAY_NAME).block();
         testee().delete(book.id()).block();
 
         assertThatCode(() -> testee().delete(book.id()).block())
             .doesNotThrowAnyException();
-        assertThat(testee().retrieve(book.id()).blockOptional())
-            .isEmpty();
+        assertThat(testee().retrieve(book.id()).block().deleted()).isTrue();
     }
 
     @Test
@@ -282,8 +314,7 @@ public interface TeamAddressBookRepositoryContract {
 
         testee().delete(book.id()).block();
 
-        assertThat(retrieve.blockOptional())
-            .isEmpty();
+        assertThat(retrieve.block().deleted()).isTrue();
     }
 
     @Test
@@ -360,7 +391,6 @@ public interface TeamAddressBookRepositoryContract {
 
         delete.block();
 
-        assertThat(testee().retrieve(book.id()).blockOptional())
-            .isEmpty();
+        assertThat(testee().retrieve(book.id()).block().deleted()).isTrue();
     }
 }

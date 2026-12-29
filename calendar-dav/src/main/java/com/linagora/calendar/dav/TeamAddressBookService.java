@@ -19,6 +19,7 @@
 package com.linagora.calendar.dav;
 
 import java.util.Optional;
+import java.util.function.Predicate;
 
 import jakarta.inject.Inject;
 
@@ -41,6 +42,7 @@ import reactor.core.publisher.Mono;
 
 public class TeamAddressBookService {
     private static final Logger LOGGER = LoggerFactory.getLogger(TeamAddressBookService.class);
+    private static final Predicate<TeamAddressBook> NOT_DELETED = book -> !book.deleted();
 
     private final OpenPaaSDomainDAO domainDAO;
     private final TeamAddressBookRepository repository;
@@ -86,6 +88,7 @@ public class TeamAddressBookService {
     public Mono<TeamAddressBook> retrieve(Domain domainName, OpenPaaSId id) {
         return resolveDomain(domainName)
             .flatMap(domain -> repository.retrieve(id)
+                .filter(NOT_DELETED)
                 .filter(book -> book.domainId().equals(domain.id()))
                 .switchIfEmpty(Mono.error(() -> new TeamAddressBookNotFoundException(id))));
     }
@@ -111,6 +114,7 @@ public class TeamAddressBookService {
     public Mono<Void> delete(Domain domainName, OpenPaaSId id) {
         return resolveDomain(domainName)
             .flatMap(domain -> repository.retrieve(id)
+                .filter(book -> !book.deleted())
                 .filter(book -> book.domainId().equals(domain.id()))
                 .flatMap(book -> cardDavClient.deleteDomainAddressBook(book.domainId(), book.addressBookURL())
                     .then(Mono.defer(() -> repository.delete(id)))

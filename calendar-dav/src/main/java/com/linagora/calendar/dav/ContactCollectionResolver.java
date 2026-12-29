@@ -18,6 +18,8 @@
 
 package com.linagora.calendar.dav;
 
+import java.util.function.Predicate;
+
 import jakarta.inject.Inject;
 
 import com.google.common.base.Preconditions;
@@ -29,6 +31,7 @@ import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
 import com.linagora.calendar.storage.TeamAddressBookRepository;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection.AddressBookContactCollection;
+import com.linagora.calendar.storage.model.TeamAddressBook;
 
 import reactor.core.publisher.Mono;
 
@@ -47,16 +50,29 @@ public class ContactCollectionResolver {
     }
 
     public Mono<AddressBookContactCollection> resolve(AddressBookURL addressBookURL) {
+        return resolve(addressBookURL, team -> true);
+    }
+
+    /**
+     * Resolves a collection that can still receive indexed contacts. Tombstones are only resolvable
+     * through {@link #resolve(AddressBookURL)} for deletion cleanup.
+     */
+    public Mono<AddressBookContactCollection> resolveActive(AddressBookURL addressBookURL) {
+        return resolve(addressBookURL, team -> !team.deleted());
+    }
+
+    private Mono<AddressBookContactCollection> resolve(AddressBookURL addressBookURL, Predicate<TeamAddressBook> teamFilter) {
         return userDAO.retrieve(addressBookURL.baseId())
             .flatMap(this::userDomainId)
             .switchIfEmpty(domainDAO.retrieve(addressBookURL.baseId()).map(OpenPaaSDomain::id))
             .switchIfEmpty(teamAddressBookRepository.retrieve(addressBookURL.baseId())
+                .switchIfEmpty(Mono.error(() -> new IllegalArgumentException("Unknown address book owner: " + addressBookURL)))
+                .filter(teamFilter)
                 .map(team -> {
                     Preconditions.checkArgument(addressBookURL.equals(team.addressBookURL()),
                         "Team address book URL does not match metadata: %s", addressBookURL);
                     return team.domainId();
                 }))
-            .switchIfEmpty(Mono.error(() -> new IllegalArgumentException("Unknown address book owner: " + addressBookURL)))
             .map(domainId -> new AddressBookContactCollection(domainId, addressBookURL));
     }
 

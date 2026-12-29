@@ -128,6 +128,7 @@ class AddressBookListNotificationConsumerTest {
     private MongoDBOpenPaaSDomainDAO domainDAO;
     private OpenPaaSUserDAO userDAO;
     private MongoDBResourceDAO resourceDAO;
+    private MongoDBTeamAddressBookRepository teamAddressBookRepository;
 
     @BeforeAll
     static void beforeAll(DockerSabreDavSetup dockerSabreDavSetup) throws Exception {
@@ -166,6 +167,7 @@ class AddressBookListNotificationConsumerTest {
         domainDAO = new MongoDBOpenPaaSDomainDAO(mongoDB);
         userDAO = new MongoDBOpenPaaSUserDAO(mongoDB, domainDAO);
         resourceDAO = new MongoDBResourceDAO(mongoDB, Clock.systemUTC());
+        teamAddressBookRepository = new MongoDBTeamAddressBookRepository(mongoDB);
         ReactorOpenSearchClient client = openSearch.getDockerOpenSearch().clientProvider().get();
         ContactAutocompleteOpenSearchConfiguration configuration = new ContactAutocompleteOpenSearchConfiguration(
             ContactAutocompleteOpenSearchConfiguration.DEFAULT_INDEX_NAME,
@@ -176,7 +178,8 @@ class AddressBookListNotificationConsumerTest {
             OpenSearchContactConfiguration.DEFAULT_CONFIGURATION, client).createIndexMapping();
         contactAutocompleteService = new OpenSearchContactAutocompleteService(client, configuration);
         handler = new AddressBookListNotificationHandler(eventBus, userDAO, domainDAO, resourceDAO, cardDavClient,
-            new ContactCollectionResolver(userDAO, domainDAO, new MongoDBTeamAddressBookRepository(mongoDB)),
+            teamAddressBookRepository,
+            new ContactCollectionResolver(userDAO, domainDAO, teamAddressBookRepository),
             contactAutocompleteService);
 
         // Isolate deliveries and dead letters left by the previous test before starting the consumer.
@@ -271,6 +274,26 @@ class AddressBookListNotificationConsumerTest {
             assertThat(contactAutocompleteService.list(deletedCollection).collectList().block()).isEmpty();
             assertThat(contactAutocompleteService.list(retainedCollection).collectList().block()).containsExactly(retainedContact);
         });
+    }
+
+    @Test
+    void shouldPurgeTeamAddressBookAutocompleteAndKeepItsTombstone() throws Exception {
+        OpenPaaSUser owner = sabreDavExtension.newTestUser();
+        OpenPaaSDomain domain = domainDAO.retrieve(owner.username().getDomainPart().orElseThrow()).block();
+        var teamAddressBook = teamAddressBookRepository.create(domain.id(), "Team contacts").block();
+        AddressBookContactCollection collection = new AddressBookContactCollection(domain.id(), teamAddressBook.addressBookURL());
+        ContactAutocompleteDocument contact = new ContactAutocompleteDocument(collection, new ContactId("team-contact.vcf"),
+            Optional.of("Team contact"), Set.of(new MailAddress("team-contact@external.example")), Set.of(), Set.of());
+        contactAutocompleteService.reindex(contact).block();
+        awaitAtMost.untilAsserted(() -> assertThat(contactAutocompleteService.list(collection).collectList().block())
+            .containsExactly(contact));
+        teamAddressBookRepository.delete(teamAddressBook.id()).block();
+
+        handler.handle(AddressBookListExchange.ADDRESS_BOOK_DELETED,
+            new AddressBookListChangesMessage(teamAddressBook.addressBookURL().asUri().toString())).block();
+
+        awaitAtMost.untilAsserted(() -> assertThat(contactAutocompleteService.list(collection).collectList().block()).isEmpty());
+        assertThat(teamAddressBookRepository.retrieve(teamAddressBook.id()).block().deleted()).isTrue();
     }
 
     @Test
