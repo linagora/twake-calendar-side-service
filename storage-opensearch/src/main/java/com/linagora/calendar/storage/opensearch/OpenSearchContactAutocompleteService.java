@@ -181,14 +181,16 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
         if (query.collections().isEmpty()) {
             return Flux.empty();
         }
-        SearchRequest request = new SearchRequest.Builder()
+        SearchRequest.Builder requestBuilder = new SearchRequest.Builder()
             .index(configuration.readAliasName().getValue())
             .routing(autocompleteRouting(query))
             .size(query.limit())
             .query(searchQuery(query))
-            .sort(AUTOCOMPLETE_SORT)
-            .collapse(collapse -> collapse.field(ContactFields.SUGGESTION_KEY))
-            .build();
+            .sort(AUTOCOMPLETE_SORT);
+        if (autocompleteCollapseEnabled()) {
+            requestBuilder.collapse(collapse -> collapse.field(ContactFields.SUGGESTION_KEY));
+        }
+        SearchRequest request = customizeAutocompleteRequest(requestBuilder).build();
         return Mono.defer(Throwing.supplier(() -> client.search(request)))
             .flatMapIterable(response -> response.hits().hits())
             .map(Throwing.function(hit -> toSuggestion(hit.source())))
@@ -251,7 +253,15 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
             .document(indexSource(row))));
     }
 
-    private ObjectNode indexSource(ContactAutocompleteIndexDocument identifier) {
+    protected SearchRequest.Builder customizeAutocompleteRequest(SearchRequest.Builder request) {
+        return request;
+    }
+
+    protected boolean autocompleteCollapseEnabled() {
+        return true;
+    }
+
+    protected ObjectNode indexSource(ContactAutocompleteIndexDocument identifier) {
         ObjectNode source = mapper.valueToTree(identifier);
         if (identifier.identifierType() == IdentifierType.EMAIL) {
             source.put(ContactFields.SUGGESTION_KEY, ContactAutocompleteSuggestionKey.of(
