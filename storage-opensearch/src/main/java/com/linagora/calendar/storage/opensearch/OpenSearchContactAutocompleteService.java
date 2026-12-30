@@ -21,7 +21,6 @@ package com.linagora.calendar.storage.opensearch;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -187,13 +186,11 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
             .size(query.limit())
             .query(searchQuery(query))
             .sort(AUTOCOMPLETE_SORT)
+            .collapse(collapse -> collapse.field(ContactFields.SUGGESTION_KEY))
             .build();
         return Mono.defer(Throwing.supplier(() -> client.search(request)))
             .flatMapIterable(response -> response.hits().hits())
-            .map(Throwing.function(hit -> toSuggestion(hit.source())))
-            .distinct(suggestion -> Map.entry(
-                ContactAutocompleteText.normalize(suggestion.email().asString()),
-                suggestion.displayName().map(ContactAutocompleteText::normalize)));
+            .map(Throwing.function(hit -> toSuggestion(hit.source())));
     }
 
     private List<BulkOperation> identifierChanges(
@@ -224,7 +221,7 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
         if (identifier.syncToken() == null) {
             return indexOperation(collection, identifier);
         }
-        ObjectNode source = mapper.valueToTree(identifier);
+        ObjectNode source = indexSource(identifier);
         return BulkOperation.of(operation -> operation.update(update -> update
             .index(configuration.writeAliasName().getValue())
             .routing(routingKey(collection).asString())
@@ -247,7 +244,17 @@ public class OpenSearchContactAutocompleteService implements ContactAutocomplete
             .index(configuration.writeAliasName().getValue())
             .routing(routingKey(collection).asString())
             .id(documentId(row).asString())
-            .document(mapper.valueToTree(row))));
+            .document(indexSource(row))));
+    }
+
+    private ObjectNode indexSource(ContactAutocompleteIndexDocument identifier) {
+        ObjectNode source = mapper.valueToTree(identifier);
+        if (identifier.identifierType() == IdentifierType.EMAIL) {
+            source.put(ContactFields.SUGGESTION_KEY, ContactAutocompleteSuggestionKey.of(
+                identifier.identifierValue(),
+                Optional.ofNullable(identifier.displayName())));
+        }
+        return source;
     }
 
     private Mono<Void> executeBulk(BulkRequest request) {

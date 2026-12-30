@@ -25,6 +25,7 @@ import java.util.Set;
 
 import org.apache.james.core.MailAddress;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.github.fge.lambdas.Throwing;
 import com.google.common.collect.ImmutableSet;
@@ -37,6 +38,7 @@ import com.linagora.calendar.storage.contactautocomplete.ContactCollection.Addre
 import com.linagora.calendar.storage.contactautocomplete.ContactId;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
+@JsonIgnoreProperties(ContactAutocompleteIndexMappingFactory.ContactFields.SUGGESTION_KEY)
 public record ContactAutocompleteIndexDocument(String domainId,
                                                String collectionType,
                                                String collectionId,
