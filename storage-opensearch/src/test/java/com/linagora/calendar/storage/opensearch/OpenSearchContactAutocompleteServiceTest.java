@@ -286,6 +286,70 @@ class OpenSearchContactAutocompleteServiceTest extends ContactAutocompleteServic
             .containsExactly("Benoit TELLIER");
     }
 
+    @Override
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 7})
+    public void autocompleteShouldDeduplicateAfterApplyingDocumentLimit(int limit) {
+        IntStream.range(0, 6)
+            .forEach(i -> index(PERSONAL, "duplicate" + i + ".vcf", "Name", i % 2 == 0 ? "shared@other.test" : "SHARED@other.test"));
+        index(SHARED, "last.vcf", "Zed", "last@other.test");
+        ContactAutocompleteQuery query = new ContactAutocompleteQuery("", Set.of(PERSONAL, SHARED), limit);
+
+        List<String> expected = limit == 1
+            ? List.of("shared@other.test")
+            : List.of("shared@other.test", "last@other.test");
+        assertThat(service.autocomplete(query).collectList().block())
+            .extracting(suggestion -> ContactAutocompleteText.normalize(suggestion.email().asString()))
+            .containsExactlyElementsOf(expected);
+    }
+
+    @Test
+    void autocompleteShouldApplyLimitToDistinctCollapsedSuggestions() {
+        // Empty-text results have equal scores and sort by name. The first two raw hits are both Benoit.
+        IntStream.range(0, 5)
+            .forEach(i -> index(PERSONAL, "benoit-" + i + ".vcf", "Benoit TELLIER", "first@other.test"));
+        index(PERSONAL, "zed.vcf", "Zed", "ben@other.test");
+
+        assertThat(service.autocomplete(new ContactAutocompleteQuery("", Set.of(PERSONAL), 2)).collectList().block())
+            .extracting(suggestion -> tuple(suggestion.displayName().orElseThrow(), suggestion.email().asString()))
+            .containsExactly(
+                tuple("Benoit TELLIER", "first@other.test"),
+                tuple("Zed", "ben@other.test"));
+    }
+
+    @Test
+    void autocompleteShouldCollapseEquivalentCaseAndUnicodeForms() {
+        index(PERSONAL, "elodie-composed.vcf", "Élodie", "Same@other.test");
+        index(PERSONAL, "elodie-decomposed.vcf", "E\u0301LODIE", "same@other.test");
+
+        assertThat(service.autocomplete(new ContactAutocompleteQuery("elodie", Set.of(PERSONAL), 10)).collectList().block())
+            .extracting(suggestion -> ContactAutocompleteText.normalize(suggestion.email().asString()))
+            .containsExactly("same@other.test");
+    }
+
+    @Test
+    void autocompleteShouldKeepSameEmailWithDifferentDisplayNamesAsDistinctCollapsedSuggestions() {
+        index(PERSONAL, "personal.vcf", "John (personal)", "john@example.com");
+        index(PERSONAL, "work.vcf", "John (work)", "john@example.com");
+
+        assertThat(service.autocomplete(new ContactAutocompleteQuery("john@", Set.of(PERSONAL), 2)).collectList().block())
+            .extracting(suggestion -> suggestion.displayName().orElseThrow())
+            .containsExactly("John (personal)", "John (work)");
+    }
+
+    @Test
+    void autocompleteShouldApplyCollectionAndDomainIsolationBeforeCollapse() {
+        ContactCollection foreignDomain = new AddressBookContactCollection(new OpenPaaSId("domain-two"), PERSONAL.addressBookURL());
+        ContactCollection otherBook = new AddressBookContactCollection(DOMAIN, SHARED.addressBookURL());
+        index(PERSONAL, "local.vcf", "Carol", "local@example.com");
+        index(otherBook, "other-book.vcf", "Carol", "other-book@example.com");
+        index(foreignDomain, "foreign.vcf", "Carol", "foreign@example.com");
+
+        assertThat(service.autocomplete(new ContactAutocompleteQuery("carol", Set.of(PERSONAL, otherBook), 10)).collectList().block())
+            .extracting(suggestion -> suggestion.email().asString())
+            .containsExactlyInAnyOrder("local@example.com", "other-book@example.com");
+    }
+
     @Test
     void autocompleteShouldMatchNameWordPrefixesRatherThanInfixes() {
         index(PERSONAL, "benoit.vcf", "Benoit TELLIER", "first@other.test");
