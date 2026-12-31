@@ -53,6 +53,7 @@ public class ContactAutocompleteIndexMappingFactory {
         String SURNAME = "surname";
         String IDENTIFIER_TYPE = "identifierType";
         String IDENTIFIER_VALUE = "identifierValue";
+        String SUGGESTION_KEY = "suggestionKey";
     }
 
     static final String LOWERCASE_NORMALIZER = "contact_autocomplete_lowercase";
@@ -110,6 +111,7 @@ public class ContactAutocompleteIndexMappingFactory {
                 .put(ContactFields.SURNAME, lowerCasedKeyword)
                 .put(ContactFields.IDENTIFIER_TYPE, keyword)
                 .put(ContactFields.IDENTIFIER_VALUE, identifierValue)
+                .put(ContactFields.SUGGESTION_KEY, keyword)
                 .build())
             .build();
     }
