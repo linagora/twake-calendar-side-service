@@ -32,6 +32,7 @@ import org.slf4j.LoggerFactory;
 
 import com.google.common.base.MoreObjects;
 import com.linagora.calendar.dav.CardDavClient;
+import com.linagora.calendar.dav.VCardParseGuard;
 import com.linagora.calendar.dav.dto.AddressBookReportXmlResponse;
 import com.linagora.calendar.dav.dto.AddressBookReportXmlResponse.ContactObject;
 import com.linagora.calendar.storage.AddressBookURL;
@@ -86,11 +87,22 @@ public class DomainAddressBookClearService {
         return cardDavClient.reportDomainAddressBookContacts(domainId, addressBookURL)
             .map(AddressBookReportXmlResponse::extractContactObjects)
             .flatMapMany(Flux::fromIterable)
-            .filter(contact -> sourceDomain.map(domain -> hasMailAddressIn(contact, domain)).orElse(true))
-            .concatMap(contact -> deleteContact(domainId, contact, context))
+            .concatMap(contact -> clearContact(domainId, contact, sourceDomain, context))
             .reduce(Task.Result.COMPLETED, Task::combine)
             .onErrorResume(error -> {
                 LOGGER.error("Clearing contacts of address book {} failed", addressBookURL.asUri().toASCIIString(), error);
+                return Mono.just(Task.Result.PARTIAL);
+            });
+    }
+
+    private Mono<Task.Result> clearContact(OpenPaaSId domainId, ContactObject contact, Optional<Domain> sourceDomain, Context context) {
+        return Mono.fromCallable(() -> sourceDomain.map(domain -> hasMailAddressIn(contact, domain)).orElse(true))
+            .filter(Boolean::booleanValue)
+            .flatMap(any -> deleteContact(domainId, contact, context))
+            .onErrorResume(IllegalArgumentException.class, error -> {
+                // Thrown by the parse guard: skip this contact rather than ending the whole task.
+                LOGGER.warn("Contact {} can not be parsed: not cleared", contact.href().toASCIIString(), error);
+                context.failedCount.incrementAndGet();
                 return Mono.just(Task.Result.PARTIAL);
             });
     }
@@ -110,6 +122,7 @@ public class DomainAddressBookClearService {
 
     private boolean hasMailAddressIn(ContactObject contact, Domain domain) {
         String domainSuffix = "@" + domain.asString();
+        VCardParseGuard.checkCanBeParsed(contact.cardData());
         return Ezvcard.parse(contact.cardData()).all().stream()
             .flatMap(vcard -> vcard.getEmails().stream())
             .map(Email::getValue)

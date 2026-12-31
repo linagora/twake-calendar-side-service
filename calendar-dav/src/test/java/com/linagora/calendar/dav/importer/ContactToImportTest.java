@@ -19,6 +19,7 @@
 package com.linagora.calendar.dav.importer;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.nio.charset.StandardCharsets;
@@ -100,5 +101,44 @@ class ContactToImportTest {
 
         assertThat(new String(ContactToImport.parse(vcard).getFirst().payload(), StandardCharsets.UTF_8))
             .contains("https://example.com/agent.vcf");
+    }
+
+    @Test
+    void parseShouldBoundLabelAddressMatching() {
+        // The types differ, so that no LABEL ever matches an ADR: every pair is compared
+        String card = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:a\r\nFN:Someone\r\n"
+            + "ADR;TYPE=home:;;s\r\n".repeat(25_000)
+            + "LABEL;TYPE=work:s\r\n".repeat(25_000)
+            + "END:VCARD\r\n";
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () ->
+            assertThatThrownBy(() -> ContactToImport.parse(card.getBytes(StandardCharsets.UTF_8)))
+                .isInstanceOf(IllegalArgumentException.class));
+    }
+
+    @Test
+    void parseShouldDropTheLabelsAndAddressesOfAnEscapedEmbeddedVCard() {
+        String card = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:a\r\nFN:Someone\r\n"
+            + "AGENT:BEGIN:VCARD\\nVERSION:3.0\\n"
+            + "ADR;TYPE=home:;;s\\n".repeat(25_000)
+            + "LABEL;TYPE=work:s\\n".repeat(25_000)
+            + "END:VCARD\r\n"
+            + "EMAIL:someone@example.com\r\nEND:VCARD\r\n";
+
+        List<ContactToImport> contacts = assertTimeoutPreemptively(Duration.ofSeconds(5),
+            () -> ContactToImport.parse(card.getBytes(StandardCharsets.UTF_8)));
+
+        assertThat(contacts).singleElement()
+            .satisfies(contact -> assertThat(new String(contact.payload(), StandardCharsets.UTF_8))
+                .contains("EMAIL:someone@example.com")
+                .doesNotContain("AGENT")
+                .doesNotContain("LABEL"));
+    }
+
+    @Test
+    void parseShouldAcceptManyOrdinaryContacts() {
+        String card = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Someone\r\nADR;TYPE=home:;;s\r\nLABEL;TYPE=home:s\r\nEND:VCARD\r\n";
+
+        assertThat(ContactToImport.parse(card.repeat(500).getBytes(StandardCharsets.UTF_8))).hasSize(500);
     }
 }

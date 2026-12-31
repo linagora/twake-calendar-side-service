@@ -18,7 +18,6 @@
 
 package com.linagora.calendar.dav;
 
-import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Locale;
@@ -200,8 +199,10 @@ public record AddressBookContact(Optional<String> uid,
     public static List<AddressBookContact> parse(byte[] vcardData) {
         Preconditions.checkNotNull(vcardData, "vCard data must not be null");
 
-        try (ByteArrayInputStream inputStream = new ByteArrayInputStream(vcardData)) {
-            return Ezvcard.parse(inputStream).all()
+        try {
+            String vcards = VCardParseGuard.withoutEmbeddedVCards(new String(vcardData, StandardCharsets.UTF_8));
+            VCardParseGuard.checkLabelAddressPairsPerCard(vcards);
+            return Ezvcard.parse(vcards).all()
                 .stream()
                 .map(AddressBookContact::asAddressBookContact)
                 .toList();

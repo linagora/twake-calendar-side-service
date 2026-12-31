@@ -31,6 +31,7 @@ import org.apache.commons.lang3.Strings;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.linagora.calendar.dav.ContactUid;
+import com.linagora.calendar.dav.VCardParseGuard;
 import com.linagora.calendar.saas.contact.CommonContactOutboundEvent.Action;
 import com.linagora.calendar.saas.contact.CommonContactOutboundEvent.AddressBookDeletedEvent;
 import com.linagora.calendar.saas.contact.CommonContactOutboundEvent.Audience;
@@ -117,9 +118,10 @@ public class CommonContactEventConverter {
         }
     }
 
-    // VCardParser registers the extended N / ADR scribes VCard2JSContact relies on to convert names and addresses
+    // VCardParser registers the extended N / ADR scribes VCard2JSContact relies on to convert names and addresses.
+    // The card is bounded first: ez-vcard parses a crafted card in quadratic time, and its embedded vCards recursively.
     private VCard parseVCard(String cardData) {
-        return VCardParser.parse(cardData).stream()
+        return VCardParser.parse(VCardParseGuard.boundedWithoutEmbeddedVCards(cardData)).stream()
             .findFirst()
             .orElseThrow(() -> new CommonContactEventConversionException("Unable to parse vCard in contact notification payload"));
     }

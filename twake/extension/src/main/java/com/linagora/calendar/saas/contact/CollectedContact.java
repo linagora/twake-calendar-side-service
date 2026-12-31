@@ -34,6 +34,7 @@ import com.google.common.base.Splitter;
 import com.google.common.collect.Streams;
 import com.google.common.hash.Hashing;
 import com.linagora.calendar.dav.ContactUid;
+import com.linagora.calendar.dav.VCardParseGuard;
 import com.linagora.calendar.dav.importer.DavResourceName;
 
 import ezvcard.Ezvcard;
@@ -232,7 +233,8 @@ final class CollectedContact {
 
     private static Card parseVCard(byte[] vCard) {
         try {
-            return readVCard(VCardParser.parse(new String(vCard, StandardCharsets.UTF_8)));
+            String boundedVCard = VCardParseGuard.boundedWithoutEmbeddedVCards(new String(vCard, StandardCharsets.UTF_8));
+            return readVCard(VCardParser.parse(boundedVCard));
         } catch (CardException | RuntimeException e) {
             throw new CollectedContactException("Unable to parse collected vCard", e);
         }

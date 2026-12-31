@@ -622,6 +622,37 @@ public class DomainAddressBookRoutesTest {
     }
 
     @Test
+    void clearShouldSkipContactsTooCostlyToParseAndGoOn() {
+        davTestHelper.createDomainAddressBook(domain.id()).block();
+        upsertDomainContact(DOMAIN_ADDRESS_BOOK, "BEGIN:VCARD\nVERSION:3.0\nUID:costly\nFN:costly\nEMAIL:costly@student.school.org\n"
+            + "ADR;TYPE=home:;;s\n".repeat(101) + "LABEL;TYPE=work:s\n".repeat(100) + "END:VCARD\n");
+        upsertDomainContact(DOMAIN_ADDRESS_BOOK, vcardWithMails("student", "student@student.school.org"));
+
+        String taskId = given()
+            .queryParam("sourceDomain", "student.school.org")
+        .when()
+            .delete("/domains/{domain}/addressbooks/{addressBookId}/contacts", domain.domain().asString(), DOMAIN_ADDRESS_BOOK)
+        .then()
+            .statusCode(201)
+            .extract()
+            .jsonPath()
+            .getString("taskId");
+
+        given()
+        .when()
+            .get(TasksRoutes.BASE + "/" + taskId + "/await")
+        .then()
+            .statusCode(200)
+            .body("status", is("failed"))
+            .body("additionalInformation.deletedContactCount", is(1))
+            .body("additionalInformation.failedContactCount", is(1));
+
+        assertThat(exportAddressBook(DOMAIN_ADDRESS_BOOK))
+            .contains("costly@student.school.org")
+            .doesNotContain("student@student.school.org");
+    }
+
+    @Test
     void clearShouldNotDeleteContactsOfOtherDomains() {
         OpenPaaSDomain otherDomain = domainDAO.add(Domain.of("other-domain" + UUID.randomUUID() + ".tld")).block();
         davTestHelper.createDomainAddressBook(domain.id()).block();
