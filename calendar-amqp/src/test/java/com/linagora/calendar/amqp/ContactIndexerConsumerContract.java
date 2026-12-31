@@ -73,6 +73,7 @@ import com.linagora.calendar.storage.model.TeamAddressBook;
 import com.linagora.calendar.storage.mongodb.MongoDBOpenPaaSDomainDAO;
 import com.linagora.calendar.storage.mongodb.MongoDBOpenPaaSUserDAO;
 import com.linagora.calendar.storage.mongodb.MongoDBTeamAddressBookRepository;
+import com.linagora.calendar.storage.mongodb.MongoDBTombstoneRepository;
 import com.rabbitmq.client.Channel;
 import com.rabbitmq.client.GetResponse;
 
@@ -126,8 +127,9 @@ abstract class ContactIndexerConsumerContract {
         MongoDBOpenPaaSDomainDAO domains = new MongoDBOpenPaaSDomainDAO(setup.getMongoDB());
         MongoDBOpenPaaSUserDAO users = new MongoDBOpenPaaSUserDAO(setup.getMongoDB(), domains);
         MongoDBTeamAddressBookRepository teams = new MongoDBTeamAddressBookRepository(setup.getMongoDB());
-        teamAddressBookService = new TeamAddressBookService(domains, teams, cardDavClient);
-        consumer = new ContactIndexerConsumer(channelPool, this.service, new ContactCollectionResolver(users, domains, teams),
+        var tombstones = new MongoDBTombstoneRepository(setup.getMongoDB());
+        teamAddressBookService = new TeamAddressBookService(domains, teams, cardDavClient, tombstones);
+        consumer = new ContactIndexerConsumer(channelPool, this.service, new ContactCollectionResolver(users, domains, teams, tombstones),
             new ContactAutocompleteIdentifierLimiter(), QueueArguments.Builder::new, new RecordingMetricFactory());
         consumer.init();
         for (ContactIndexerConsumer.Queue queue : ContactIndexerConsumer.Queue.values()) {
