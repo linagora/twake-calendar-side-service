@@ -24,7 +24,7 @@ import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableSet;
 
 public record ContactAutocompleteQuery(String text, Set<ContactCollection> collections, int limit) {
-    public static final int MAX_LIMIT = 256;
+    public static final int MAX_LIMIT = 1000;
 
     public ContactAutocompleteQuery {
         Preconditions.checkNotNull(text, "text must not be null");
