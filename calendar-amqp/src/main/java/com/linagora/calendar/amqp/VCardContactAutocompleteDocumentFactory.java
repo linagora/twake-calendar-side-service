@@ -25,7 +25,6 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 import jakarta.mail.internet.AddressException;
@@ -39,6 +38,7 @@ import org.slf4j.LoggerFactory;
 import com.github.mangstadt.vinnie.io.VObjectPropertyValues;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableSet;
+import com.linagora.calendar.dav.VCardParseGuard;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocument;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection;
 import com.linagora.calendar.storage.contactautocomplete.ContactId;
@@ -65,18 +65,10 @@ import ezvcard.property.VCardProperty;
  */
 public final class VCardContactAutocompleteDocumentFactory {
     private static final Logger LOGGER = LoggerFactory.getLogger(VCardContactAutocompleteDocumentFactory.class);
-    // Match tmail's card-length guard: UTF-16 code units (String.length()), not UTF-8 bytes.
-    private static final int MAX_CARD_DATA_LENGTH = 1024 * 1024;
-    private static final long MAX_LABEL_ADDRESS_PAIRS = 10_000;
-    private static final Pattern NEWLINE = Pattern.compile("\\r\\n|\\r|\\n");
-    private static final Pattern FOLDING = Pattern.compile("(\\r\\n|\\r|\\n)[ \\t]");
     private static final String VCARD_BEGIN = "BEGIN:VCARD";
     private static final String VCARD_END = "END:VCARD";
     private static final String COMPONENT_BEGIN_PREFIX = "BEGIN:";
     private static final String COMPONENT_END_PREFIX = "END:";
-    private static final String LABEL_PROPERTY = "LABEL";
-    private static final String ADDRESS_PROPERTY = "ADR";
-    private static final String AGENT_PROPERTY = "AGENT";
     private static final String MAILTO_PREFIX = "mailto:";
     private static final String TEL_PREFIX = "tel:";
     private static final String MATRIX_SERVICE = "matrix";
@@ -123,9 +115,7 @@ public final class VCardContactAutocompleteDocumentFactory {
 
     private static VCard parse(String cardData) {
         Preconditions.checkArgument(StringUtils.isNotBlank(cardData), "Contact vCard must not be blank");
-        Preconditions.checkArgument(cardData.length() <= MAX_CARD_DATA_LENGTH,
-            "Contact vCard of %s characters exceeds %s", cardData.length(), MAX_CARD_DATA_LENGTH);
-        checkLabelAddressPairs(cardData);
+        VCardParseGuard.checkCanBeParsed(cardData);
         Preconditions.checkArgument(hasSingleCardEnvelope(cardData), "Expected exactly one complete vCard");
         List<VCard> cards = Ezvcard.parse(cardData)
             .register(new TelephoneUriScribe())
@@ -134,31 +124,6 @@ public final class VCardContactAutocompleteDocumentFactory {
         VCard card = cards.getFirst();
         Preconditions.checkArgument(!card.getProperties().isEmpty(), "Contact vCard must not be empty");
         return card;
-    }
-
-    private static void checkLabelAddressPairs(String cardData) {
-        long labels = 0;
-        long addresses = 0;
-        String unfolded = FOLDING.matcher(cardData).replaceAll("");
-        for (String line : NEWLINE.split(unfolded)) {
-            switch (propertyName(line)) {
-                case LABEL_PROPERTY -> labels++;
-                case ADDRESS_PROPERTY -> addresses++;
-                case AGENT_PROPERTY -> throw new IllegalArgumentException("Contact vCard with an AGENT property: not parsed");
-                default -> { }
-            }
-        }
-        Preconditions.checkArgument(labels * addresses <= MAX_LABEL_ADDRESS_PAIRS,
-            "Contact vCard has %s LABEL and %s ADR properties: too costly to parse", labels, addresses);
-    }
-
-    private static String propertyName(String line) {
-        if (line.isEmpty() || line.charAt(0) == ' ' || line.charAt(0) == '\t') {
-            return "";
-        }
-        int end = StringUtils.indexOfAny(line, ';', ':');
-        String name = end < 0 ? line : line.substring(0, end);
-        return StringUtils.substringAfterLast("." + name, ".").toUpperCase(Locale.ROOT);
     }
 
     private static boolean hasSingleCardEnvelope(String cardData) {

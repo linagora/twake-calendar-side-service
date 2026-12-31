@@ -22,8 +22,10 @@ import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.json;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
@@ -280,6 +282,34 @@ class CommonContactOutboundEventConverterTest {
             softly.assertThat(event.payload().path("addresses").size())
                 .isEqualTo(1);
         });
+    }
+
+    @Test
+    void shouldRefuseCardsTooCostlyToParse() {
+        String card = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:costly\r\nFN:Someone\r\n"
+            + "ADR;TYPE=home:;;s\r\n".repeat(25_000)
+            + "LABEL;TYPE=work:s\r\n".repeat(25_000)
+            + "END:VCARD\r\n";
+
+        assertTimeoutPreemptively(Duration.ofSeconds(5), () ->
+            assertThatThrownBy(() -> testee.convert(Action.ADD, new CommonContactOutboundEvent.Audience.Unknown(), CONTACT_PATH, card, SYNC_TOKEN, ETAG))
+                .isInstanceOf(CommonContactEventConversionException.class));
+    }
+
+    @Test
+    void shouldConvertCardsHoldingAnEmbeddedVCardWithoutIt() {
+        String card = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:agent\r\nFN:Someone\r\n"
+            + "AGENT:BEGIN:VCARD\\nVERSION:3.0\\n"
+            + "ADR;TYPE=home:;;s\\n".repeat(25_000)
+            + "LABEL;TYPE=work:s\\n".repeat(25_000)
+            + "END:VCARD\r\n"
+            + "END:VCARD\r\n";
+
+        CommonContactOutboundEvent.ContactChangedEvent event = assertTimeoutPreemptively(Duration.ofSeconds(5),
+            () -> testee.convert(Action.ADD, new CommonContactOutboundEvent.Audience.Unknown(), CONTACT_PATH, card, SYNC_TOKEN, ETAG));
+
+        assertThat(event.payload().path("name").path("full").asText(null))
+            .isEqualTo("Someone");
     }
 
     @Test

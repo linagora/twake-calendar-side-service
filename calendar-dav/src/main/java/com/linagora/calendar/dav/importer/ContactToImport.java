@@ -22,6 +22,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Optional;
 
+import com.linagora.calendar.dav.VCardParseGuard;
+
 import ezvcard.Ezvcard;
 import ezvcard.VCard;
 import ezvcard.property.Agent;
@@ -36,12 +38,16 @@ import ezvcard.property.VCardProperty;
  * values...). Such properties are dropped so that one malformed line does not reject the whole import.
  *
  * <p>So are the vCards embedded in AGENT properties, which vCard 4.0 no longer has: an embedded vCard is escaped again
- * at each level of nesting, so that writing a few dozen levels, a file of 1 KB, would take gigabytes.
+ * at each level of nesting, so that writing a few dozen levels, a file of 1 KB, would take gigabytes. They are removed
+ * from the text before the parse, which would otherwise read them recursively, and the LABEL x ADR pairs of each card,
+ * which ez-vcard matches in quadratic time, are bounded: see {@link VCardParseGuard}.
  */
 public record ContactToImport(String resourceName, VCard vcard, byte[] payload) {
 
     public static List<ContactToImport> parse(byte[] vcardPayload) {
-        return Ezvcard.parse(new String(vcardPayload, StandardCharsets.UTF_8))
+        String vcards = VCardParseGuard.withoutEmbeddedVCards(new String(vcardPayload, StandardCharsets.UTF_8));
+        VCardParseGuard.checkLabelAddressPairsPerCard(vcards);
+        return Ezvcard.parse(vcards)
             .all()
             .stream()
             .map(ContactToImport::of)
