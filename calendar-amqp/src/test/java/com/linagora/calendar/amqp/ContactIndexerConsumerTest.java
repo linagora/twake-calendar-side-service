@@ -32,6 +32,7 @@ import org.apache.james.backends.rabbitmq.QueueArguments;
 import org.apache.james.backends.rabbitmq.ReactorRabbitMQChannelPool;
 import org.apache.james.core.Domain;
 import org.apache.james.core.MailAddress;
+import org.apache.james.core.Username;
 import org.apache.james.metrics.tests.RecordingMetricFactory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -44,6 +45,7 @@ import com.linagora.calendar.storage.AddressBookURL;
 import com.linagora.calendar.storage.MemoryOpenPaaSDomainDAO;
 import com.linagora.calendar.storage.MemoryOpenPaaSUserDAO;
 import com.linagora.calendar.storage.MemoryTeamAddressBookRepository;
+import com.linagora.calendar.storage.MemoryTombstoneRepository;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteDocument;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteIdentifierLimiter;
@@ -65,6 +67,7 @@ class ContactIndexerConsumerTest {
     private ContactAutocompleteService service;
     private ReactorRabbitMQChannelPool channelPool;
     private ContactCollectionResolver resolver;
+    private final MemoryOpenPaaSUserDAO users = new MemoryOpenPaaSUserDAO();
     private MemoryTeamAddressBookRepository teams;
     private AddressBookURL addressBook;
     private AddressBookContactCollection collection;
@@ -77,7 +80,7 @@ class ContactIndexerConsumerTest {
         addressBook = new AddressBookURL(domainId, "dab");
         collection = new AddressBookContactCollection(domainId, addressBook);
         teams = new MemoryTeamAddressBookRepository();
-        resolver = spy(new ContactCollectionResolver(new MemoryOpenPaaSUserDAO(), domains, teams));
+        resolver = spy(new ContactCollectionResolver(users, domains, teams, new MemoryTombstoneRepository()));
         channelPool = mock(ReactorRabbitMQChannelPool.class);
         service = new MemoryContactAutocompleteService();
         testee = newConsumer(service);
@@ -159,6 +162,7 @@ class ContactIndexerConsumerTest {
         testee.handle(message, ContactIndexerConsumer.Queue.CREATE).block();
         assertThat(service.list(collection).collectList().block()).hasSize(1);
 
+        resolver.markDeleted(collection).block();
         teams.delete(team.id()).block();
         service.deleteAll(resolver.resolve(addressBook).block()).block();
         assertThat(service.list(collection).collectList().block()).isEmpty();
@@ -166,7 +170,24 @@ class ContactIndexerConsumerTest {
         testee.handle(message, queue).block();
 
         assertThat(service.list(collection).collectList().block()).isEmpty();
-        assertThat(teams.retrieve(team.id()).block().deleted()).isTrue();
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = ContactIndexerConsumer.Queue.class, names = {"CREATE", "UPDATE"})
+    void delayedIndexEventShouldNotRecreatePurgedUserAddressBookContacts(ContactIndexerConsumer.Queue queue) throws Exception {
+        var owner = users.add(Username.of("user@owner.example")).block();
+        addressBook = new AddressBookURL(owner.id(), "contacts");
+        collection = new AddressBookContactCollection(collection.domainId(), addressBook);
+        ContactIndexingMessage message = message(Optional.of(CURRENT_CARD), Optional.of(PREVIOUS_CARD), Optional.of(42L));
+
+        // Simulate an indexed contact being purged before a delayed event is consumed.
+        service.reindex(currentDocument()).block();
+        resolver.markDeleted(collection).block();
+        service.deleteAll(collection).block();
+
+        testee.handle(message, queue).block();
+
+        assertThat(service.list(collection).collectList().block()).isEmpty();
     }
 
     @ParameterizedTest

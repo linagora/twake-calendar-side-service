@@ -37,9 +37,11 @@ with the OpenPaaS dataformat making a transition from OpenPaaS to the side servi
 access pattern are created upon application start.
 
 [**OpenSearch**](https://opensearch.org/) is used for:
-- user and contact search as part of the `people search api`. This is implemented by leveraging the
-  [Twake Mail auto-complete](https://github.com/linagora/tmail-backend/blob/master/docs/modules/ROOT/pages/tmail-backend/features/contactAutocomplete.adoc).
-  Twake calendar thus blindly reads the entries added by Twake mail, which is currently responsible onf the indexing process.
+- contact autocomplete in both the app and Common Contacts `people search` APIs reads the legacy Twake Mail index
+  by default. `contact.search.strategy=address-book` opts into the side service's address-book index, scoped to
+  canonical books Sabre authorizes for the requester; shared and subscribed mirrors map to their source collection.
+  Memory mode follows the same strategy selection. Live contact indexing runs in both strategies, with consumer
+  reconnection and queue/dead-letter monitoring. Backfill existing contacts before switching to `address-book`.
 - event search.The side service listen calendar events pushed by Sabre on RabbitMQ in order to maintain an index on OpenSearch
   whch is queries upon event search.
 

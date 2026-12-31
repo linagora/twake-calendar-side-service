@@ -300,6 +300,20 @@ class ContactIndexingMessageTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {
+        "/addressbooks/owner/book/bad\n.vcf",
+        "/addressbooks/owner/book/bad\r\nforged.vcf",
+        "/addressbooks/owner/book/bad\u001B[31m.vcf",
+        "/addressbooks/owner/book/bad\0.vcf",
+        "/addressbooks/owner/book/bad\n.vcf/extra"
+    })
+    void shouldNotQuoteControlCharactersWhenRejectingContactPath(String path) {
+        assertThatThrownBy(() -> ContactIndexingMessage.deserialize(OBJECT_MAPPER.writeValueAsBytes(Map.of("path", path))))
+            .isInstanceOf(IllegalArgumentException.class)
+            .message().doesNotContainPattern("\\p{Cntrl}");
+    }
+
+    @ParameterizedTest
     @ValueSource(strings = {"carddata", "oldcarddata", "sourcePath", "etag"})
     void shouldRejectNonStringTextFields(String field) {
         for (String value : new String[] {"42", "true", "{}", "[]"}) {

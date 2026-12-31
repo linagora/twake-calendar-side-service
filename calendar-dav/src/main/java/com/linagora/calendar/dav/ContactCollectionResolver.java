@@ -18,20 +18,21 @@
 
 package com.linagora.calendar.dav;
 
-import java.util.function.Predicate;
-
 import jakarta.inject.Inject;
 
 import com.google.common.base.Preconditions;
 import com.linagora.calendar.storage.AddressBookURL;
+import com.linagora.calendar.storage.MemoryTombstoneRepository;
 import com.linagora.calendar.storage.OpenPaaSDomain;
 import com.linagora.calendar.storage.OpenPaaSDomainDAO;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
 import com.linagora.calendar.storage.TeamAddressBookRepository;
+import com.linagora.calendar.storage.TombstoneRepository;
+import com.linagora.calendar.storage.TombstoneRepository.Key;
+import com.linagora.calendar.storage.TombstoneRepository.Tombstone;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection.AddressBookContactCollection;
-import com.linagora.calendar.storage.model.TeamAddressBook;
 
 import reactor.core.publisher.Mono;
 
@@ -40,40 +41,50 @@ public class ContactCollectionResolver {
     private final OpenPaaSUserDAO userDAO;
     private final OpenPaaSDomainDAO domainDAO;
     private final TeamAddressBookRepository teamAddressBookRepository;
+    private final TombstoneRepository tombstones;
+
+    public ContactCollectionResolver(OpenPaaSUserDAO userDAO, OpenPaaSDomainDAO domainDAO,
+                                     TeamAddressBookRepository teamAddressBookRepository) {
+        this(userDAO, domainDAO, teamAddressBookRepository, new MemoryTombstoneRepository());
+    }
 
     @Inject
     public ContactCollectionResolver(OpenPaaSUserDAO userDAO, OpenPaaSDomainDAO domainDAO,
-                                     TeamAddressBookRepository teamAddressBookRepository) {
+                                     TeamAddressBookRepository teamAddressBookRepository,
+                                     TombstoneRepository tombstones) {
         this.userDAO = userDAO;
         this.domainDAO = domainDAO;
         this.teamAddressBookRepository = teamAddressBookRepository;
+        this.tombstones = tombstones;
     }
 
     public Mono<AddressBookContactCollection> resolve(AddressBookURL addressBookURL) {
-        return resolve(addressBookURL, team -> true);
-    }
-
-    /**
-     * Resolves a collection that can still receive indexed contacts. Tombstones are only resolvable
-     * through {@link #resolve(AddressBookURL)} for deletion cleanup.
-     */
-    public Mono<AddressBookContactCollection> resolveActive(AddressBookURL addressBookURL) {
-        return resolve(addressBookURL, team -> !team.deleted());
-    }
-
-    private Mono<AddressBookContactCollection> resolve(AddressBookURL addressBookURL, Predicate<TeamAddressBook> teamFilter) {
         return userDAO.retrieve(addressBookURL.baseId())
             .flatMap(this::userDomainId)
             .switchIfEmpty(domainDAO.retrieve(addressBookURL.baseId()).map(OpenPaaSDomain::id))
             .switchIfEmpty(teamAddressBookRepository.retrieve(addressBookURL.baseId())
-                .switchIfEmpty(Mono.error(() -> new IllegalArgumentException("Unknown address book owner: " + addressBookURL)))
-                .filter(teamFilter)
                 .map(team -> {
                     Preconditions.checkArgument(addressBookURL.equals(team.addressBookURL()),
                         "Team address book URL does not match metadata: %s", addressBookURL);
                     return team.domainId();
                 }))
+            // Team deletion saves routing before removing metadata. Read in reverse order to cover concurrent deletion.
+            .switchIfEmpty(Mono.defer(() -> tombstones.find(new Key.AddressBook(addressBookURL)).map(Tombstone::domainId)))
+            .switchIfEmpty(Mono.error(() -> new IllegalArgumentException("Unknown address book owner: " + addressBookURL)))
             .map(domainId -> new AddressBookContactCollection(domainId, addressBookURL));
+    }
+
+    public Mono<AddressBookContactCollection> resolveActive(AddressBookURL addressBookURL) {
+        return resolve(addressBookURL)
+            .filterWhen(collection -> tombstones.exists(new Key.AddressBook(addressBookURL)).map(deleted -> !deleted));
+    }
+
+    public Mono<Void> markDeleted(AddressBookContactCollection collection) {
+        return tombstones.save(Tombstone.addressBook(collection.addressBookURL(), collection.domainId()));
+    }
+
+    public Mono<Void> markActive(AddressBookURL addressBookURL) {
+        return tombstones.remove(new Key.AddressBook(addressBookURL));
     }
 
     private Mono<OpenPaaSId> userDomainId(OpenPaaSUser user) {

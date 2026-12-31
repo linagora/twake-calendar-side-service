@@ -877,6 +877,12 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the Sabre deletion event carries the address-book path and owner but no `domainId`. Hard-deleting metadata first makes the efficient routed OpenSearch deletion impossible and would require an expensive un-routed `delete_by_query` across all shards.
 - Scope: `storage-api`, `storage-mongodb` and `calendar-dav` team address-book metadata; `calendar-amqp` address-book deletion handling. The Sabre event contract is unchanged.
 
+## 2026-12-31, [Tech] Team, user and domain address books share deletion tombstones
+
+- **Decision** — This supersedes the team address book soft delete of 2026-12-29. `TombstoneRepository` stores the canonical address book URL, `domainId` and deletion time in `tombstones` with a 30-day TTL. WebAdmin saves the tombstone before removing the `team_addressbooks` record. No migration is needed because this feature has not run in production.
+- **Decided by** — Tung.
+- **Why** — The deletion handler needs `domainId` to route OpenSearch purges and retries. Contact events can arrive after a purge. The indexer skips books with a tombstone without querying Sabre for each event. Recreating a user or domain book clears its tombstone.
+- **Scope** — The sealed `Key` interface currently supports only `Key.AddressBook(AddressBookURL)`. MongoDB handles key serialization. The Sabre event contract is unchanged.
 ## 2026-12-31, [Tech] Every plain-text vCard is bounded before ez-vcard parses it
 
 - Decision: completes "A vCard embedded in an AGENT property is dropped at import" (2026-12-27). A shared guard of calendar-dav, `VCardParseGuard`, runs before each plain-text vCard parse. A single stored card read for indexing or for the domain address book clear is refused when it exceeds 1 Mi characters, has more than 10,000 LABEL x ADR pairs, or has an AGENT property; the clear task counts such a contact as failed and goes on with the others. A file of many cards (the imports, `AddressBookContact.parse`) is first stripped of its embedded vCards, in their escaped vCard 3.0 form as in their vCard 2.1 form following the AGENT line, then refused when one of its cards has more than 10,000 pairs; its length is bounded by the import limits only. The cards converted by the contact notification and collected contact consumers are bounded in length, stripped of their embedded vCards and bounded in pairs, so that a card with an AGENT is still converted without it. An AGENT given with a VALUE parameter (its URI) is kept; ez-vcard reads any other AGENT as an embedded vCard.
@@ -890,3 +896,24 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: Benoit Tellier (maintainer), on a Twake model check finding of webadmin-proxy (2026-12-31)
 - Why: webadmin-proxy lets the administrator of a domain name a user of another domain on this route. The `204` or `404` of `DELETE` told them which addresses of other tenants have an account, which `/api/users` hides. `PUT` told the same with `400` or `404`; webadmin-proxy already refuses it for another domain, so this is defence in depth.
 - Scope: calendar-webadmin `DomainAdminRoutes`, `docs/apis/webadmin.md`.
+
+## 2026-12-31, [Tech] The token parameter name of `LoggableUri` does not span a `?`
+
+- Decision: completes "The REST API logs its request URIs without the tokens they carry" (2026-12-23): the name of a redacted query parameter cannot hold a `?`, so a match starts at the last `?`, `&` or `;` before the name. The redacted output is unchanged (`?a?token=secret` still gives `?a?token=***`), and the URI length is still not limited.
+- Decided by: agent ([issue #1819](https://github.com/linagora/twake-calendar-side-service/issues/1819)), to be confirmed by chibenwa
+- Why: the parameter name could consume the `?` that starts the next attempt, so a URI made of many `?` was redacted in quadratic time, on the Netty event loop, by any anonymous request to an unknown path. The request-line limit (4 KB) bounded it, but the cost was paid even with debug logs off.
+- Scope: calendar-rest-api `LoggableUri`.
+
+## 2026-12-31, [Product] The URLs of a deployment are mandatory, without vendor defaults
+
+- Decision: `RestApiConfiguration` refuses to start when `spa.calendar.url`, `spa.contacts.url`, `self.url`, `dav.url` or `visio.url` is missing (`IllegalArgumentException` "Expecting '<key>' to be specified", as for `admin.password`), instead of falling back to `https://e-calendrier.avocat.fr`, `https://e-contacts.avocat.fr`, `https://twcalendar.linagora.com`, `https://dav.linagora.com` and `https://jitsi.linagora.com`. `visio.url` stays mandatory even for deployments that generate their links through Twake Meet: the front ends still read it as `jitsiInstanceUrl`. The internal `keycloak` defaults of `oidc.userInfo.url` and `oidc.introspect.url` are kept.
+- Decided by: chibenwa, [issue #1818](https://github.com/linagora/twake-calendar-side-service/issues/1818); `visio.url` mandatory rather than optional chosen by agent (PR for #1818), to be confirmed by chibenwa
+- Why: a deployment omitting one of these keys started without warning, then sent its users, their secret calendar tokens and their meetings to Linagora or avocat.fr hosts, and trusted these hosts as CSRF origins for the LemonLDAP cookie.
+- Scope: calendar-rest-api `RestApiConfiguration`; `app/docker-sample` configuration; `docs/configuration/configuration.md`; `upgrade-instructions.md`.
+
+## 2026-12-31, [Tech] A contact file name holding a control character is refused by the autocomplete reindex
+
+- Decision: `ContactId.fromHref` refuses a decoded file name holding a control character (`Character.isISOControl`), as the AMQP path (`ContactIndexingMessage`) already does; its refusal quotes the href, still percent-encoded. The reindex counts such a contact as failed and goes on. The refusals of `ContactIndexingMessage` quote the path or segment percent-encoded instead of decoded. Extends to contact file names the 2026-12-27 rule that client errors are logged through `LoggableError`.
+- Decided by: chibenwa, [issue #1823](https://github.com/linagora/twake-calendar-side-service/issues/1823) (remediation of the security review finding).
+- Why: a user names the card it creates over CardDAV; decoded, `%0A` or `%1B` wrote forged lines and terminal escapes into the plain text log, through the identifier limiter warning and the indexing failure messages.
+- Scope: storage-api `ContactId`; calendar-amqp `ContactIndexingMessage`.

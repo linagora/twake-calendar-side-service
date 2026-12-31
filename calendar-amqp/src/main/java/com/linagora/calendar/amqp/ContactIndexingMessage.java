@@ -74,7 +74,7 @@ public record ContactIndexingMessage(AddressBookURL addressBookURL,
         List<String> segments = Arrays.asList(relativePath.split("/", -1));
         Preconditions.checkArgument(segments.size() == 4
                 && AddressBookURL.ADDRESS_BOOKS_SEGMENT.equals(segments.getFirst()),
-            "Invalid contact path, expected /addressbooks/{baseId}/{addressBookId}/{filename}: %s", path);
+            "Invalid contact path, expected /addressbooks/{baseId}/{addressBookId}/{filename}: %s", loggable(path));
         segments.forEach(ContactIndexingMessage::validateDecodedSegment);
         return segments;
     }
@@ -83,7 +83,12 @@ public record ContactIndexingMessage(AddressBookURL addressBookURL,
         Preconditions.checkArgument(!segment.isEmpty() && !DavPathSegment.isDotSegment(segment)
                 && segment.codePoints().noneMatch(value -> Character.isISOControl(value) || value == '/' || value == '\\'
                     || value >= Character.MIN_SURROGATE && value <= Character.MAX_SURROGATE),
-            "Invalid decoded Sabre path segment: %s", segment);
+            "Invalid decoded Sabre path segment: %s", loggable(segment));
+    }
+
+    /** Percent-encodes a decoded path, so that its control characters cannot forge log lines. */
+    private static String loggable(String decodedPath) {
+        return UrlEscapers.urlFragmentEscaper().escape(decodedPath);
     }
 
     private static String uriSegment(String decoded) {
