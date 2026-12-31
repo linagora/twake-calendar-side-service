@@ -64,7 +64,11 @@ public class RedisOIDCModule extends AbstractModule {
                                                           RedisConfiguration redisConfiguration,
                                                           OIDCTokenCacheConfiguration oidcTokenCacheConfiguration,
                                                           TokenInfoResolver tokenInfoResolver) {
+        return new RedisOIDCTokenCache(tokenInfoResolver, oidcTokenCacheConfiguration,
+            redisTokenCacheCommands(redisClientFactory, redisConfiguration));
+    }
 
+    static RedisTokenCacheCommands redisTokenCacheCommands(RedisClientFactory redisClientFactory, RedisConfiguration redisConfiguration) {
         AbstractRedisClient rawClient = redisClientFactory.rawRedisClient();
 
         Function<AbstractRedisClient, RedisClient> toRedisClient = client -> {
@@ -75,7 +79,7 @@ public class RedisOIDCModule extends AbstractModule {
             return redisClient;
         };
 
-        RedisTokenCacheCommands redisReactiveCommands = switch (redisConfiguration) {
+        return switch (redisConfiguration) {
             case StandaloneRedisConfiguration ignored ->
                 RedisTokenCacheCommands.of(toRedisClient.apply(rawClient).connect(StringCodec.UTF8).reactive());
 
@@ -97,7 +101,5 @@ public class RedisOIDCModule extends AbstractModule {
             default ->
                 throw new RuntimeException("Unknown redis configuration type: " + redisConfiguration.getClass().getName());
         };
-
-        return new RedisOIDCTokenCache(tokenInfoResolver, oidcTokenCacheConfiguration, redisReactiveCommands);
     }
 }
