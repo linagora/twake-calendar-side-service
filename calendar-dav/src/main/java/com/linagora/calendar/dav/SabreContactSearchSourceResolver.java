@@ -31,6 +31,7 @@ import com.linagora.calendar.storage.OpenPaaSDomainDAO;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.contactautocomplete.ContactCollection;
+import com.linagora.calendar.storage.contactautocomplete.ContactCollection.AddressBookContactCollection;
 
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -39,15 +40,12 @@ import reactor.core.publisher.Mono;
 public class SabreContactSearchSourceResolver implements ContactSearchSourceResolver {
     private final CardDavClient cardDavClient;
     private final OpenPaaSDomainDAO domainDAO;
-    private final ContactCollectionResolver collectionResolver;
 
     @Inject
     public SabreContactSearchSourceResolver(CardDavClient cardDavClient,
-                                            OpenPaaSDomainDAO domainDAO,
-                                            ContactCollectionResolver collectionResolver) {
+                                            OpenPaaSDomainDAO domainDAO) {
         this.cardDavClient = cardDavClient;
         this.domainDAO = domainDAO;
-        this.collectionResolver = collectionResolver;
     }
 
     @Override
@@ -70,8 +68,7 @@ public class SabreContactSearchSourceResolver implements ContactSearchSourceReso
                 cardDavClient.listCanonicalAddressBookCandidates(requester.username(), requester.id()),
                 cardDavClient.listCanonicalAddressBookCandidates(requester.username(), domainId))
             .distinct()
-            .concatMap(collectionResolver::resolve)
-            .<ContactCollection>map(collection -> collection)
+            .<ContactCollection>map(url -> new AddressBookContactCollection(domainId, url))
             .collect(ImmutableSet.toImmutableSet());
     }
 }

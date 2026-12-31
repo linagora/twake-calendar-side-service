@@ -18,11 +18,12 @@
 
 package com.linagora.calendar.amqp;
 
+import jakarta.inject.Inject;
+
 import org.apache.james.events.EventBus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.google.inject.Inject;
 import com.linagora.calendar.amqp.AddressBookListNotificationConsumer.AddressBookListChangesMessage;
 import com.linagora.calendar.amqp.AddressBookListNotificationConsumer.AddressBookListExchange;
 import com.linagora.calendar.dav.CardDavClient;
@@ -55,8 +56,8 @@ public class AddressBookListNotificationHandler {
     private final ResourceDAO resourceDAO;
     private final CardDavClient cardDavClient;
     private final TeamAddressBookRepository teamAddressBookRepository;
-    private ContactCollectionResolver contactCollectionResolver;
-    private ContactAutocompleteService contactAutocompleteService;
+    private final ContactCollectionResolver contactCollectionResolver;
+    private final ContactAutocompleteService contactAutocompleteService;
 
     @Inject
     public AddressBookListNotificationHandler(EventBus eventBus, OpenPaaSUserDAO userDAO,
@@ -71,28 +72,6 @@ public class AddressBookListNotificationHandler {
         this.resourceDAO = resourceDAO;
         this.cardDavClient = cardDavClient;
         this.teamAddressBookRepository = teamAddressBookRepository;
-        this.contactCollectionResolver = contactCollectionResolver;
-        this.contactAutocompleteService = contactAutocompleteService;
-    }
-
-    public AddressBookListNotificationHandler(EventBus eventBus, OpenPaaSUserDAO userDAO,
-                                              OpenPaaSDomainDAO domainDAO, ResourceDAO resourceDAO,
-                                              CardDavClient cardDavClient) {
-        this(eventBus, userDAO, domainDAO, resourceDAO, cardDavClient, null, null, null);
-    }
-
-    public AddressBookListNotificationHandler(EventBus eventBus, OpenPaaSUserDAO userDAO,
-                                              OpenPaaSDomainDAO domainDAO, ResourceDAO resourceDAO,
-                                              CardDavClient cardDavClient,
-                                              ContactCollectionResolver contactCollectionResolver,
-                                              ContactAutocompleteService contactAutocompleteService) {
-        this(eventBus, userDAO, domainDAO, resourceDAO, cardDavClient, null,
-            contactCollectionResolver, contactAutocompleteService);
-    }
-
-    @Inject(optional = true)
-    public void setContactAutocompleteDependencies(ContactCollectionResolver contactCollectionResolver,
-                                                   ContactAutocompleteService contactAutocompleteService) {
         this.contactCollectionResolver = contactCollectionResolver;
         this.contactAutocompleteService = contactAutocompleteService;
     }
@@ -116,8 +95,7 @@ public class AddressBookListNotificationHandler {
     }
 
     private Mono<Boolean> purgeDeletedCanonicalCollection(AddressBookListExchange exchange, AddressBookURL addressBookURL) {
-        if (exchange != AddressBookListExchange.ADDRESS_BOOK_DELETED
-            || contactCollectionResolver == null || contactAutocompleteService == null) {
+        if (exchange != AddressBookListExchange.ADDRESS_BOOK_DELETED) {
             return Mono.just(CANONICAL_COLLECTION_NOT_PURGED);
         }
         return purgeDeletedTeamAddressBook(addressBookURL)
@@ -125,9 +103,6 @@ public class AddressBookListNotificationHandler {
     }
 
     private Mono<Boolean> purgeDeletedTeamAddressBook(AddressBookURL addressBookURL) {
-        if (teamAddressBookRepository == null) {
-            return Mono.empty();
-        }
         return teamAddressBookRepository.retrieve(addressBookURL.baseId())
             .filter(book -> addressBookURL.equals(book.addressBookURL()))
             .flatMap(book -> contactCollectionResolver.resolve(addressBookURL)

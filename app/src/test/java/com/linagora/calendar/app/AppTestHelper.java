@@ -24,6 +24,7 @@ import java.net.MalformedURLException;
 import java.net.URL;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 
 import jakarta.inject.Named;
@@ -37,6 +38,8 @@ import com.google.inject.AbstractModule;
 import com.google.inject.Module;
 import com.google.inject.Provides;
 import com.google.inject.name.Names;
+import com.linagora.calendar.dav.ContactCollectionResolver;
+import com.linagora.calendar.dav.ContactSearchSourceResolver;
 import com.linagora.calendar.dav.DavModuleTestHelper;
 import com.linagora.calendar.restapi.RestApiConfiguration;
 import com.linagora.calendar.restapi.auth.LemonCookieAuthenticationStrategy;
@@ -44,11 +47,21 @@ import com.linagora.calendar.restapi.auth.LemonCookieAuthenticationStrategy.Reso
 import com.linagora.calendar.restapi.auth.OidcAuthenticationStrategy;
 import com.linagora.calendar.restapi.auth.OidcFallbackCookieAuthenticationStrategy;
 import com.linagora.calendar.restapi.auth.TrustedOrigins;
+import com.linagora.calendar.storage.AddressBookURL;
 import com.linagora.calendar.storage.SimpleSessionProvider;
+import com.linagora.calendar.storage.contactautocomplete.ContactCollection;
 
 public class AppTestHelper {
 
     public static final String COOKIE_RESOLUTION_PATH = "/mysession/whoami";
+
+    // Personal-book fixture for API formatting tests without Sabre; real authorization is tested separately.
+    public static final Module PERSONAL_CONTACT_SEARCH_MODULE = binder -> {
+        var collections = binder.getProvider(ContactCollectionResolver.class);
+        binder.bind(ContactSearchSourceResolver.class).toInstance(requester -> collections.get()
+            .resolve(new AddressBookURL(requester.id(), "contacts"))
+            .map(collection -> Set.<ContactCollection>of(collection)));
+    };
 
     public static final Function<RabbitMQExtension, Module> BY_PASS_MODULE = rabbitMQExtension -> new AbstractModule() {
         @Override

@@ -55,6 +55,7 @@ import com.linagora.calendar.storage.AddressBookURL;
 import com.linagora.calendar.storage.OpenPaaSDomain;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.OpenPaaSUser;
+import com.linagora.calendar.storage.contactautocomplete.ContactCollection.AddressBookContactCollection;
 import com.linagora.calendar.storage.model.TeamAddressBook;
 import com.linagora.calendar.storage.mongodb.MongoDBOpenPaaSDomainDAO;
 import com.linagora.calendar.storage.mongodb.MongoDBTeamAddressBookRepository;
@@ -919,6 +920,19 @@ public class CardDavClientTest {
         testee.createDomainAddressBook(foreign.id()).block();
 
         assertThat(testee.listCanonicalAddressBookCandidates(user.username(), foreign.id()).collectList().block()).isEmpty();
+    }
+
+    @Test
+    void searchSourcesShouldUseRequesterDomainAndPreserveDelegatedBookOwner() {
+        OpenPaaSUser owner = sabreDavExtension.newTestUser();
+        OpenPaaSDomain domain = mongoDBOpenPaaSDomainDAO.retrieve(user.username().getDomainPart().orElseThrow()).block();
+        AddressBookURL source = new AddressBookURL(owner.id(), "collected");
+        testee.updateAddressBookShares(owner.username(), source,
+            List.of(new CardDavClient.AddressBookSharee("mailto:" + user.username().asString(), 2))).block();
+
+        assertThat(new SabreContactSearchSourceResolver(testee, mongoDBOpenPaaSDomainDAO).resolve(user).block())
+            .contains(new AddressBookContactCollection(domain.id(), new AddressBookURL(user.id(), "contacts")),
+                new AddressBookContactCollection(domain.id(), source));
     }
 
     @Test

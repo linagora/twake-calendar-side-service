@@ -33,6 +33,7 @@ import org.apache.james.server.core.filesystem.FileSystemImpl;
 import org.apache.james.utils.PropertiesProvider;
 
 import com.github.fge.lambdas.Throwing;
+import com.google.common.base.Preconditions;
 import com.linagora.calendar.saas.drive.configuration.TDriveConfiguration;
 import com.linagora.calendar.saas.meet.MeetConfiguration;
 import com.linagora.calendar.twakeactivity.TwakeActivityConfiguration;
@@ -40,7 +41,7 @@ import com.linagora.calendar.twakespace.TwakeSpaceConfiguration;
 
 public record TwakeCalendarConfiguration(ConfigurationPath configurationPath, JamesDirectoriesProvider directories,
                                          UserChoice userChoice, DbChoice dbChoice, AutoCompleteChoice autoCompleteChoice,
-                                         CalendarEventSearchChoice calendarEventSearchChoice,
+                                         boolean addressBookContactSearchEnabled, CalendarEventSearchChoice calendarEventSearchChoice,
                                          boolean redisEnabled,
                                          boolean twpSettingEnabled,
                                          boolean commonContactsEnabled,
@@ -58,6 +59,7 @@ public record TwakeCalendarConfiguration(ConfigurationPath configurationPath, Ja
         private Optional<UserChoice> userChoice;
         private Optional<DbChoice> dbChoice;
         private Optional<AutoCompleteChoice> autoCompleteChoice;
+        private Optional<Boolean> addressBookContactSearchEnabled;
         private Optional<Boolean> redisEnabled;
         private Optional<Boolean> twpSettingEnabled;
         private Optional<Boolean> commonContactsEnabled;
@@ -74,6 +76,7 @@ public record TwakeCalendarConfiguration(ConfigurationPath configurationPath, Ja
             userChoice = Optional.empty();
             dbChoice = Optional.empty();
             autoCompleteChoice = Optional.empty();
+            addressBookContactSearchEnabled = Optional.empty();
             redisEnabled = Optional.empty();
             twpSettingEnabled = Optional.empty();
             commonContactsEnabled = Optional.empty();
@@ -107,6 +110,11 @@ public record TwakeCalendarConfiguration(ConfigurationPath configurationPath, Ja
 
         public Builder autoCompleteChoice(AutoCompleteChoice choice) {
             autoCompleteChoice = Optional.of(choice);
+            return this;
+        }
+
+        public Builder addressBookContactSearch(boolean enabled) {
+            addressBookContactSearchEnabled = Optional.of(enabled);
             return this;
         }
 
@@ -205,6 +213,13 @@ public record TwakeCalendarConfiguration(ConfigurationPath configurationPath, Ja
                     return AutoCompleteChoice.MEMORY;
                 }
             }));
+            boolean addressBookContactSearchEnabled = this.addressBookContactSearchEnabled.orElseGet(Throwing.supplier(() -> {
+                var configuration = propertiesProvider.getConfiguration("configuration");
+                String strategy = configuration.getString("contact.search.strategy", "legacy").trim();
+                Preconditions.checkArgument(strategy.equals("legacy") || strategy.equals("address-book"),
+                    "Invalid contact.search.strategy: %s", strategy);
+                return strategy.equals("address-book");
+            }));
 
             boolean redisEnabledValue = redisEnabled.orElseGet(Throwing.supplier(() -> redisConfigurationFileExists(propertiesProvider)));
 
@@ -278,6 +293,7 @@ public record TwakeCalendarConfiguration(ConfigurationPath configurationPath, Ja
                 userChoice,
                 dbChoice,
                 autoCompleteChoice,
+                addressBookContactSearchEnabled,
                 calendarEventSearchChoice,
                 redisEnabledValue,
                 twpSettingEnabledValue,

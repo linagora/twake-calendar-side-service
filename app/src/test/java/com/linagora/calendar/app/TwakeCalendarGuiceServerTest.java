@@ -897,6 +897,7 @@ class TwakeCalendarGuiceServerTest  {
     @Test
     void shouldSupportPeopleSearch(TwakeCalendarGuiceServer server) {
         targetRestAPI(server);
+        server.getProbe(CalendarDataProbe.class).addDomain(DOMAIN);
 
         server.getProbe(MemoryAutoCompleteModule.Probe.class)
             .add(USERNAME.asString(), "grepme@linagora.com", "Grep", "Me");
@@ -928,6 +929,7 @@ class TwakeCalendarGuiceServerTest  {
     @Test
     void peopleSearchShouldIgnoreUnknownFields(TwakeCalendarGuiceServer server) {
         targetRestAPI(server);
+        server.getProbe(CalendarDataProbe.class).addDomain(DOMAIN);
 
         server.getProbe(MemoryAutoCompleteModule.Probe.class)
             .add(USERNAME.asString(), "grepme@linagora.com", "Grep", "Me");
