@@ -877,6 +877,12 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: the Sabre deletion event carries the address-book path and owner but no `domainId`. Hard-deleting metadata first makes the efficient routed OpenSearch deletion impossible and would require an expensive un-routed `delete_by_query` across all shards.
 - Scope: `storage-api`, `storage-mongodb` and `calendar-dav` team address-book metadata; `calendar-amqp` address-book deletion handling. The Sabre event contract is unchanged.
 
+## 2026-12-31, [Tech] Team, user and domain address books share deletion tombstones
+
+- **Decision** — This supersedes the team address book soft delete of 2026-12-29. `TombstoneRepository` stores the canonical address book URL, `domainId` and deletion time in `tombstones` with a 30-day TTL. WebAdmin saves the tombstone before removing the `team_addressbooks` record. No migration is needed because this feature has not run in production.
+- **Decided by** — Tung.
+- **Why** — The deletion handler needs `domainId` to route OpenSearch purges and retries. Contact events can arrive after a purge. The indexer skips books with a tombstone without querying Sabre for each event. Recreating a user or domain book clears its tombstone.
+- **Scope** — The sealed `Key` interface currently supports only `Key.AddressBook(AddressBookURL)`. MongoDB handles key serialization. The Sabre event contract is unchanged.
 ## 2026-12-31, [Tech] Every plain-text vCard is bounded before ez-vcard parses it
 
 - Decision: completes "A vCard embedded in an AGENT property is dropped at import" (2026-12-27). A shared guard of calendar-dav, `VCardParseGuard`, runs before each plain-text vCard parse. A single stored card read for indexing or for the domain address book clear is refused when it exceeds 1 Mi characters, has more than 10,000 LABEL x ADR pairs, or has an AGENT property; the clear task counts such a contact as failed and goes on with the others. A file of many cards (the imports, `AddressBookContact.parse`) is first stripped of its embedded vCards, in their escaped vCard 3.0 form as in their vCard 2.1 form following the AGENT line, then refused when one of its cards has more than 10,000 pairs; its length is bounded by the import limits only. The cards converted by the contact notification and collected contact consumers are bounded in length, stripped of their embedded vCards and bounded in pairs, so that a card with an AGENT is still converted without it. An AGENT given with a VALUE parameter (its URI) is kept; ez-vcard reads any other AGENT as an embedded vCard.

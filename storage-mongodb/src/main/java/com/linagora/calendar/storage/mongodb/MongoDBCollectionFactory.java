@@ -43,6 +43,7 @@ public class MongoDBCollectionFactory {
     public static final String DOMAIN_SETTINGS = MongoDBDomainSettingsDAO.COLLECTION;
     public static final String TEAM_CALENDAR = MongoDBTeamCalendarRepository.COLLECTION;
     public static final String TEAM_ADDRESS_BOOK = MongoDBTeamAddressBookRepository.COLLECTION;
+    public static final String TOMBSTONES = MongoDBTombstoneRepository.COLLECTION;
     public static final String BOOKING_SLOT_CLAIMS = MongoDBBookingSlotClaimDAO.COLLECTION;
     public static final String EVENT_TOKENS = MongoDBEventTokenDAO.COLLECTION;
     static final String SEARCH_INDEX_PREFIX = "search_";
@@ -59,6 +60,7 @@ public class MongoDBCollectionFactory {
         createDomainSettingsCollection(database);
         createTeamCalendarCollection(database);
         createTeamAddressBookCollection(database);
+        createTombstonesCollection(database);
         createEventTokensCollection(database);
     }
 
@@ -184,6 +186,13 @@ public class MongoDBCollectionFactory {
             Mono.from(database.createCollection(TEAM_ADDRESS_BOOK)).block();
         }
         MongoDBTeamAddressBookRepository.declareIndex(database.getCollection(TEAM_ADDRESS_BOOK)).block();
+    }
+
+    private static void createTombstonesCollection(MongoDatabase database) {
+        if (!collectionExists(database, TOMBSTONES)) {
+            Mono.from(database.createCollection(TOMBSTONES)).block();
+        }
+        MongoDBTombstoneRepository.declareIndex(database.getCollection(TOMBSTONES)).block();
     }
 
     private static void createEventTokensCollection(MongoDatabase database) {

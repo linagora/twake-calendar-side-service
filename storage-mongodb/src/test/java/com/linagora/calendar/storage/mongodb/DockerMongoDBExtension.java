@@ -48,6 +48,7 @@ public class DockerMongoDBExtension implements BeforeAllCallback, AfterAllCallba
         MongoDBResourceDAO.COLLECTION,
         MongoDBTeamCalendarRepository.COLLECTION,
         MongoDBTeamAddressBookRepository.COLLECTION,
+        MongoDBTombstoneRepository.COLLECTION,
         MongoDBDomainSettingsDAO.COLLECTION,
         MongoDBUnsentMailRepository.COLLECTION);
 
