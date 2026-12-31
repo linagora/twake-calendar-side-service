@@ -58,6 +58,7 @@ import com.linagora.calendar.app.TwakeCalendarExtension;
 import com.linagora.calendar.app.TwakeCalendarGuiceServer;
 import com.linagora.calendar.app.modules.CalendarDataProbe;
 import com.linagora.calendar.restapi.RestApiConfiguration;
+import com.linagora.calendar.restapi.RestApiConfigurationFixture;
 import com.linagora.calendar.restapi.RestApiServerProbe;
 import com.linagora.calendar.saas.drive.configuration.TDriveConfiguration;
 import com.linagora.calendar.saas.drive.configuration.TDriveConfiguration.InstanceResolver;
@@ -135,7 +136,7 @@ class AttachmentUploadRouteTest {
     }
 
     private static RestApiConfiguration basicAuthConfiguration() {
-        return RestApiConfiguration.builder()
+        return RestApiConfigurationFixture.builderWithRequiredUrls()
             .enableBasicAuth(Optional.of(true))
             .adminPassword(Optional.of(PASSWORD))
             .build();

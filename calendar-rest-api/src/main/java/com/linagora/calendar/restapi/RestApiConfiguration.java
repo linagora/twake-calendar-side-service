@@ -211,11 +211,11 @@ public class RestApiConfiguration {
                 ArrayNode arrayNode = defaultBusinessHours();
 
                 return new RestApiConfiguration(port,
-                    calendarSpaUrl.orElse(URI.create("https://e-calendrier.avocat.fr").toURL()),
-                    contactSpaUrl.orElse(URI.create("https://e-contacts.avocat.fr").toURL()),
-                    selfURL.orElse(URI.create("https://twcalendar.linagora.com").toURL()),
-                    davdURL.orElse(URI.create("https://dav.linagora.com").toURL()),
-                    visioURL.orElse(URI.create("https://jitsi.linagora.com").toURL()),
+                    required(calendarSpaUrl, "spa.calendar.url"),
+                    required(contactSpaUrl, "spa.contacts.url"),
+                    required(selfURL, "self.url"),
+                    required(davdURL, "dav.url"),
+                    required(visioURL, "visio.url"),
                     jwtPrivatePath.orElse("classpath://jwt_privatekey"),
                     jwtPublicPath.orElse(ImmutableList.of("classpath://jwt_publickey")),
                     jwtValidity.orElse(Duration.ofHours(12)),
@@ -232,10 +232,14 @@ public class RestApiConfiguration {
                     defaultBusinessHours.orElse(arrayNode),
                     enableBasicAuth.orElse(false),
                     adminUsername.orElse("admin@open-paas.org"),
-                    adminPassword.orElseThrow(() -> new IllegalArgumentException("Expecting 'admin.password' to be specified")));
+                    required(adminPassword, "admin.password"));
             } catch (MalformedURLException e) {
                 throw new RuntimeException(e);
             }
+        }
+
+        private static <T> T required(Optional<T> value, String property) {
+            return value.orElseThrow(() -> new IllegalArgumentException("Expecting '" + property + "' to be specified"));
         }
 
         private static ArrayNode defaultBusinessHours() {

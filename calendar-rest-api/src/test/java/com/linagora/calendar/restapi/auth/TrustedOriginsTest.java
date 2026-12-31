@@ -29,6 +29,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.linagora.calendar.restapi.RestApiConfiguration;
+import com.linagora.calendar.restapi.RestApiConfigurationFixture;
 
 class TrustedOriginsTest {
 
@@ -88,7 +89,7 @@ class TrustedOriginsTest {
 
     @Test
     void extraTrustedOriginsShouldBeReadFromConfiguration() {
-        BaseConfiguration configuration = new BaseConfiguration();
+        BaseConfiguration configuration = RestApiConfigurationFixture.configurationWithRequiredUrls();
         configuration.addProperty("admin.password", "secret");
         configuration.addProperty("spa.excal.url", "https://excal.example");
         configuration.addProperty(TrustedOrigins.EXTRA_TRUSTED_ORIGINS_PROPERTY, "https://c.example, https://d.example:8443");

@@ -80,7 +80,7 @@ class CalendarRestApiServerLogTest {
                 .endpoint(new Endpoint(HttpMethod.GET, "/fail"))
                 .action((request, response) -> Mono.error(error))
                 .corsHeaders())),
-            RestApiConfiguration.builder().port(Optional.empty()).adminUsername(Optional.of("admin")).adminPassword(Optional.of("secret")).build(), mock(DavProxy.class));
+            RestApiConfigurationFixture.builderWithRequiredUrls().port(Optional.empty()).adminUsername(Optional.of("admin")).adminPassword(Optional.of("secret")).build(), mock(DavProxy.class));
         server.start();
 
         HttpClient.create().get().uri("http://127.0.0.1:" + server.getPort().getValue() + "/fail").response().block();
