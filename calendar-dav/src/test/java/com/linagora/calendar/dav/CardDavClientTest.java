@@ -55,7 +55,9 @@ import com.linagora.calendar.storage.AddressBookURL;
 import com.linagora.calendar.storage.OpenPaaSDomain;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.OpenPaaSUser;
+import com.linagora.calendar.storage.model.TeamAddressBook;
 import com.linagora.calendar.storage.mongodb.MongoDBOpenPaaSDomainDAO;
+import com.linagora.calendar.storage.mongodb.MongoDBTeamAddressBookRepository;
 import com.mongodb.reactivestreams.client.MongoClient;
 import com.mongodb.reactivestreams.client.MongoClients;
 import com.mongodb.reactivestreams.client.MongoDatabase;
@@ -851,6 +853,112 @@ public class CardDavClientTest {
             .hasSize(3)
             .contains(new AddressBookURL(delegate.id(), "collected"),
                 new AddressBookURL(delegate.id(), "contacts"));
+    }
+
+    @Test
+    void canonicalCandidatesShouldExcludeUnreadableBooksOfAnotherHome() {
+        OpenPaaSUser reader = sabreDavExtension.newTestUser();
+        AddressBookURL published = new AddressBookURL(user.id(), "collected");
+        testee.updateAddressBookPublicRight(user.username(), published, true).block();
+
+        assertThat(testee.listCanonicalAddressBookCandidates(reader.username(), user.id()).collectList().block())
+            .containsExactly(published);
+    }
+
+    @Test
+    void canonicalCandidatesShouldReflectDelegationAndRevocationInUserHome() {
+        OpenPaaSUser delegate = sabreDavExtension.newTestUser();
+        AddressBookURL source = new AddressBookURL(user.id(), "collected");
+        testee.updateAddressBookShares(user.username(), source,
+            List.of(new CardDavClient.AddressBookSharee("mailto:" + delegate.username().asString(), 2))).block();
+
+        assertThat(testee.listCanonicalAddressBookCandidates(delegate.username(), delegate.id()).collectList().block())
+            .contains(source);
+        testee.updateAddressBookShares(user.username(), source,
+            List.of(new CardDavClient.AddressBookSharee("mailto:" + delegate.username().asString(), 4))).block();
+
+        assertThat(testee.listCanonicalAddressBookCandidates(delegate.username(), delegate.id()).collectList().block())
+            .doesNotContain(source);
+    }
+
+    @Test
+    void canonicalCandidatesShouldExcludeSubscriptionsAfterUnpublishingTheirSource() {
+        OpenPaaSUser subscriber = sabreDavExtension.newTestUser();
+        AddressBookURL source = new AddressBookURL(user.id(), "collected");
+        testee.updateAddressBookPublicRight(user.username(), source, true).block();
+        davTestHelper.createAddressBookSubscription(subscriber, "subscribed", "Subscribed book", source).block();
+
+        assertThat(testee.listCanonicalAddressBookCandidates(subscriber.username(), subscriber.id()).collectList().block())
+            .contains(source);
+        testee.updateAddressBookPublicRight(user.username(), source, false).block();
+
+        assertThat(testee.listCanonicalAddressBookCandidates(subscriber.username(), subscriber.id()).collectList().block())
+            .doesNotContain(source);
+    }
+
+    @Test
+    void canonicalCandidatesShouldFilterDomainBooksByCurrentMemberReadAccess() {
+        OpenPaaSDomain domain = mongoDBOpenPaaSDomainDAO.retrieve(Domain.of(DOMAIN)).block();
+        testee.createDomainMembersAddressBook(domain.id()).block();
+        testee.createDomainAddressBook(domain.id()).block();
+        AddressBookURL members = new AddressBookURL(domain.id(), "domain-members");
+        AddressBookURL dab = new AddressBookURL(domain.id(), "dab");
+
+        assertThat(testee.listCanonicalAddressBookCandidates(user.username(), domain.id()).collectList().block())
+            .contains(members, dab);
+        testee.updateDomainMembersAcl(domain.id(), false).block();
+
+        assertThat(testee.listCanonicalAddressBookCandidates(user.username(), domain.id()).collectList().block())
+            .contains(dab)
+            .doesNotContain(members);
+    }
+
+    @Test
+    void canonicalCandidatesShouldExcludeForeignDomainBooks() {
+        OpenPaaSDomain foreign = createNewDomainMemberAddressBook();
+        testee.createDomainAddressBook(foreign.id()).block();
+
+        assertThat(testee.listCanonicalAddressBookCandidates(user.username(), foreign.id()).collectList().block()).isEmpty();
+    }
+
+    @Test
+    void canonicalCandidatesShouldIncludeDelegatedTeamAndExcludeItAfterRevocation() {
+        TeamAddressBook team = createTeamAddressBook();
+        testee.updateAddressBookShares(team.domainId(), team.addressBookURL(), new CardDavClient.AddressBookSharingUpdate(
+            new CardDavClient.AddressBookSharingUpdate.ShareResource(
+                List.of(new CardDavClient.AddressBookSharee("mailto:" + user.username().asString(), 2))))).block();
+
+        assertThat(testee.listCanonicalAddressBookCandidates(user.username(), user.id()).collectList().block())
+            .contains(team.addressBookURL());
+        testee.updateAddressBookShares(team.domainId(), team.addressBookURL(), new CardDavClient.AddressBookSharingUpdate(
+            new CardDavClient.AddressBookSharingUpdate.ShareResource(
+                List.of(new CardDavClient.AddressBookSharee("mailto:" + user.username().asString(), 4))))).block();
+
+        assertThat(testee.listCanonicalAddressBookCandidates(user.username(), user.id()).collectList().block())
+            .doesNotContain(team.addressBookURL());
+    }
+
+    @Test
+    void canonicalCandidatesShouldIncludePublicTeamOnlyAfterSubscribingAndExcludeItAfterUnpublishing() {
+        TeamAddressBook team = createTeamAddressBook();
+        testee.updateAddressBookPublicRight(team.domainId(), team.addressBookURL(), true).block();
+
+        assertThat(testee.listCanonicalAddressBookCandidates(user.username(), user.id()).collectList().block())
+            .doesNotContain(team.addressBookURL());
+        davTestHelper.createAddressBookSubscription(user, "team-sub", "Subscribed team", team.addressBookURL()).block();
+
+        assertThat(testee.listCanonicalAddressBookCandidates(user.username(), user.id()).collectList().block())
+            .contains(team.addressBookURL());
+        testee.updateAddressBookPublicRight(team.domainId(), team.addressBookURL(), false).block();
+
+        assertThat(testee.listCanonicalAddressBookCandidates(user.username(), user.id()).collectList().block())
+            .doesNotContain(team.addressBookURL());
+    }
+
+    private TeamAddressBook createTeamAddressBook() {
+        MongoDBTeamAddressBookRepository repository = new MongoDBTeamAddressBookRepository(sabreDavExtension.dockerSabreDavSetup().getMongoDB());
+        return new TeamAddressBookService(mongoDBOpenPaaSDomainDAO, repository, testee)
+            .create(Domain.of(DOMAIN), "Team " + UUID.randomUUID(), Optional.empty()).block();
     }
 
     @Test
