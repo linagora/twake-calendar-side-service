@@ -52,6 +52,16 @@ class ContactIdTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = {"/addressbooks/a/contacts/x%0Ay.vcf", "/addressbooks/a/contacts/x%0D%0Ay.vcf",
+        "/addressbooks/a/contacts/x%1B%5B31my.vcf", "/addressbooks/a/contacts/x%00y.vcf", "/addressbooks/a/contacts/x%C2%85y.vcf"})
+    void fromHrefShouldRejectFilenameWithControlCharacterWithoutQuotingIt(String href) {
+        assertThatThrownBy(() -> ContactId.fromHref(URI.create(href)))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessage("Invalid contact href: %s", href)
+            .message().doesNotContainPattern("\\p{Cntrl}");
+    }
+
+    @ParameterizedTest
     @NullAndEmptySource
     @ValueSource(strings = {" ", "\t"})
     void shouldRejectBlankIdentifier(String value) {
