@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 
 ### Fixes
 
+ - ISSUE-1818 Configuration: `spa.calendar.url`, `spa.contacts.url`, `self.url`, `dav.url` and `visio.url` are mandatory, startup fails without them instead of falling back to Linagora or avocat.fr hosts. **Breaking**: see `upgrade-instructions.md`
  - ISSUE-1734 GDPR: the user data deletion task also deletes the user's settings, the secret links of their ICS feeds and their unsent mails (`UserConfigurationDeletionTaskStep`, `SecretLinkDeletionTaskStep`, `UnsentMailDeletionTaskStep`)
  - ISSUE-1711 OIDC: a user whose domain is not provisioned in Calendar gets `403` with error type `DomainNotProvisioned` instead of a generic `500`
  - ISSUE-1713 OIDC: `POST /ws/ticket` and `DELETE /ws/ticket/{ticket}` also answer `403` `DomainNotProvisioned` for a user whose domain is not provisioned in Calendar, instead of a generic `500`

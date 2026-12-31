@@ -35,6 +35,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import com.linagora.calendar.restapi.RestApiConfiguration;
+import com.linagora.calendar.restapi.RestApiConfigurationFixture;
 import com.linagora.calendar.restapi.routes.ImportProcessor.ImportResult;
 import com.linagora.calendar.restapi.routes.ImportProcessor.ImportResult.FailedItem;
 import com.linagora.calendar.restapi.routes.ImportProcessor.ImportType;
@@ -69,7 +70,7 @@ class ImportMailReportRenderTest {
     void setUp() throws Exception {
         generator = new ModelCapturingMessageGenerator();
 
-        RestApiConfiguration configuration = RestApiConfiguration.builder()
+        RestApiConfiguration configuration = RestApiConfigurationFixture.builderWithRequiredUrls()
             .calendarSpaUrl(Optional.of(URI.create("https://calendar.example.com").toURL()))
             .contactSpaUrl(Optional.of(URI.create("https://contacts.example.com").toURL()))
             .adminPassword(Optional.of("admin"))

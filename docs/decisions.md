@@ -889,3 +889,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, [issue #1820](https://github.com/linagora/twake-calendar-side-service/issues/1820)
 - Why: ez-vcard compares each LABEL with every ADR of a card and parses an embedded vCard recursively: a few hundred KB imported by any user kept a worker thread and a CPU core busy, with no timeout. The pairs are counted per card so that the export of a normal address book stays importable.
 - Scope: calendar-dav `VCardParseGuard`, `ContactToImport`, `AddressBookContact.parse`; calendar-amqp `VCardContactAutocompleteDocumentFactory`; calendar-webadmin `DomainAddressBookClearService`; twake/extension `CommonContactEventConverter`, `CollectedContact`. `AddressBookContact.parseJCard` (jCard) is unchanged.
+
+## 2026-12-31, [Product] The URLs of a deployment are mandatory, without vendor defaults
+
+- Decision: `RestApiConfiguration` refuses to start when `spa.calendar.url`, `spa.contacts.url`, `self.url`, `dav.url` or `visio.url` is missing (`IllegalArgumentException` "Expecting '<key>' to be specified", as for `admin.password`), instead of falling back to `https://e-calendrier.avocat.fr`, `https://e-contacts.avocat.fr`, `https://twcalendar.linagora.com`, `https://dav.linagora.com` and `https://jitsi.linagora.com`. `visio.url` stays mandatory even for deployments that generate their links through Twake Meet: the front ends still read it as `jitsiInstanceUrl`. The internal `keycloak` defaults of `oidc.userInfo.url` and `oidc.introspect.url` are kept.
+- Decided by: chibenwa, [issue #1818](https://github.com/linagora/twake-calendar-side-service/issues/1818); `visio.url` mandatory rather than optional chosen by agent (PR for #1818), to be confirmed by chibenwa
+- Why: a deployment omitting one of these keys started without warning, then sent its users, their secret calendar tokens and their meetings to Linagora or avocat.fr hosts, and trusted these hosts as CSRF origins for the LemonLDAP cookie.
+- Scope: calendar-rest-api `RestApiConfiguration`; `app/docker-sample` configuration; `docs/configuration/configuration.md`; `upgrade-instructions.md`.
