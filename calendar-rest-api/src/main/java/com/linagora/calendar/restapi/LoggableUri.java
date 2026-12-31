@@ -29,7 +29,7 @@ import reactor.netty.http.server.HttpServerRequest;
  */
 public class LoggableUri {
     private static final String REDACTED = "$1***";
-    private static final Pattern TOKEN_QUERY_PARAMETER = Pattern.compile("([?&;](?:[^=&;]*token|jwt|ticket)=)[^&;]*", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TOKEN_QUERY_PARAMETER = Pattern.compile("([?&;](?:[^?=&;]*token|jwt|ticket)=)[^&;]*", Pattern.CASE_INSENSITIVE);
     private static final Pattern EVENT_TOKEN_PATH = Pattern.compile("(/api/eventTokens/)[^/?]+");
     private static final Pattern BOOKING_LINK_PUBLIC_ID_PATH = Pattern.compile("(/api/booking-links/)[^/?]+");
     private static final List<Pattern> SECRETS = List.of(TOKEN_QUERY_PARAMETER, EVENT_TOKEN_PATH, BOOKING_LINK_PUBLIC_ID_PATH);
