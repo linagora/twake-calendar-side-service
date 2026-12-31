@@ -903,3 +903,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, [issue #1818](https://github.com/linagora/twake-calendar-side-service/issues/1818); `visio.url` mandatory rather than optional chosen by agent (PR for #1818), to be confirmed by chibenwa
 - Why: a deployment omitting one of these keys started without warning, then sent its users, their secret calendar tokens and their meetings to Linagora or avocat.fr hosts, and trusted these hosts as CSRF origins for the LemonLDAP cookie.
 - Scope: calendar-rest-api `RestApiConfiguration`; `app/docker-sample` configuration; `docs/configuration/configuration.md`; `upgrade-instructions.md`.
+
+## 2026-12-31, [Tech] A contact file name holding a control character is refused by the autocomplete reindex
+
+- Decision: `ContactId.fromHref` refuses a decoded file name holding a control character (`Character.isISOControl`), as the AMQP path (`ContactIndexingMessage`) already does; its refusal quotes the href, still percent-encoded. The reindex counts such a contact as failed and goes on. The refusals of `ContactIndexingMessage` quote the path or segment percent-encoded instead of decoded. Extends to contact file names the 2026-12-27 rule that client errors are logged through `LoggableError`.
+- Decided by: chibenwa, [issue #1823](https://github.com/linagora/twake-calendar-side-service/issues/1823) (remediation of the security review finding).
+- Why: a user names the card it creates over CardDAV; decoded, `%0A` or `%1B` wrote forged lines and terminal escapes into the plain text log, through the identifier limiter warning and the indexing failure messages.
+- Scope: storage-api `ContactId`; calendar-amqp `ContactIndexingMessage`.
