@@ -30,8 +30,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import com.linagora.calendar.storage.AddressBookURL;
+import com.linagora.calendar.storage.OpenPaaSDomain;
+import com.linagora.calendar.storage.OpenPaaSDomainDAO;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteService;
+import com.linagora.calendar.storage.contactautocomplete.ContactCollection.AddressBookContactCollection;
 
 import reactor.core.publisher.Mono;
 
@@ -42,12 +45,14 @@ public class ContactAutocompleteDeletionTaskStep implements DeleteUserDataTaskSt
     private final OpenPaaSUserDAO userDAO;
     private final ContactCollectionResolver collectionResolver;
     private final ContactAutocompleteService autocomplete;
+    private final OpenPaaSDomainDAO domainDAO;
 
     @Inject
-    public ContactAutocompleteDeletionTaskStep(CardDavClient cardDavClient, OpenPaaSUserDAO userDAO,
+    public ContactAutocompleteDeletionTaskStep(CardDavClient cardDavClient, OpenPaaSUserDAO userDAO, OpenPaaSDomainDAO domainDAO,
                                                 ContactCollectionResolver collectionResolver, ContactAutocompleteService autocomplete) {
         this.cardDavClient = cardDavClient;
         this.userDAO = userDAO;
+        this.domainDAO = domainDAO;
         this.collectionResolver = collectionResolver;
         this.autocomplete = autocomplete;
     }
@@ -64,10 +69,32 @@ public class ContactAutocompleteDeletionTaskStep implements DeleteUserDataTaskSt
 
     @Override
     public Mono<Void> deleteUserData(Username username) {
+        return Mono.whenDelayError(purgeUserAddressBooks(username), purgeDomainMemberCards(username));
+    }
+
+    private Mono<Void> purgeUserAddressBooks(Username username) {
         return userDAO.retrieve(username)
             .flatMapMany(user -> cardDavClient.listUserAddressBookIds(username, user.id())
                 .flatMapDelayError(book -> purgeCollection(new AddressBookURL(user.id(), book.value())), DEFAULT_CONCURRENCY, 1))
             .then();
+    }
+
+    // DavDomainMemberDeletionTaskStep removes the member cards through DAV only: their indexed copy is removed here.
+    private Mono<Void> purgeDomainMemberCards(Username username) {
+        return Mono.justOrEmpty(username.getDomainPart())
+            .flatMap(domainDAO::retrieve)
+            .map(this::domainMembers)
+            .flatMapMany(domainMembers -> Mono.fromCallable(username::asMailAddress)
+                .flatMapMany(mail -> autocomplete.findByEmail(domainMembers, mail))
+                .flatMap(autocomplete::delete, DEFAULT_CONCURRENCY))
+            .doOnError(error -> LOGGER.warn("Failed to purge the domain member contacts of {} from contact autocomplete",
+                username.asString(), error))
+            .then();
+    }
+
+    private AddressBookContactCollection domainMembers(OpenPaaSDomain domain) {
+        return new AddressBookContactCollection(domain.id(),
+            new AddressBookURL(domain.id(), CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID));
     }
 
     private Mono<Void> purgeCollection(AddressBookURL addressBookURL) {

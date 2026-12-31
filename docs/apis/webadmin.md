@@ -2564,7 +2564,7 @@ The deletion task executes the following steps in priority order. Autocomplete c
 
 | Step Name | Priority | Description |
 |-----------|----------|-------------|
-| `ContactAutocompleteDeletionTaskStep` | 1 | Purges the user's address-book autocomplete collections before DAV books or ownership metadata are deleted |
+| `ContactAutocompleteDeletionTaskStep` | 1 | Purges the user's address-book autocomplete collections before DAV books or ownership metadata are deleted, and the user's card from the indexed `domain-members` collection |
 | `DavCalendarDeletionTaskStep` | 1 | Deletes user's calendars and calendar events |
 | `DavContactDeletionTaskStep` | 2 | Deletes user's contacts and address books |
 | `DavDomainMemberDeletionTaskStep` | 3 | Deletes user's cards from the domain member address book of their domain |

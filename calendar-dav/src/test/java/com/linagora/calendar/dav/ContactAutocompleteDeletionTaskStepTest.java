@@ -21,6 +21,7 @@
 package com.linagora.calendar.dav;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.mock;
@@ -77,7 +78,46 @@ class ContactAutocompleteDeletionTaskStepTest {
         cardDavClient = mock(CardDavClient.class);
         ContactCollectionResolver collectionResolver = new ContactCollectionResolver(userDAO, domainDAO, new MemoryTeamAddressBookRepository());
         autocomplete = spy(new MemoryContactAutocompleteService());
-        testee = new ContactAutocompleteDeletionTaskStep(cardDavClient, userDAO, collectionResolver, autocomplete);
+        testee = new ContactAutocompleteDeletionTaskStep(cardDavClient, userDAO, domainDAO, collectionResolver, autocomplete);
+    }
+
+    @Test
+    void deleteUserDataShouldRemoveTheCardOfTheUserFromTheDomainMembers() throws Exception {
+        when(cardDavClient.listUserAddressBookIds(bob.username(), bob.id())).thenReturn(Flux.empty());
+        indexDomainMember("bob.vcf", bob.username());
+        ContactAutocompleteDocument aliceCard = indexDomainMember("alice.vcf", Username.of("alice@linagora.com"));
+
+        testee.deleteUserData(bob.username()).block();
+
+        assertThat(autocomplete.list(domainMembers()).collectList().block())
+            .containsExactly(aliceCard);
+    }
+
+    @Test
+    void deleteUserDataShouldRemoveTheDomainMemberCardOfAnUnregisteredUser() throws Exception {
+        Username unregistered = Username.of("missing@linagora.com");
+        indexDomainMember("missing.vcf", unregistered);
+
+        testee.deleteUserData(unregistered).block();
+
+        assertThat(autocomplete.list(domainMembers()).collectList().block()).isEmpty();
+    }
+
+    @Test
+    void deleteUserDataShouldSucceedWhenTheDomainIsUnknown() {
+        assertThatCode(() -> testee.deleteUserData(Username.of("bob@unknown.tld")).block())
+            .doesNotThrowAnyException();
+    }
+
+    @Test
+    void deleteUserDataShouldPurgeTheDomainMembersWhenAnAddressBookPurgeFails() throws Exception {
+        indexDomainMember("bob.vcf", bob.username());
+        when(cardDavClient.listUserAddressBookIds(bob.username(), bob.id()))
+            .thenReturn(Flux.error(new DavResponseException(503, "listing address books", "")));
+
+        assertThatThrownBy(() -> testee.deleteUserData(bob.username()).block())
+            .isInstanceOf(DavResponseException.class);
+        assertThat(autocomplete.list(domainMembers()).collectList().block()).isEmpty();
     }
 
     @Test
@@ -184,6 +224,19 @@ class ContactAutocompleteDeletionTaskStepTest {
 
     private AddressBookContactCollection collection(OpenPaaSUser owner, String book) {
         return new AddressBookContactCollection(domain.id(), new AddressBookURL(owner.id(), book));
+    }
+
+    private AddressBookContactCollection domainMembers() {
+        return new AddressBookContactCollection(domain.id(),
+            new AddressBookURL(domain.id(), CardDavClient.DOMAIN_MEMBERS_ADDRESS_BOOK_ID));
+    }
+
+    private ContactAutocompleteDocument indexDomainMember(String contactId, Username member) throws Exception {
+        ContactAutocompleteDocument card = new ContactAutocompleteDocument(domainMembers(),
+            new ContactId(contactId), Optional.of(contactId),
+            Set.of(member.asMailAddress()), Set.of(), Set.of());
+        autocomplete.reindex(card).block();
+        return card;
     }
 
     private ContactAutocompleteDocument indexContact(OpenPaaSUser owner, String book) throws Exception {

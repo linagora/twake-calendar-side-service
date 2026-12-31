@@ -890,6 +890,13 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: ez-vcard compares each LABEL with every ADR of a card and parses an embedded vCard recursively: a few hundred KB imported by any user kept a worker thread and a CPU core busy, with no timeout. The pairs are counted per card so that the export of a normal address book stays importable.
 - Scope: calendar-dav `VCardParseGuard`, `ContactToImport`, `AddressBookContact.parse`; calendar-amqp `VCardContactAutocompleteDocumentFactory`; calendar-webadmin `DomainAddressBookClearService`; twake/extension `CommonContactEventConverter`, `CollectedContact`. `AddressBookContact.parseJCard` (jCard) is unchanged.
 
+## 2026-12-31, [Tech] Erasing a user purges the contact autocomplete index before the DAV steps
+
+- Decision: the user data deletion runs `ContactAutocompleteDeletionTaskStep` at priority `DavContactDeletionTaskStep.PRIORITY - 1` (1), before the DAV contact steps and the removal of the user record. It empties, in the contact autocomplete index, every address book `CardDavClient.listUserAddressBookIds` lists for the user, and deletes the documents of the `domain-members` collection holding the user's email, registered or not. A failure on one side does not stop the other; it is logged and fails the step. A domain that is not registered has nothing to purge.
+- Decided by: chibenwa, [issue #1822](https://github.com/linagora/twake-calendar-side-service/issues/1822); the address book purge landed first with issue #1794, the `domain-members` purge in the same step chosen by agent, to be confirmed by chibenwa.
+- Why: no step removed these contacts, the address book deletion events do not reach the default books, nor the user's own books once the user record is gone, and the reindex only lists existing users. Running before the DAV contact steps keeps both the book listing and the user record available. `DavDomainMemberDeletionTaskStep` removes the member cards through DAV only, so their indexed copy stayed until the next domain reindex.
+- Scope: `calendar-dav` `ContactAutocompleteDeletionTaskStep`, registered in `DavModule`; `docs/apis/webadmin.md`; `upgrade-instructions.md`.
+
 ## 2026-12-31, [Product] Naming a user of another domain on the domain administrators routes does not tell whether they exist
 
 - Decision: completes "A domain administrator belongs to the domain they administer" (2026-11-25). `DELETE /domains/{domainName}/admins/{username}` answers `204` for a user of another domain whether or not they exist, and still revokes their rights on the domain if they have any. `PUT` checks the domain before looking the user up, so it answers `400` for a user of another domain whether or not they exist. A missing user of the domain itself still gets `404` on both.
