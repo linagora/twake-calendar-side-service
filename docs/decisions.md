@@ -883,3 +883,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, [issue #1820](https://github.com/linagora/twake-calendar-side-service/issues/1820)
 - Why: ez-vcard compares each LABEL with every ADR of a card and parses an embedded vCard recursively: a few hundred KB imported by any user kept a worker thread and a CPU core busy, with no timeout. The pairs are counted per card so that the export of a normal address book stays importable.
 - Scope: calendar-dav `VCardParseGuard`, `ContactToImport`, `AddressBookContact.parse`; calendar-amqp `VCardContactAutocompleteDocumentFactory`; calendar-webadmin `DomainAddressBookClearService`; twake/extension `CommonContactEventConverter`, `CollectedContact`. `AddressBookContact.parseJCard` (jCard) is unchanged.
+
+## 2026-12-31, [Tech] The token parameter name of `LoggableUri` does not span a `?`
+
+- Decision: completes "The REST API logs its request URIs without the tokens they carry" (2026-12-23): the name of a redacted query parameter cannot hold a `?`, so a match starts at the last `?`, `&` or `;` before the name. The redacted output is unchanged (`?a?token=secret` still gives `?a?token=***`), and the URI length is still not limited.
+- Decided by: agent ([issue #1819](https://github.com/linagora/twake-calendar-side-service/issues/1819)), to be confirmed by chibenwa
+- Why: the parameter name could consume the `?` that starts the next attempt, so a URI made of many `?` was redacted in quadratic time, on the Netty event loop, by any anonymous request to an unknown path. The request-line limit (4 KB) bounded it, but the cost was paid even with debug logs off.
+- Scope: calendar-rest-api `LoggableUri`.
