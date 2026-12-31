@@ -883,3 +883,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, [issue #1820](https://github.com/linagora/twake-calendar-side-service/issues/1820)
 - Why: ez-vcard compares each LABEL with every ADR of a card and parses an embedded vCard recursively: a few hundred KB imported by any user kept a worker thread and a CPU core busy, with no timeout. The pairs are counted per card so that the export of a normal address book stays importable.
 - Scope: calendar-dav `VCardParseGuard`, `ContactToImport`, `AddressBookContact.parse`; calendar-amqp `VCardContactAutocompleteDocumentFactory`; calendar-webadmin `DomainAddressBookClearService`; twake/extension `CommonContactEventConverter`, `CollectedContact`. `AddressBookContact.parseJCard` (jCard) is unchanged.
+
+## 2026-12-31, [Product] Revoking a domain administrator of another domain does not tell whether they exist
+
+- Decision: completes "A domain administrator belongs to the domain they administer" (2026-11-25). `DELETE /domains/{domainName}/admins/{username}` answers `204` for a user of another domain whether or not they exist, and still revokes their rights on the domain if they have any. A missing user of the domain itself still gets `404`.
+- Decided by: Benoit Tellier (maintainer), on a Twake model check finding of webadmin-proxy (2026-12-31)
+- Why: webadmin-proxy lets the administrator of a domain name a user of another domain on this route. The `204` or `404` told them which addresses of other tenants have an account, which `/api/users` hides.
+- Scope: calendar-webadmin `DomainAdminRoutes`, `docs/apis/webadmin.md`.
