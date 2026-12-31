@@ -18,21 +18,23 @@
 
 package com.linagora.calendar.storage.redis;
 
+import java.net.URLDecoder;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import org.apache.commons.lang3.StringUtils;
 import org.apache.james.jmap.exceptions.UnauthorizedException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.google.common.base.Joiner;
 import com.google.common.base.Splitter;
 import com.google.common.collect.ImmutableMap;
-import com.google.common.collect.Lists;
 import com.google.common.hash.Hashing;
 import com.linagora.calendar.storage.OIDCTokenCache;
 import com.linagora.calendar.storage.TokenInfoResolver;
@@ -66,7 +68,9 @@ public class RedisOIDCTokenCache implements OIDCTokenCache {
     public interface TokenFields {
         String EMAIL = "email";
         String EXP = "exp";
-        String AUD = "aud";
+        // Each audience URL-encoded and prefixed by AUD_DELIMITER. Replaces the former "aud" field, joined without
+        // encoding: entries holding only "aud" are cache misses.
+        String AUD_LIST = "aud-list";
         String SID = "sid";
     }
 
@@ -130,7 +134,7 @@ public class RedisOIDCTokenCache implements OIDCTokenCache {
     public Mono<TokenInfo> getTokenInfoFromCache(String tokenRedisKey) {
         return redisCommand.hgetall(tokenRedisKey)
             .collectMap(KeyValue::getKey, KeyValue::getValue)
-            .filter(mapData -> !mapData.isEmpty())
+            .filter(mapData -> mapData.containsKey(TokenFields.AUD_LIST))
             .map(this::parseTokenInfo);
     }
 
@@ -138,10 +142,10 @@ public class RedisOIDCTokenCache implements OIDCTokenCache {
         String rawEmail = mapData.get(TokenFields.EMAIL);
         String rawSid = mapData.get(TokenFields.SID);
         String rawExp = mapData.get(TokenFields.EXP);
-        String rawAud = mapData.get(TokenFields.AUD);
+        String rawAud = mapData.get(TokenFields.AUD_LIST);
 
-        if (StringUtils.isBlank(rawEmail) || StringUtils.isBlank(rawExp) || StringUtils.isBlank(rawAud)) {
-            throw new TokenParseException("Missing required fields in token data, among " + TokenFields.EMAIL + ", " + TokenFields.EXP + " and " + TokenFields.AUD);
+        if (StringUtils.isBlank(rawEmail) || StringUtils.isBlank(rawExp) || rawAud == null) {
+            throw new TokenParseException("Missing required fields in token data, among " + TokenFields.EMAIL + ", " + TokenFields.EXP + " and " + TokenFields.AUD_LIST);
         }
         try {
             Optional<Sid> sid = Optional.ofNullable(rawSid)
@@ -149,12 +153,7 @@ public class RedisOIDCTokenCache implements OIDCTokenCache {
                 .map(Sid::new);
             Instant exp = Instant.ofEpochSecond(Long.parseLong(rawExp));
 
-            List<Aud> audList = Splitter.on(AUD_DELIMITER)
-                .omitEmptyStrings()
-                .splitToStream(rawAud)
-                .map(Aud::new)
-                .toList();
-            return new TokenInfo(rawEmail, sid, exp, audList);
+            return new TokenInfo(rawEmail, sid, exp, parseAudList(rawAud));
         } catch (Exception e) {
             throw new TokenParseException("Failed to parse token fields from cache", e);
         }
@@ -197,11 +196,32 @@ public class RedisOIDCTokenCache implements OIDCTokenCache {
         Map<String, String> mapData = ImmutableMap.of(
             TokenFields.EMAIL, tokenInfo.email(),
             TokenFields.EXP, String.valueOf(tokenInfo.exp().getEpochSecond()),
-            TokenFields.AUD, Joiner.on(AUD_DELIMITER).skipNulls().join(Lists.transform(tokenInfo.aud(), Aud::value)),
+            TokenFields.AUD_LIST, serializeAudList(tokenInfo.aud()),
             TokenFields.SID, tokenInfo.sid().map(Sid::value).orElse(StringUtils.EMPTY));
 
         return redisCommand.hset(tokenRedisKey, mapData)
             .then(redisCommand.expire(tokenRedisKey, tokenCacheConfiguration.expiration()));
+    }
+
+    private static String serializeAudList(List<Aud> audiences) {
+        return audiences.stream()
+            .map(Aud::value)
+            .filter(Objects::nonNull)
+            .map(value -> AUD_DELIMITER + URLEncoder.encode(value, StandardCharsets.UTF_8))
+            .collect(Collectors.joining());
+    }
+
+    private static List<Aud> parseAudList(String rawAud) {
+        if (rawAud.isEmpty()) {
+            return List.of();
+        }
+        if (!rawAud.startsWith(AUD_DELIMITER)) {
+            throw new IllegalArgumentException("Invalid audience list");
+        }
+        return Splitter.on(AUD_DELIMITER)
+            .splitToStream(rawAud.substring(AUD_DELIMITER.length()))
+            .map(value -> new Aud(URLDecoder.decode(value, StandardCharsets.UTF_8)))
+            .toList();
     }
 
     private Mono<String> cacheSidInfo(Sid sid, String tokenRedisKey) {

@@ -910,3 +910,10 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, [issue #1823](https://github.com/linagora/twake-calendar-side-service/issues/1823) (remediation of the security review finding).
 - Why: a user names the card it creates over CardDAV; decoded, `%0A` or `%1B` wrote forged lines and terminal escapes into the plain text log, through the identifier limiter warning and the indexing failure messages.
 - Scope: storage-api `ContactId`; calendar-amqp `ContactIndexingMessage`.
+
+## 2026-12-31, [Tech] The Redis OIDC token cache stores each audience URL-encoded in a new `aud-list` field
+
+- Decision: `RedisOIDCTokenCache` writes the audiences of a token to the `aud-list` hash field, each one URL-encoded (UTF-8) and prefixed by `;`, so that an audience containing `;`, an empty audience and an empty list read back as written. The former `aud` field, joined with `;` without encoding, is no longer written nor read: an entry without `aud-list`, written by a previous version, is a cache miss and the token is validated again with the identity provider, with no migration. An empty `aud-list` is a valid empty list, refused by the audience check.
+- Decided by: chibenwa, [issue #1821](https://github.com/linagora/twake-calendar-side-service/issues/1821)
+- Why: a token whose only audience is `other;tcalendar` was refused on its first validation but read back from the cache as `other` and `tcalendar`, and accepted on the next requests: the audience restriction was bypassed for the cache expiration. James' `RedisOidcTokenCache` already uses this format.
+- Scope: calendar-redis `RedisOIDCTokenCache`, `RedisOIDCModule`.
