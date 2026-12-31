@@ -188,6 +188,25 @@ class DomainAdminRoutesTest {
     }
 
     @Test
+    void putShouldNotDiscloseWhetherUserOfAnotherDomainExists() {
+        domainDAO.add(Domain.of("linagora.com")).block();
+        domainDAO.add(Domain.of("other.com")).block();
+        userDAO.add(Username.of("exists@other.com")).block();
+
+        given()
+            .put("/domains/linagora.com/admins/exists@other.com")
+        .then()
+            .statusCode(400)
+            .body("message", is("exists@other.com does not belong to domain linagora.com"));
+
+        given()
+            .put("/domains/linagora.com/admins/notfound@other.com")
+        .then()
+            .statusCode(400)
+            .body("message", is("notfound@other.com does not belong to domain linagora.com"));
+    }
+
+    @Test
     void deleteShouldNotDiscloseWhetherUserOfAnotherDomainExists() {
         domainDAO.add(Domain.of("linagora.com")).block();
         domainDAO.add(Domain.of("other.com")).block();

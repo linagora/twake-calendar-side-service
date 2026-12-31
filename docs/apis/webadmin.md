@@ -1185,8 +1185,8 @@ Adds the user `user1@linagora.com` as an admin of domain `linagora.com`. The use
 
 **Status codes**:
 - `204` if successfully added (idempotent: calling multiple times with the same user still returns `204`).
-- `404` if the domain or user does not exist.
-- `400` if `domainName` or `username` has an invalid format, or if the user does not belong to the domain.
+- `404` if the domain does not exist, or if the user belongs to the domain and does not exist.
+- `400` if `domainName` or `username` has an invalid format, or if the user does not belong to the domain, whether or not they exist.
 
 ---
 

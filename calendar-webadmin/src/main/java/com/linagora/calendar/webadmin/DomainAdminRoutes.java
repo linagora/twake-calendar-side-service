@@ -97,8 +97,10 @@ public class DomainAdminRoutes implements Routes {
 
     private String addDomainAdmin(Request request, Response response) {
         OpenPaaSDomain openPaaSDomain = asOpenPaaSDomain(request.params(DOMAIN_PARAM));
-        OpenPaaSUser userAdmin = retrieveUser(asUsername(request.params(USER_PARAM)));
-        checkBelongsToDomain(userAdmin, openPaaSDomain);
+        Username username = asUsername(request.params(USER_PARAM));
+        // Checked before the lookup, not to disclose the accounts of other domains
+        checkBelongsToDomain(username, openPaaSDomain);
+        OpenPaaSUser userAdmin = retrieveUser(username);
         domainAdminDAO.addAdmins(openPaaSDomain.id(), List.of(userAdmin.id()))
             .block();
         return Responses.returnNoContent(response);
@@ -123,12 +125,12 @@ public class DomainAdminRoutes implements Routes {
         return username.getDomainPart().equals(Optional.of(openPaaSDomain.domain()));
     }
 
-    private void checkBelongsToDomain(OpenPaaSUser user, OpenPaaSDomain openPaaSDomain) {
-        if (!belongsToDomain(user.username(), openPaaSDomain)) {
+    private void checkBelongsToDomain(Username username, OpenPaaSDomain openPaaSDomain) {
+        if (!belongsToDomain(username, openPaaSDomain)) {
             throw ErrorResponder.builder()
                 .statusCode(HttpStatus.BAD_REQUEST_400)
                 .type(ErrorResponder.ErrorType.INVALID_ARGUMENT)
-                .message("%s does not belong to domain %s", user.username().asString(), openPaaSDomain.domain().asString())
+                .message("%s does not belong to domain %s", username.asString(), openPaaSDomain.domain().asString())
                 .haltError();
         }
     }
