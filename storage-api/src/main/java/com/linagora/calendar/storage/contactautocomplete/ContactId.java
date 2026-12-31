@@ -25,11 +25,20 @@ import org.apache.commons.lang3.StringUtils;
 import com.google.common.base.Preconditions;
 
 public record ContactId(String value) {
-    /** Uses the decoded resource filename, including its extension, rather than the vCard UID. */
+    /**
+     * Uses the decoded resource filename, including its extension, rather than the vCard UID.
+     * A filename holding a control character is refused: it would forge lines in the logs quoting it.
+     * The refusal quotes the href, still percent-encoded.
+     */
     public static ContactId fromHref(URI href) {
         String filename = StringUtils.substringAfterLast(href.getPath(), "/");
-        Preconditions.checkArgument(StringUtils.isNotBlank(filename), "Invalid contact href: %s", href);
+        Preconditions.checkArgument(StringUtils.isNotBlank(filename) && hasNoControlCharacter(filename),
+            "Invalid contact href: %s", href);
         return new ContactId(filename);
+    }
+
+    private static boolean hasNoControlCharacter(String value) {
+        return value.codePoints().noneMatch(Character::isISOControl);
     }
 
     public ContactId {

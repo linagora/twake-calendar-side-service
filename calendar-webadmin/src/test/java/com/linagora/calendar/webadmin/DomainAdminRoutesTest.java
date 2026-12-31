@@ -21,6 +21,7 @@ package com.linagora.calendar.webadmin;
 import static io.restassured.RestAssured.given;
 import static io.restassured.RestAssured.when;
 import static net.javacrumbs.jsonunit.assertj.JsonAssertions.assertThatJson;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.is;
 
 import java.util.List;
@@ -184,6 +185,48 @@ class DomainAdminRoutesTest {
             .asString();
 
         assertThatJson(body).isEqualTo("[]");
+    }
+
+    @Test
+    void putShouldNotDiscloseWhetherUserOfAnotherDomainExists() {
+        domainDAO.add(Domain.of("linagora.com")).block();
+        domainDAO.add(Domain.of("other.com")).block();
+        userDAO.add(Username.of("exists@other.com")).block();
+
+        given()
+            .put("/domains/linagora.com/admins/exists@other.com")
+        .then()
+            .statusCode(400)
+            .body("message", is("exists@other.com does not belong to domain linagora.com"));
+
+        given()
+            .put("/domains/linagora.com/admins/notfound@other.com")
+        .then()
+            .statusCode(400)
+            .body("message", is("notfound@other.com does not belong to domain linagora.com"));
+    }
+
+    @Test
+    void deleteShouldNotDiscloseWhetherUserOfAnotherDomainExists() {
+        domainDAO.add(Domain.of("linagora.com")).block();
+        domainDAO.add(Domain.of("other.com")).block();
+        userDAO.add(Username.of("exists@other.com")).block();
+
+        String existing = given()
+            .delete("/domains/linagora.com/admins/exists@other.com")
+        .then()
+            .statusCode(204)
+            .extract()
+            .asString();
+
+        String missing = given()
+            .delete("/domains/linagora.com/admins/notfound@other.com")
+        .then()
+            .statusCode(204)
+            .extract()
+            .asString();
+
+        assertThat(missing).isEqualTo(existing);
     }
 
     @Test

@@ -896,3 +896,38 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Decided by: chibenwa, [issue #1822](https://github.com/linagora/twake-calendar-side-service/issues/1822); the address book purge landed first with issue #1794, the `domain-members` purge in the same step chosen by agent, to be confirmed by chibenwa.
 - Why: no step removed these contacts, the address book deletion events do not reach the default books, nor the user's own books once the user record is gone, and the reindex only lists existing users. Running before the DAV contact steps keeps both the book listing and the user record available. `DavDomainMemberDeletionTaskStep` removes the member cards through DAV only, so their indexed copy stayed until the next domain reindex.
 - Scope: `calendar-dav` `ContactAutocompleteDeletionTaskStep`, registered in `DavModule`; `docs/apis/webadmin.md`; `upgrade-instructions.md`.
+
+## 2026-12-31, [Product] Naming a user of another domain on the domain administrators routes does not tell whether they exist
+
+- Decision: completes "A domain administrator belongs to the domain they administer" (2026-11-25). `DELETE /domains/{domainName}/admins/{username}` answers `204` for a user of another domain whether or not they exist, and still revokes their rights on the domain if they have any. `PUT` checks the domain before looking the user up, so it answers `400` for a user of another domain whether or not they exist. A missing user of the domain itself still gets `404` on both.
+- Decided by: Benoit Tellier (maintainer), on a Twake model check finding of webadmin-proxy (2026-12-31)
+- Why: webadmin-proxy lets the administrator of a domain name a user of another domain on this route. The `204` or `404` of `DELETE` told them which addresses of other tenants have an account, which `/api/users` hides. `PUT` told the same with `400` or `404`; webadmin-proxy already refuses it for another domain, so this is defence in depth.
+- Scope: calendar-webadmin `DomainAdminRoutes`, `docs/apis/webadmin.md`.
+
+## 2026-12-31, [Tech] The token parameter name of `LoggableUri` does not span a `?`
+
+- Decision: completes "The REST API logs its request URIs without the tokens they carry" (2026-12-23): the name of a redacted query parameter cannot hold a `?`, so a match starts at the last `?`, `&` or `;` before the name. The redacted output is unchanged (`?a?token=secret` still gives `?a?token=***`), and the URI length is still not limited.
+- Decided by: agent ([issue #1819](https://github.com/linagora/twake-calendar-side-service/issues/1819)), to be confirmed by chibenwa
+- Why: the parameter name could consume the `?` that starts the next attempt, so a URI made of many `?` was redacted in quadratic time, on the Netty event loop, by any anonymous request to an unknown path. The request-line limit (4 KB) bounded it, but the cost was paid even with debug logs off.
+- Scope: calendar-rest-api `LoggableUri`.
+
+## 2026-12-31, [Product] The URLs of a deployment are mandatory, without vendor defaults
+
+- Decision: `RestApiConfiguration` refuses to start when `spa.calendar.url`, `spa.contacts.url`, `self.url`, `dav.url` or `visio.url` is missing (`IllegalArgumentException` "Expecting '<key>' to be specified", as for `admin.password`), instead of falling back to `https://e-calendrier.avocat.fr`, `https://e-contacts.avocat.fr`, `https://twcalendar.linagora.com`, `https://dav.linagora.com` and `https://jitsi.linagora.com`. `visio.url` stays mandatory even for deployments that generate their links through Twake Meet: the front ends still read it as `jitsiInstanceUrl`. The internal `keycloak` defaults of `oidc.userInfo.url` and `oidc.introspect.url` are kept.
+- Decided by: chibenwa, [issue #1818](https://github.com/linagora/twake-calendar-side-service/issues/1818); `visio.url` mandatory rather than optional chosen by agent (PR for #1818), to be confirmed by chibenwa
+- Why: a deployment omitting one of these keys started without warning, then sent its users, their secret calendar tokens and their meetings to Linagora or avocat.fr hosts, and trusted these hosts as CSRF origins for the LemonLDAP cookie.
+- Scope: calendar-rest-api `RestApiConfiguration`; `app/docker-sample` configuration; `docs/configuration/configuration.md`; `upgrade-instructions.md`.
+
+## 2026-12-31, [Tech] A contact file name holding a control character is refused by the autocomplete reindex
+
+- Decision: `ContactId.fromHref` refuses a decoded file name holding a control character (`Character.isISOControl`), as the AMQP path (`ContactIndexingMessage`) already does; its refusal quotes the href, still percent-encoded. The reindex counts such a contact as failed and goes on. The refusals of `ContactIndexingMessage` quote the path or segment percent-encoded instead of decoded. Extends to contact file names the 2026-12-27 rule that client errors are logged through `LoggableError`.
+- Decided by: chibenwa, [issue #1823](https://github.com/linagora/twake-calendar-side-service/issues/1823) (remediation of the security review finding).
+- Why: a user names the card it creates over CardDAV; decoded, `%0A` or `%1B` wrote forged lines and terminal escapes into the plain text log, through the identifier limiter warning and the indexing failure messages.
+- Scope: storage-api `ContactId`; calendar-amqp `ContactIndexingMessage`.
+
+## 2026-12-31, [Tech] The Redis OIDC token cache stores each audience URL-encoded in a new `aud-list` field
+
+- Decision: `RedisOIDCTokenCache` writes the audiences of a token to the `aud-list` hash field, each one URL-encoded (UTF-8) and prefixed by `;`, so that an audience containing `;`, an empty audience and an empty list read back as written. The former `aud` field, joined with `;` without encoding, is no longer written nor read: an entry without `aud-list`, written by a previous version, is a cache miss and the token is validated again with the identity provider, with no migration. An empty `aud-list` is a valid empty list, refused by the audience check.
+- Decided by: chibenwa, [issue #1821](https://github.com/linagora/twake-calendar-side-service/issues/1821)
+- Why: a token whose only audience is `other;tcalendar` was refused on its first validation but read back from the cache as `other` and `tcalendar`, and accepted on the next requests: the audience restriction was bypassed for the cache expiration. James' `RedisOidcTokenCache` already uses this format.
+- Scope: calendar-redis `RedisOIDCTokenCache`, `RedisOIDCModule`.

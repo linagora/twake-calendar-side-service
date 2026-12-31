@@ -19,7 +19,11 @@
 package com.linagora.calendar.restapi;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.time.Duration;
+
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -34,6 +38,7 @@ class LoggableUriTest {
         "/api/booked-events?bookingConfirmationToken=a.b.c,           /api/booked-events?bookingConfirmationToken=***",
         "/api/events?eventToken=secret,                               /api/events?eventToken=***",
         "/ws?ticket=TICKET_v1_a,                                      /ws?ticket=***",
+        "/x?a?token=secret,                                           /x?a?token=***",
         "/api/eventTokens/secret,                                     /api/eventTokens/***",
         "/api/eventTokens/secret?a=1,                                 /api/eventTokens/***?a=1",
         "/api/booking-links/secret/slots?from=a&to=b,                 /api/booking-links/***/slots?from=a&to=b",
@@ -51,5 +56,14 @@ class LoggableUriTest {
         "/dav/calendars/a/b/token=c.ics"})
     void shouldKeepOtherUris(String uri) {
         assertThat(LoggableUri.redact(uri)).isEqualTo(uri);
+    }
+
+    @Test
+    void shouldRedactManyQuestionMarksInLinearTime() {
+        String uri = "/x" + "?".repeat(100_000);
+
+        String redacted = assertTimeoutPreemptively(Duration.ofSeconds(5), () -> LoggableUri.redact(uri));
+
+        assertThat(redacted).isEqualTo(uri);
     }
 }

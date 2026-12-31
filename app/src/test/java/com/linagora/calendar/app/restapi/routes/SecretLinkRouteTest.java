@@ -50,6 +50,7 @@ import com.linagora.calendar.app.modules.CalendarDataProbe;
 import com.linagora.calendar.dav.DavModuleTestHelper;
 import com.linagora.calendar.dav.SabreDavExtension;
 import com.linagora.calendar.restapi.RestApiConfiguration;
+import com.linagora.calendar.restapi.RestApiConfigurationFixture;
 import com.linagora.calendar.restapi.RestApiServerProbe;
 import com.linagora.calendar.storage.OpenPaaSId;
 import com.linagora.calendar.storage.OpenPaaSUser;
@@ -64,7 +65,7 @@ class SecretLinkRouteTest {
     private static final String PASSWORD = "secret";
     private static final String SECRET_LINK_BASE_URL = "https://mocked.url/xyz";
 
-    private static final RestApiConfiguration initialRestApiConfiguration = RestApiConfiguration.builder()
+    private static final RestApiConfiguration initialRestApiConfiguration = RestApiConfigurationFixture.builderWithRequiredUrls()
         .enableBasicAuth(Optional.of(true))
         .adminPassword(Optional.of("secret"))
         .build();
