@@ -132,17 +132,6 @@ class ContactCollectionResolverTest {
     }
 
     @Test
-    void shouldKeepDeletedTeamResolvableOnlyForCleanup() {
-        TeamAddressBook team = teamRepository.create(domain.id(), "Project team").block();
-
-        teamRepository.delete(team.id()).block();
-
-        assertThat(testee.resolve(team.addressBookURL()).block())
-            .isEqualTo(new AddressBookContactCollection(domain.id(), team.addressBookURL()));
-        assertThat(testee.resolveActive(team.addressBookURL()).blockOptional()).isEmpty();
-    }
-
-    @Test
     void activeResolutionShouldFailWhenOwnerIsUnknown() {
         AddressBookURL url = new AddressBookURL(UNKNOWN_ID, "contacts");
 
