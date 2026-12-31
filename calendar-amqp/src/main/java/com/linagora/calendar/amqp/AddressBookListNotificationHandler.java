@@ -18,11 +18,12 @@
 
 package com.linagora.calendar.amqp;
 
+import jakarta.inject.Inject;
+
 import org.apache.james.events.EventBus;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import com.google.inject.Inject;
 import com.linagora.calendar.amqp.AddressBookListNotificationConsumer.AddressBookListChangesMessage;
 import com.linagora.calendar.amqp.AddressBookListNotificationConsumer.AddressBookListExchange;
 import com.linagora.calendar.dav.CardDavClient;
@@ -34,7 +35,6 @@ import com.linagora.calendar.storage.OpenPaaSDomainDAO;
 import com.linagora.calendar.storage.OpenPaaSUser;
 import com.linagora.calendar.storage.OpenPaaSUserDAO;
 import com.linagora.calendar.storage.ResourceDAO;
-import com.linagora.calendar.storage.TeamAddressBookRepository;
 import com.linagora.calendar.storage.UsernameRegistrationKey;
 import com.linagora.calendar.storage.contactautocomplete.ContactAutocompleteService;
 import com.linagora.calendar.storage.model.ResourceId;
@@ -46,23 +46,19 @@ public class AddressBookListNotificationHandler {
     private static final String SUBSCRIPTION_TYPE_PROPERTY = "openpaas:subscription-type";
     private static final String DELEGATION_SUBSCRIPTION_TYPE = "delegation";
     private static final String PUBLIC_SUBSCRIPTION_TYPE = "public";
-    private static final boolean CANONICAL_COLLECTION_PURGED = true;
-    private static final boolean CANONICAL_COLLECTION_NOT_PURGED = false;
 
     private final EventBus eventBus;
     private final OpenPaaSUserDAO userDAO;
     private final OpenPaaSDomainDAO domainDAO;
     private final ResourceDAO resourceDAO;
     private final CardDavClient cardDavClient;
-    private final TeamAddressBookRepository teamAddressBookRepository;
-    private ContactCollectionResolver contactCollectionResolver;
-    private ContactAutocompleteService contactAutocompleteService;
+    private final ContactCollectionResolver contactCollectionResolver;
+    private final ContactAutocompleteService contactAutocompleteService;
 
     @Inject
     public AddressBookListNotificationHandler(EventBus eventBus, OpenPaaSUserDAO userDAO,
                                               OpenPaaSDomainDAO domainDAO, ResourceDAO resourceDAO,
                                               CardDavClient cardDavClient,
-                                              TeamAddressBookRepository teamAddressBookRepository,
                                               ContactCollectionResolver contactCollectionResolver,
                                               ContactAutocompleteService contactAutocompleteService) {
         this.eventBus = eventBus;
@@ -70,29 +66,6 @@ public class AddressBookListNotificationHandler {
         this.domainDAO = domainDAO;
         this.resourceDAO = resourceDAO;
         this.cardDavClient = cardDavClient;
-        this.teamAddressBookRepository = teamAddressBookRepository;
-        this.contactCollectionResolver = contactCollectionResolver;
-        this.contactAutocompleteService = contactAutocompleteService;
-    }
-
-    public AddressBookListNotificationHandler(EventBus eventBus, OpenPaaSUserDAO userDAO,
-                                              OpenPaaSDomainDAO domainDAO, ResourceDAO resourceDAO,
-                                              CardDavClient cardDavClient) {
-        this(eventBus, userDAO, domainDAO, resourceDAO, cardDavClient, null, null, null);
-    }
-
-    public AddressBookListNotificationHandler(EventBus eventBus, OpenPaaSUserDAO userDAO,
-                                              OpenPaaSDomainDAO domainDAO, ResourceDAO resourceDAO,
-                                              CardDavClient cardDavClient,
-                                              ContactCollectionResolver contactCollectionResolver,
-                                              ContactAutocompleteService contactAutocompleteService) {
-        this(eventBus, userDAO, domainDAO, resourceDAO, cardDavClient, null,
-            contactCollectionResolver, contactAutocompleteService);
-    }
-
-    @Inject(optional = true)
-    public void setContactAutocompleteDependencies(ContactCollectionResolver contactCollectionResolver,
-                                                   ContactAutocompleteService contactAutocompleteService) {
         this.contactCollectionResolver = contactCollectionResolver;
         this.contactAutocompleteService = contactAutocompleteService;
     }
@@ -100,50 +73,39 @@ public class AddressBookListNotificationHandler {
     public Mono<Void> handle(AddressBookListExchange exchange, AddressBookListChangesMessage message) {
         AddressBookURL addressBookURL = message.addressBookURL();
         // The path identifies the list owner; connectedUser is only the actor (possibly an admin delegate).
-        return purgeDeletedCanonicalCollection(exchange, addressBookURL)
-            .flatMap(teamAddressBookPurged -> {
-                if (teamAddressBookPurged) {
-                    return Mono.empty();
-                }
-                return userDAO.retrieve(addressBookURL.baseId())
-                    .switchIfEmpty(Mono.defer(() -> ignoreNonUserOwner(exchange, addressBookURL)))
-                    .flatMap(user -> resolveChangeType(exchange, addressBookURL, user)
-                        .flatMap(changeType -> eventBus.dispatch(
-                            AddressBookListChangedEvent.of(user.username(), addressBookURL, changeType),
-                            new UsernameRegistrationKey(user.username()))));
-            })
+        return updateContactCollectionState(exchange, addressBookURL)
+            .then(dispatchAddressBookChange(exchange, addressBookURL));
+    }
+
+    private Mono<Void> dispatchAddressBookChange(AddressBookListExchange exchange, AddressBookURL addressBookURL) {
+        return userDAO.retrieve(addressBookURL.baseId())
+            .switchIfEmpty(Mono.defer(() -> ignoreNonUserOwner(exchange, addressBookURL)))
+            .flatMap(user -> reactivateIfCreated(exchange, addressBookURL)
+                .then(resolveChangeType(exchange, addressBookURL, user))
+                .flatMap(changeType -> eventBus.dispatch(
+                    AddressBookListChangedEvent.of(user.username(), addressBookURL, changeType),
+                    new UsernameRegistrationKey(user.username()))))
             .then();
     }
 
-    private Mono<Boolean> purgeDeletedCanonicalCollection(AddressBookListExchange exchange, AddressBookURL addressBookURL) {
-        if (exchange != AddressBookListExchange.ADDRESS_BOOK_DELETED
-            || contactCollectionResolver == null || contactAutocompleteService == null) {
-            return Mono.just(CANONICAL_COLLECTION_NOT_PURGED);
-        }
-        return purgeDeletedTeamAddressBook(addressBookURL)
-            .switchIfEmpty(Mono.defer(() -> purgeOtherDeletedAddressBook(addressBookURL)));
-    }
-
-    private Mono<Boolean> purgeDeletedTeamAddressBook(AddressBookURL addressBookURL) {
-        if (teamAddressBookRepository == null) {
+    private Mono<Void> updateContactCollectionState(AddressBookListExchange exchange, AddressBookURL addressBookURL) {
+        if (exchange != AddressBookListExchange.ADDRESS_BOOK_DELETED) {
             return Mono.empty();
         }
-        return teamAddressBookRepository.retrieve(addressBookURL.baseId())
-            .filter(book -> addressBookURL.equals(book.addressBookURL()))
-            .flatMap(book -> contactCollectionResolver.resolve(addressBookURL)
-                .flatMap(contactAutocompleteService::deleteAll)
-                .thenReturn(CANONICAL_COLLECTION_PURGED));
-    }
-
-    private Mono<Boolean> purgeOtherDeletedAddressBook(AddressBookURL addressBookURL) {
         return contactCollectionResolver.resolve(addressBookURL)
-            .flatMap(contactAutocompleteService::deleteAll)
-            // A deleted user may no longer be resolvable; there is no safe collection key left to purge.
             .onErrorResume(IllegalArgumentException.class, error -> {
                 LOGGER.debug("Cannot resolve autocomplete collection for deleted address book {}", addressBookURL.asUri(), error);
                 return Mono.empty();
             })
-            .thenReturn(CANONICAL_COLLECTION_NOT_PURGED);
+            .flatMap(collection -> contactCollectionResolver.markDeleted(collection)
+                .then(Mono.defer(() -> contactAutocompleteService.deleteAll(collection))));
+    }
+
+    // Only user and domain books can reuse a path. A late team creation must not erase cleanup routing.
+    private Mono<Void> reactivateIfCreated(AddressBookListExchange exchange, AddressBookURL addressBookURL) {
+        return exchange == AddressBookListExchange.ADDRESS_BOOK_CREATED
+            ? contactCollectionResolver.markActive(addressBookURL)
+            : Mono.empty();
     }
 
     private Mono<ChangeType> resolveChangeType(AddressBookListExchange exchange, AddressBookURL addressBookURL, OpenPaaSUser user) {
@@ -166,7 +128,7 @@ public class AddressBookListNotificationHandler {
                 // Domain books (including domain-members) are not a user's personal address book list.
                 if (isDomain) {
                     LOGGER.debug("Ignore address book list notification for domain book {}", addressBookURL.asUri());
-                    return Mono.empty();
+                    return reactivateIfCreated(exchange, addressBookURL).then(Mono.empty());
                 }
                 // The owner may be deleted before queued book or subscription deletions are consumed.
                 if (exchange == AddressBookListExchange.ADDRESS_BOOK_DELETED || exchange == AddressBookListExchange.SUBSCRIPTION_DELETED) {

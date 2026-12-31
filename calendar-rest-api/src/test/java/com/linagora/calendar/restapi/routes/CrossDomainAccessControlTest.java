@@ -29,7 +29,7 @@ import org.apache.james.mailbox.MailboxSession;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-import com.linagora.calendar.restapi.RestApiConfiguration;
+import com.linagora.calendar.restapi.RestApiConfigurationFixture;
 
 class CrossDomainAccessControlTest {
     private static final String ADMIN = "admin@linagora.com";
@@ -45,7 +45,7 @@ class CrossDomainAccessControlTest {
 
     @BeforeEach
     void setUp() {
-        testee = new CrossDomainAccessControl(RestApiConfiguration.builder()
+        testee = new CrossDomainAccessControl(RestApiConfigurationFixture.builderWithRequiredUrls()
             .adminUsername(Optional.of(ADMIN))
             .adminPassword(Optional.of("secret"))
             .build());

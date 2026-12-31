@@ -4,6 +4,24 @@ This document describes breaking changes and migration steps required when upgra
 
 ## 2.4.3 (upcoming)
 
+### The URLs of the deployment must be configured
+
+Date: 31/12/2026
+
+When `spa.calendar.url`, `spa.contacts.url`, `self.url`, `dav.url` or `visio.url` was missing from
+`configuration.properties`, the side service silently used a Linagora or avocat.fr host instead, and put it in emails,
+API answers, secret links and meeting links.
+
+#### Breaking Change
+
+The side service no longer starts when one of these keys is missing: it fails with
+`Expecting '<key>' to be specified`.
+
+#### Required Actions
+
+Set `spa.calendar.url`, `spa.contacts.url`, `self.url`, `dav.url` and `visio.url` in `configuration.properties` (see
+[configuration](/docs/configuration/configuration.md)).
+
 ### Erasing a user deletes every card of their system address books
 
 Date: 10/12/2026

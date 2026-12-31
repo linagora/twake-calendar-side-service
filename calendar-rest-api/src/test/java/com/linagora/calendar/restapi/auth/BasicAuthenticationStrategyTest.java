@@ -38,6 +38,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.linagora.calendar.restapi.RestApiConfiguration;
+import com.linagora.calendar.restapi.RestApiConfigurationFixture;
 import com.linagora.calendar.storage.SimpleSessionProvider;
 
 import io.netty.handler.codec.http.DefaultHttpHeaders;
@@ -51,7 +52,7 @@ class BasicAuthenticationStrategyTest {
 
     @BeforeEach
     void setUp() {
-        RestApiConfiguration configuration = RestApiConfiguration.builder()
+        RestApiConfiguration configuration = RestApiConfigurationFixture.builderWithRequiredUrls()
             .adminUsername(Optional.of(ADMIN_USERNAME))
             .adminPassword(Optional.of(ADMIN_PASSWORD))
             .build();

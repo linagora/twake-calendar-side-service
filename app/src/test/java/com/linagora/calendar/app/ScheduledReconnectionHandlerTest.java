@@ -27,6 +27,7 @@ import java.util.concurrent.TimeUnit;
 
 import jakarta.inject.Inject;
 
+import org.apache.james.backends.rabbitmq.SimpleConnectionPool;
 import org.apache.james.utils.GuiceProbe;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
@@ -40,7 +41,9 @@ import com.linagora.calendar.app.modules.ScheduledReconnectionHandler;
 import com.linagora.calendar.app.modules.ScheduledReconnectionHandler.RabbitMQManagementAPI;
 import com.linagora.calendar.app.modules.ScheduledReconnectionHandler.ScheduledReconnectionHandlerConfiguration;
 import com.linagora.calendar.dav.SabreDavExtension;
+import com.linagora.calendar.amqp.ContactIndexerConsumer;
 import com.linagora.calendar.amqp.EventIndexerConsumer;
+
 
 public class ScheduledReconnectionHandlerTest {
     private final ConditionFactory calmlyAwait = Awaitility.with()
@@ -54,11 +57,14 @@ public class ScheduledReconnectionHandlerTest {
     static class ScheduledReconnectionHandlerProbe implements GuiceProbe {
         private final ScheduledReconnectionHandler scheduledReconnectionHandler;
         private final EventIndexerConsumer davCalendarEventConsumer;
+        private final SimpleConnectionPool connectionPool;
 
         @Inject
-        public ScheduledReconnectionHandlerProbe(ScheduledReconnectionHandler scheduledReconnectionHandler, EventIndexerConsumer davCalendarEventConsumer) {
+        public ScheduledReconnectionHandlerProbe(ScheduledReconnectionHandler scheduledReconnectionHandler, EventIndexerConsumer davCalendarEventConsumer,
+                                                 SimpleConnectionPool connectionPool) {
             this.scheduledReconnectionHandler = scheduledReconnectionHandler;
             this.davCalendarEventConsumer = davCalendarEventConsumer;
+            this.connectionPool = connectionPool;
         }
 
         public ImmutableList<String> getQueuesToMonitor() {
@@ -112,11 +118,32 @@ public class ScheduledReconnectionHandlerTest {
     }
 
     @Test
+    void shouldRestartContactIndexerWhenConnectionIsClosed(TwakeCalendarGuiceServer server) throws Exception {
+        var setup = sabreDavExtension.dockerSabreDavSetup();
+        var managementAPI = RabbitMQManagementAPI.from(setup.rabbitMQConfiguration());
+        String queueName = ContactIndexerConsumer.Queue.CREATE.queueName();
+        awaitAtMost.untilAsserted(() -> assertThat(managementAPI.queueDetails("/", queueName)
+            .consumerDetails()).hasSize(1));
+        String previousTag = managementAPI.queueDetails("/", queueName).consumerDetails().getFirst().tag();
+
+        server.getProbe(ScheduledReconnectionHandlerProbe.class).connectionPool.getResilientConnection().block().close();
+
+        awaitAtMost.untilAsserted(() -> {
+            List<RabbitMQManagementAPI.ConsumerDetails> consumers = managementAPI.queueDetails("/", queueName).consumerDetails();
+            assertThat(consumers).hasSize(1);
+            assertThat(consumers.getFirst().tag()).isNotEqualTo(previousTag);
+        });
+    }
+
+    @Test
     void shouldMonitorDavCalendarEventQueues(TwakeCalendarGuiceServer server) {
         assertThat(server.getProbe(ScheduledReconnectionHandlerProbe.class).getQueuesToMonitor())
             .containsExactlyInAnyOrder("tcalendar:event:created:search",
                 "tcalendar:event:updated:search",
                 "tcalendar:event:deleted:search",
+                "tcalendar:contact:created:autocomplete",
+                "tcalendar:contact:updated:autocomplete",
+                "tcalendar:contact:deleted:autocomplete",
                 "tcalendar:event:alarm:created",
                 "tcalendar:event:alarm:updated",
                 "tcalendar:event:alarm:deleted",

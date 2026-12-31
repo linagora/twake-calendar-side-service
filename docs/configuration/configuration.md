@@ -12,7 +12,10 @@ Here is the detail of the configuration entries:
 | user.search.disabled.domains | Comma-separated list of domains where user search is disabled. Users from these domains will not get `user` results, but can still search contacts. Optional, defaults to empty. | user.search.disabled.domains=twake.app,xyz.com |
 | user.search.limited.domains | Comma-separated list of domains where user directory search is restricted to exact email address matches only. Autocomplete (prefix search) is disabled for these domains: a partial query returns no `user` results, but an exact email address still resolves the target user. Contact autocomplete (via the contact provider) is unaffected. Useful to prevent user enumeration while still allowing targeted interactions. Optional, defaults to empty. | user.search.limited.domains=saas.example.com |
 | rest.api.port                             | Port the rest API (openpaas API partial implementation) should listen on. Optional, but when unset a random port is used: set it (usually 80)                                                                                                                                                                                            | rest.api.port=80                                                                     |
-| spa.calendar.url                          | The URL of the Calendar SPA, used to generate links in emails.                                                                                                                                                                                                                              | spa.calendar.url=https://calendar.linagora.com                                       |
+| spa.calendar.url                          | Mandatory: startup fails without it. The URL of the Calendar SPA, used to generate links in emails.                                                                                                                                                                                                                              | spa.calendar.url=https://calendar.linagora.com                                       |
+| spa.contacts.url                          | Mandatory: startup fails without it. The URL of the Contacts SPA, used in address book delegation and contact import report emails.                                                                                                                                                                | spa.contacts.url=https://contacts.linagora.com                                       |
+| self.url                                  | Mandatory: startup fails without it. The public URL of this side service, used to build secret calendar links, resource accept / decline links in emails, avatar and resource photo URLs.                                                                                                          | self.url=https://calendar-side-service.linagora.com                                  |
+| visio.url                                 | Mandatory: startup fails without it. The URL of the Jitsi instance: base of the generated video conference links, and `jitsiInstanceUrl` / `openPaasVideoconferenceAppUrl` sent to the front ends.                                                                                               | visio.url=https://jitsi.linagora.com                                                 |
 | spa.excal.url                             | The URL of the Excal SPA, used to generate links in emails.                                                                                                                                                                                                                                 | https://excal.linagora.com                                                           |
 | jwt.key.private                           | A JWT key is used in order to authenticate some calls to the DAV server. this key needs to be common with the dav server, but also to sign participation tokens for excal. Must be a PEM private key                                                                                        | jwt.key.private=file:///root/conf/jwt_privatekey                                     |
 | jwt.key.public                            | The corresponding public key. Must be a PEM public key.                                                                                                                                                                                                                                     | jwt.key.public=file:///root/conf/jwt_publickey                                       |
@@ -37,7 +40,7 @@ Here is the detail of the configuration entries:
 | default.business.hours.end                | Default business hour end to be used if the user has none. Defaults to 19:0 (7pm)                                                                                                                                                                                                           | default.business.hours.end=19:0                                                      |
 | default.business.hours.daysOfWeek         | Default business days in one week if the user has none. When unset no business day is defined (empty list): set it, e.g. 1,2,3,4,5 (monday to friday)                                                                                                                                                                                            | default.business.hours.daysOfWeek=1,2,3,4,5,6                                        |
 | default.use.24h.format                    | Should we use a 24 hour format? Defaults to true                                                                                                                                                                                                                                            | default.use.24h.format=true                                                          |
-| dav.url                                   | URL of the esn-sabre dav serve                                                                                                                                                                                                                                                              | dav.url=https://dav.linagora.com                                                     |
+| dav.url                                   | Mandatory: startup fails without it. URL of the esn-sabre dav server                                                                                                                                                                                                                                                        | dav.url=https://dav.linagora.com                                                     |
 | dav.admin.user                            | username of the dav admin                                                                                                                                                                                                                                                                   | dav.admin.user=admin                                                                 |
 | dav.admin.password                        | Password of the dav admin, to be used to impersonate DAV users                                                                                                                                                                                                                              | dav.admin.password=xxxx                                                              |
 | dav.rest.client.response.timeout          | Response timeout for the DAV server HTTP connection pool in ms                                                                                                                                                                                                                              | dav.rest.client.response.timeout=120000                                              |
@@ -219,6 +222,20 @@ mail.sender=no-reply@{domain}
 
 Without placeholder, the value is used as is for every domain.
 
+## Contact search strategy
+
+People search uses the legacy TMail-backed contact index by default. Set the following property to opt into the
+address-book-backed contact index after it has been backfilled:
+
+```text
+contact.search.strategy=address-book
+```
+
+Valid values are `legacy` (the default) and `address-book`; any other value prevents startup. This setting applies to
+both the app and Common Contacts people-search APIs, not the contact-listing search endpoint.
+Changing this property requires a service restart. Set it back to `legacy` and restart to roll back.
+The OpenSearch/Memory backend selection remains independent and is still determined by the OpenSearch configuration.
+
 ## Contact autocomplete indexer (JVM property)
 
 Limit indexed identifiers per contact on CREATE/UPDATE and WebAdmin reindexing with this JVM property (default: 50; positive integer):
@@ -227,7 +244,9 @@ Limit indexed identifiers per contact on CREATE/UPDATE and WebAdmin reindexing w
 -Dtcalendar.contact.autocomplete.max.indexed.identifiers=50
 ```
 
-DELETE is unaffected. The standalone `ContactIndexerConsumer` is not yet wired in production.
+DELETE is unaffected. The contact indexer consumes Sabre contact events in both strategies so the address-book index can
+be prepared before switching the reader. To backfill existing contacts, submit `POST /contacts/autocomplete?task=reindex`
+(or use the user/domain-scoped variants) before setting `contact.search.strategy=address-book`.
 
 ## Notes on JWT key generation
 

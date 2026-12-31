@@ -97,6 +97,7 @@ import com.linagora.calendar.storage.contactautocomplete.ContactCollection.Addre
 import com.linagora.calendar.storage.contactautocomplete.ContactId;
 import com.linagora.calendar.storage.model.ResourceId;
 import com.linagora.calendar.storage.mongodb.MongoDBTeamAddressBookRepository;
+import com.linagora.calendar.storage.mongodb.MongoDBTombstoneRepository;
 import com.linagora.calendar.storage.opensearch.ContactAutocompleteIndexMappingFactory;
 import com.linagora.calendar.storage.opensearch.ContactAutocompleteOpenSearchConfiguration;
 import com.linagora.calendar.storage.opensearch.OpenSearchContactAutocompleteService;
@@ -178,8 +179,7 @@ class AddressBookListNotificationConsumerTest {
             OpenSearchContactConfiguration.DEFAULT_CONFIGURATION, client).createIndexMapping();
         contactAutocompleteService = new OpenSearchContactAutocompleteService(client, configuration);
         handler = new AddressBookListNotificationHandler(eventBus, userDAO, domainDAO, resourceDAO, cardDavClient,
-            teamAddressBookRepository,
-            new ContactCollectionResolver(userDAO, domainDAO, teamAddressBookRepository),
+            new ContactCollectionResolver(userDAO, domainDAO, teamAddressBookRepository, new MongoDBTombstoneRepository(mongoDB)),
             contactAutocompleteService);
 
         // Isolate deliveries and dead letters left by the previous test before starting the consumer.
@@ -277,7 +277,7 @@ class AddressBookListNotificationConsumerTest {
     }
 
     @Test
-    void shouldPurgeTeamAddressBookAutocompleteAndKeepItsTombstone() throws Exception {
+    void shouldPurgeTeamAddressBookAutocompleteBeforeMetadataDeletionAndAllowRetry() throws Exception {
         OpenPaaSUser owner = sabreDavExtension.newTestUser();
         OpenPaaSDomain domain = domainDAO.retrieve(owner.username().getDomainPart().orElseThrow()).block();
         var teamAddressBook = teamAddressBookRepository.create(domain.id(), "Team contacts").block();
@@ -287,13 +287,22 @@ class AddressBookListNotificationConsumerTest {
         contactAutocompleteService.reindex(contact).block();
         awaitAtMost.untilAsserted(() -> assertThat(contactAutocompleteService.list(collection).collectList().block())
             .containsExactly(contact));
-        teamAddressBookRepository.delete(teamAddressBook.id()).block();
 
         handler.handle(AddressBookListExchange.ADDRESS_BOOK_DELETED,
             new AddressBookListChangesMessage(teamAddressBook.addressBookURL().asUri().toString())).block();
 
         awaitAtMost.untilAsserted(() -> assertThat(contactAutocompleteService.list(collection).collectList().block()).isEmpty());
-        assertThat(teamAddressBookRepository.retrieve(teamAddressBook.id()).block().deleted()).isTrue();
+
+        // A retry after metadata deletion must still route the purge using the tombstone.
+        teamAddressBookRepository.delete(teamAddressBook.id()).block();
+        contactAutocompleteService.reindex(contact).block();
+        awaitAtMost.untilAsserted(() -> assertThat(contactAutocompleteService.list(collection).collectList().block())
+            .containsExactly(contact));
+
+        handler.handle(AddressBookListExchange.ADDRESS_BOOK_DELETED,
+            new AddressBookListChangesMessage(teamAddressBook.addressBookURL().asUri().toString())).block();
+
+        awaitAtMost.untilAsserted(() -> assertThat(contactAutocompleteService.list(collection).collectList().block()).isEmpty());
     }
 
     @Test

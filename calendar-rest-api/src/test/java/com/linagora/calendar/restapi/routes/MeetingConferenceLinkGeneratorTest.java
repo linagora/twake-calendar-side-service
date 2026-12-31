@@ -33,6 +33,7 @@ import org.junit.jupiter.api.Test;
 
 import com.github.fge.lambdas.Throwing;
 import com.linagora.calendar.restapi.RestApiConfiguration;
+import com.linagora.calendar.restapi.RestApiConfigurationFixture;
 import com.linagora.calendar.saas.meet.MeetApplicationClient;
 import com.linagora.calendar.saas.meet.MeetConfiguration;
 import com.linagora.calendar.saas.meet.TwakeMeetLinkGenerator;
@@ -46,7 +47,7 @@ public class MeetingConferenceLinkGeneratorTest {
 
     @Test
     void resolveShouldAppendGeneratedRoomCodeToVisioBaseUrl() {
-        RestApiConfiguration configuration = RestApiConfiguration.builder()
+        RestApiConfiguration configuration = RestApiConfigurationFixture.builderWithRequiredUrls()
             .visioURL(Optional.of(VISIO_BASE_URL))
             .adminPassword(Optional.of("admin"))
             .build();
@@ -59,7 +60,7 @@ public class MeetingConferenceLinkGeneratorTest {
 
     @Test
     void resolveShouldGenerateExpectedRoomCodeFormat() {
-        RestApiConfiguration configuration = RestApiConfiguration.builder()
+        RestApiConfiguration configuration = RestApiConfigurationFixture.builderWithRequiredUrls()
             .visioURL(Optional.of(VISIO_BASE_URL))
             .adminPassword(Optional.of("admin"))
             .build();

@@ -179,7 +179,7 @@ public class TwakeCalendarMain {
                 chooseTwakeSpace(configuration.twakeSpaceEnabled(), configuration.dbChoice()),
                 chooseTwakeActivity(configuration.twakeActivityEnabled()),
                 new FileUploadConfigurationModule(),
-                new RestApiModule(),
+                new RestApiModule(configuration.addressBookContactSearchEnabled()),
                 new CommonContactsApiModule(),
                 new AmqpPublishApiModule(),
                 new TaskManagerModule(),
