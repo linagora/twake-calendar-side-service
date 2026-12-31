@@ -4,6 +4,20 @@ This document describes breaking changes and migration steps required when upgra
 
 ## 2.4.3 (upcoming)
 
+### Erasing a user removes their contacts from the contact autocomplete index
+
+Date: 31/12/2026
+
+The user data deletion had no step for the contact autocomplete index: the contacts of an erased user, reindexed with
+`POST /contacts/autocomplete?task=reindex`, stayed in OpenSearch. `ContactAutocompleteDeletionTaskStep` (priority 1)
+now empties the user's address books in this index, and removes their card from the `domain-members` collection.
+
+#### Required Actions
+
+If OpenSearch contact autocomplete is enabled and a [contact autocomplete reindex](/docs/apis/webadmin.md#contact-autocomplete)
+ran before users were erased, empty the contact autocomplete index and reindex it with
+`POST /contacts/autocomplete?task=reindex`.
+
 ### Erasing a user deletes every card of their system address books
 
 Date: 10/12/2026
