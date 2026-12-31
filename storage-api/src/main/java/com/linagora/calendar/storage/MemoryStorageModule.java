@@ -93,6 +93,9 @@ public class MemoryStorageModule extends AbstractModule {
         bind(MemoryTeamAddressBookRepository.class).in(Scopes.SINGLETON);
         bind(TeamAddressBookRepository.class).to(MemoryTeamAddressBookRepository.class);
 
+        bind(MemoryTombstoneRepository.class).in(Scopes.SINGLETON);
+        bind(TombstoneRepository.class).to(MemoryTombstoneRepository.class);
+
         bind(MemoryBookingLinkDAO.class).in(Scopes.SINGLETON);
 
         bind(MemoryEventTokenDAO.class).in(Scopes.SINGLETON);
