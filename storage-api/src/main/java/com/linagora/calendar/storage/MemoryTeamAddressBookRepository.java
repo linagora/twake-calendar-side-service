@@ -18,7 +18,6 @@
 
 package com.linagora.calendar.storage;
 
-import java.time.Instant;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -43,10 +42,7 @@ public class MemoryTeamAddressBookRepository implements TeamAddressBookRepositor
 
     @Override
     public Mono<Void> delete(OpenPaaSId id) {
-        return Mono.fromRunnable(() -> teamAddressBooks.computeIfPresent(id,
-            (ignored, existing) -> existing.deleted()
-                ? existing
-                : new TeamAddressBook(existing.id(), existing.domainId(), existing.displayName(), true, Instant.now())));
+        return Mono.fromRunnable(() -> teamAddressBooks.remove(id));
     }
 
     @Override
@@ -57,19 +53,13 @@ public class MemoryTeamAddressBookRepository implements TeamAddressBookRepositor
     @Override
     public Flux<TeamAddressBook> listByDomain(OpenPaaSId domainId) {
         return Flux.defer(() -> Flux.fromIterable(teamAddressBooks.values())
-            .filter(teamAddressBook -> teamAddressBook.domainId().equals(domainId))
-            .filter(teamAddressBook -> !teamAddressBook.deleted()));
+            .filter(teamAddressBook -> teamAddressBook.domainId().equals(domainId)));
     }
 
     @Override
     public Mono<TeamAddressBook> updateDisplayName(OpenPaaSId id, String displayName) {
         return Mono.fromCallable(() -> Optional.ofNullable(teamAddressBooks.computeIfPresent(id,
-                (ignored, existing) -> {
-                    if (existing.deleted()) {
-                        throw new TeamAddressBookNotFoundException(id);
-                    }
-                    return new TeamAddressBook(existing.id(), existing.domainId(), displayName);
-                }))
+                (ignored, existing) -> new TeamAddressBook(existing.id(), existing.domainId(), displayName)))
             .orElseThrow(() -> new TeamAddressBookNotFoundException(id)));
     }
 }

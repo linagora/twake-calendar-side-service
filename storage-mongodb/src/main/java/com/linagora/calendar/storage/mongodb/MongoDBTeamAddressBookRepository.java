@@ -18,13 +18,9 @@
 
 package com.linagora.calendar.storage.mongodb;
 
-import static com.mongodb.client.model.Filters.and;
 import static com.mongodb.client.model.Filters.eq;
-import static com.mongodb.client.model.Filters.ne;
 
-import java.util.Date;
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
 
 import jakarta.inject.Inject;
 
@@ -38,7 +34,6 @@ import com.linagora.calendar.storage.TeamAddressBookNotFoundException;
 import com.linagora.calendar.storage.TeamAddressBookRepository;
 import com.linagora.calendar.storage.model.TeamAddressBook;
 import com.mongodb.client.model.FindOneAndUpdateOptions;
-import com.mongodb.client.model.IndexOptions;
 import com.mongodb.client.model.Indexes;
 import com.mongodb.client.model.ReturnDocument;
 import com.mongodb.client.model.Updates;
@@ -54,9 +49,6 @@ public class MongoDBTeamAddressBookRepository implements TeamAddressBookReposito
     private static final String ID_FIELD = "_id";
     private static final String DOMAIN_ID_FIELD = "domainId";
     private static final String DISPLAY_NAME_FIELD = "displayName";
-    private static final String DELETED_FIELD = "deleted";
-    private static final String DELETED_AT_FIELD = "deletedAt";
-    private static final long TOMBSTONE_RETENTION_DAYS = 30;
 
     private final MongoCollection<Document> collection;
 
@@ -66,12 +58,7 @@ public class MongoDBTeamAddressBookRepository implements TeamAddressBookReposito
     }
 
     public static Mono<Void> declareIndex(MongoCollection<Document> collection) {
-        return Mono.from(collection.createIndex(Indexes.ascending(DOMAIN_ID_FIELD)))
-            .then(Mono.from(collection.createIndex(Indexes.ascending(DELETED_AT_FIELD),
-                new IndexOptions()
-                    .expireAfter(TOMBSTONE_RETENTION_DAYS, TimeUnit.DAYS)
-                    .name("team_addressbooks_deleted_at_ttl"))))
-            .then();
+        return Mono.from(collection.createIndex(Indexes.ascending(DOMAIN_ID_FIELD))).then();
     }
 
     @Override
@@ -84,11 +71,7 @@ public class MongoDBTeamAddressBookRepository implements TeamAddressBookReposito
     @Override
     public Mono<Void> delete(OpenPaaSId id) {
         return Mono.justOrEmpty(asObjectId(id))
-            .flatMap(objectId -> Mono.from(collection.updateOne(
-                and(eq(ID_FIELD, objectId), ne(DELETED_FIELD, true)),
-                Updates.combine(
-                    Updates.set(DELETED_FIELD, true),
-                    Updates.set(DELETED_AT_FIELD, new Date())))))
+            .flatMap(objectId -> Mono.from(collection.deleteOne(eq(ID_FIELD, objectId))))
             .then();
     }
 
@@ -102,9 +85,7 @@ public class MongoDBTeamAddressBookRepository implements TeamAddressBookReposito
     @Override
     public Flux<TeamAddressBook> listByDomain(OpenPaaSId domainId) {
         return Mono.justOrEmpty(asObjectId(domainId))
-            .flatMapMany(objectId -> Flux.from(collection.find(and(
-                eq(DOMAIN_ID_FIELD, objectId),
-                ne(DELETED_FIELD, true)))))
+            .flatMapMany(objectId -> Flux.from(collection.find(eq(DOMAIN_ID_FIELD, objectId))))
             .map(this::fromDocument);
     }
 
@@ -113,7 +94,7 @@ public class MongoDBTeamAddressBookRepository implements TeamAddressBookReposito
         return Mono.justOrEmpty(asObjectId(id))
             .flatMap(objectId -> {
                 Preconditions.checkArgument(StringUtils.isNotBlank(displayName), "team address book displayName must not be blank");
-                return Mono.from(collection.findOneAndUpdate(and(eq(ID_FIELD, objectId), ne(DELETED_FIELD, true)),
+                return Mono.from(collection.findOneAndUpdate(eq(ID_FIELD, objectId),
                     Updates.set(DISPLAY_NAME_FIELD, displayName),
                     new FindOneAndUpdateOptions().returnDocument(ReturnDocument.AFTER)));
             })
@@ -130,23 +111,14 @@ public class MongoDBTeamAddressBookRepository implements TeamAddressBookReposito
     }
 
     private Document toDocument(TeamAddressBook teamAddressBook) {
-        Document document = new Document(ID_FIELD, new ObjectId(teamAddressBook.id().value()))
+        return new Document(ID_FIELD, new ObjectId(teamAddressBook.id().value()))
             .append(DOMAIN_ID_FIELD, new ObjectId(teamAddressBook.domainId().value()))
             .append(DISPLAY_NAME_FIELD, teamAddressBook.displayName());
-        if (teamAddressBook.deleted()) {
-            document.append(DELETED_FIELD, true);
-            if (teamAddressBook.deletedAt() != null) {
-                document.append(DELETED_AT_FIELD, Date.from(teamAddressBook.deletedAt()));
-            }
-        }
-        return document;
     }
 
     private TeamAddressBook fromDocument(Document document) {
         return new TeamAddressBook(new OpenPaaSId(document.getObjectId(ID_FIELD).toHexString()),
             new OpenPaaSId(document.getObjectId(DOMAIN_ID_FIELD).toHexString()),
-            document.getString(DISPLAY_NAME_FIELD),
-            document.getBoolean(DELETED_FIELD, false),
-            Optional.ofNullable(document.getDate(DELETED_AT_FIELD)).map(Date::toInstant).orElse(null));
+            document.getString(DISPLAY_NAME_FIELD));
     }
 }

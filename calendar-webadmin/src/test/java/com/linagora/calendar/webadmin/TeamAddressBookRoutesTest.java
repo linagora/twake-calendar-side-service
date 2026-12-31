@@ -202,7 +202,7 @@ class TeamAddressBookRoutesTest {
         assertMetadata(bookId, domain, "Canonical book");
         assertCount(uppercaseId, 0);
         given().when().delete(bookPath(domain, uppercaseId)).then().statusCode(204);
-        assertThat(repository.retrieve(new OpenPaaSId(bookId)).block().deleted()).isTrue();
+        assertThat(repository.retrieve(new OpenPaaSId(bookId)).blockOptional()).isEmpty();
     }
 
     @ParameterizedTest
@@ -354,7 +354,7 @@ class TeamAddressBookRoutesTest {
         given().when().delete(bookPath(domain, bookId)).then().statusCode(204);
         given().when().delete(bookPath(domain, newId())).then().statusCode(204);
 
-        assertThat(repository.retrieve(new OpenPaaSId(bookId)).block().deleted()).isTrue();
+        assertThat(repository.retrieve(new OpenPaaSId(bookId)).blockOptional()).isEmpty();
         assertThat(cardDavClient.domainAddressBookExists(domain.id(), bookId).block()).isFalse();
         given().when().get(bookPath(domain, bookId)).then().statusCode(404);
     }
