@@ -890,6 +890,13 @@ Categories: UX, UI, Product, Architecture, Infra, Tech.
 - Why: ez-vcard compares each LABEL with every ADR of a card and parses an embedded vCard recursively: a few hundred KB imported by any user kept a worker thread and a CPU core busy, with no timeout. The pairs are counted per card so that the export of a normal address book stays importable.
 - Scope: calendar-dav `VCardParseGuard`, `ContactToImport`, `AddressBookContact.parse`; calendar-amqp `VCardContactAutocompleteDocumentFactory`; calendar-webadmin `DomainAddressBookClearService`; twake/extension `CommonContactEventConverter`, `CollectedContact`. `AddressBookContact.parseJCard` (jCard) is unchanged.
 
+## 2026-12-31, [Product] Naming a user of another domain on the domain administrators routes does not tell whether they exist
+
+- Decision: completes "A domain administrator belongs to the domain they administer" (2026-11-25). `DELETE /domains/{domainName}/admins/{username}` answers `204` for a user of another domain whether or not they exist, and still revokes their rights on the domain if they have any. `PUT` checks the domain before looking the user up, so it answers `400` for a user of another domain whether or not they exist. A missing user of the domain itself still gets `404` on both.
+- Decided by: Benoit Tellier (maintainer), on a Twake model check finding of webadmin-proxy (2026-12-31)
+- Why: webadmin-proxy lets the administrator of a domain name a user of another domain on this route. The `204` or `404` of `DELETE` told them which addresses of other tenants have an account, which `/api/users` hides. `PUT` told the same with `400` or `404`; webadmin-proxy already refuses it for another domain, so this is defence in depth.
+- Scope: calendar-webadmin `DomainAdminRoutes`, `docs/apis/webadmin.md`.
+
 ## 2026-12-31, [Tech] The token parameter name of `LoggableUri` does not span a `?`
 
 - Decision: completes "The REST API logs its request URIs without the tokens they carry" (2026-12-23): the name of a redacted query parameter cannot hold a `?`, so a match starts at the last `?`, `&` or `;` before the name. The redacted output is unchanged (`?a?token=secret` still gives `?a?token=***`), and the URI length is still not limited.

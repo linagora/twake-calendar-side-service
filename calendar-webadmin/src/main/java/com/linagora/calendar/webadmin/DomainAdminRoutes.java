@@ -97,8 +97,10 @@ public class DomainAdminRoutes implements Routes {
 
     private String addDomainAdmin(Request request, Response response) {
         OpenPaaSDomain openPaaSDomain = asOpenPaaSDomain(request.params(DOMAIN_PARAM));
-        OpenPaaSUser userAdmin = asAdminUser(request.params(USER_PARAM));
-        checkBelongsToDomain(userAdmin, openPaaSDomain);
+        Username username = asUsername(request.params(USER_PARAM));
+        // Checked before the lookup, not to disclose the accounts of other domains
+        checkBelongsToDomain(username, openPaaSDomain);
+        OpenPaaSUser userAdmin = retrieveUser(username);
         domainAdminDAO.addAdmins(openPaaSDomain.id(), List.of(userAdmin.id()))
             .block();
         return Responses.returnNoContent(response);
@@ -106,25 +108,39 @@ public class DomainAdminRoutes implements Routes {
 
     private String revokeDomainAdmin(Request request, Response response) {
         OpenPaaSDomain openPaaSDomain = asOpenPaaSDomain(request.params(DOMAIN_PARAM));
-        OpenPaaSUser userAdmin = asAdminUser(request.params(USER_PARAM));
-        domainAdminDAO.revokeAdmin(openPaaSDomain.id(), userAdmin.id())
-            .block();
+        Username username = asUsername(request.params(USER_PARAM));
+        if (belongsToDomain(username, openPaaSDomain)) {
+            domainAdminDAO.revokeAdmin(openPaaSDomain.id(), retrieveUser(username).id())
+                .block();
+        } else {
+            // Same answer whether or not the user exists, not to disclose the accounts of other domains
+            userDAO.retrieve(username)
+                .flatMap(user -> domainAdminDAO.revokeAdmin(openPaaSDomain.id(), user.id()))
+                .block();
+        }
         return Responses.returnNoContent(response);
     }
 
-    private void checkBelongsToDomain(OpenPaaSUser user, OpenPaaSDomain openPaaSDomain) {
-        if (!user.username().getDomainPart().equals(Optional.of(openPaaSDomain.domain()))) {
+    private boolean belongsToDomain(Username username, OpenPaaSDomain openPaaSDomain) {
+        return username.getDomainPart().equals(Optional.of(openPaaSDomain.domain()));
+    }
+
+    private void checkBelongsToDomain(Username username, OpenPaaSDomain openPaaSDomain) {
+        if (!belongsToDomain(username, openPaaSDomain)) {
             throw ErrorResponder.builder()
                 .statusCode(HttpStatus.BAD_REQUEST_400)
                 .type(ErrorResponder.ErrorType.INVALID_ARGUMENT)
-                .message("%s does not belong to domain %s", user.username().asString(), openPaaSDomain.domain().asString())
+                .message("%s does not belong to domain %s", username.asString(), openPaaSDomain.domain().asString())
                 .haltError();
         }
     }
 
-    private OpenPaaSUser asAdminUser(String username) {
+    private Username asUsername(String username) {
         Preconditions.checkArgument(StringUtils.isNotBlank(username), "Username must not be blank");
-        Username adminUserCandidate = Username.of(username);
+        return Username.of(username);
+    }
+
+    private OpenPaaSUser retrieveUser(Username adminUserCandidate) {
         return userDAO.retrieve(adminUserCandidate)
             .blockOptional()
             .orElseThrow(() -> ErrorResponder.builder()
